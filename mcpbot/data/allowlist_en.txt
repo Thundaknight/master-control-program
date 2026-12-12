@@ -1,0 +1,14 @@
+# Ordinary words that contain a blocked term. Admins can add more with /mcp rename allow.
+therapist
+therapists
+penistone
+analyst
+analysis
+cocktail
+cockpit
+peacock
+hancock
+dickens
+scunthorpe
+assassin
+classic

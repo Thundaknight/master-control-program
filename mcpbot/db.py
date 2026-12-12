@@ -143,6 +143,7 @@ ALTER TABLE settings ADD COLUMN rename_cost INTEGER NOT NULL DEFAULT 25;
 ALTER TABLE settings ADD COLUMN rename_undo_cost INTEGER NOT NULL DEFAULT 10;
 ALTER TABLE settings ADD COLUMN rename_days INTEGER NOT NULL DEFAULT 7;
 ALTER TABLE settings ADD COLUMN rename_ai_check INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN rename_immune_role_id INTEGER;
 
 -- Sector watches for the report: a channel or category and what to count there.
 -- kind: images, videos, messages, voice or all (checked in code, not with CHECK, so new kinds need no rebuild).
@@ -266,6 +267,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "rename_undo_cost": 10,
     "rename_days": 7,
     "rename_ai_check": 0,
+    "rename_immune_role_id": None,
 }
 SETTINGS_EDITABLE = set(SETTINGS_DEFAULTS)
 

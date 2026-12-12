@@ -60,6 +60,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
     config = app_commands.Group(name="config", description="Channels, admin role and rank rules")
     report = app_commands.Group(name="report", description="The daily StormBurst Grid Telemetry report")
     game = app_commands.Group(name="game", description="Decrypt the Grid and Cipher Shards")
+    renames = app_commands.Group(name="rename", description="Shard-paid renames and the name filter")
 
     def __init__(self, bot):
         self.bot = bot
@@ -457,6 +458,108 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
                     f"{amount:+} ({reason or 'no reason'}), balance {balance}")
         await interaction.response.send_message(f"{member.mention} now has **{balance}** Cipher Shards.",
                                                 ephemeral=True, allowed_mentions=NO_PINGS)
+
+    # ---- /mcp rename ----------------------------------------------------------------
+    @renames.command(name="setup", description="Turn renames on or off and pick where they are announced")
+    async def rename_setup(self, interaction: discord.Interaction, enabled: bool,
+                           channel: Optional[discord.TextChannel] = None):
+        if channel is not None:
+            check_can_post(channel, interaction.guild.me)
+        gid = interaction.guild_id
+        await self.bot.db.set_setting(gid, "rename_enabled", int(enabled))
+        await self.bot.db.set_setting(gid, "rename_channel_id", channel.id if channel else None)
+        await audit(self.bot, interaction.guild, interaction.user, "Renames", "on" if enabled else "off",
+                    channel.mention if channel else "no announcements")
+        warn = ""
+        if enabled and not interaction.guild.me.guild_permissions.manage_nicknames:
+            warn = "\n⚠️ I don't have Manage Nicknames yet, so renames will fail until I do."
+        await interaction.response.send_message(f"Renames are {'on' if enabled else 'off'}.{warn}", ephemeral=True)
+
+    @renames.command(name="prices", description="Shards a rename costs, shards to undo one, and days it lasts")
+    async def rename_prices(self, interaction: discord.Interaction,
+                            cost: Optional[app_commands.Range[int, 0, 10000]] = None,
+                            undo_cost: Optional[app_commands.Range[int, 0, 10000]] = None,
+                            days: Optional[app_commands.Range[int, 1, 60]] = None):
+        gid = interaction.guild_id
+        for key, value in (("rename_cost", cost), ("rename_undo_cost", undo_cost), ("rename_days", days)):
+            if value is not None:
+                await self.bot.db.set_setting(gid, key, value)
+        s = await self.bot.db.get_settings(gid)
+        text = f"Rename {s['rename_cost']} shards, undo {s['rename_undo_cost']} shards, lasts {s['rename_days']} days."
+        await audit(self.bot, interaction.guild, interaction.user, "Rename prices", details=text)
+        await interaction.response.send_message(text, ephemeral=True)
+
+    @renames.command(name="immune", description="A role whose members can't be renamed (empty clears it)")
+    async def rename_immune(self, interaction: discord.Interaction, role: Optional[discord.Role] = None):
+        await self.bot.db.set_setting(interaction.guild_id, "rename_immune_role_id", role.id if role else None)
+        await audit(self.bot, interaction.guild, interaction.user, "Rename immune role",
+                    role.mention if role else "cleared")
+        await interaction.response.send_message("Saved.", ephemeral=True)
+
+    @renames.command(name="aicheck", description="Also ask Gemini whether a name is OK (after the word filter)")
+    async def rename_aicheck(self, interaction: discord.Interaction, enabled: bool):
+        await self.bot.db.set_setting(interaction.guild_id, "rename_ai_check", int(enabled))
+        await audit(self.bot, interaction.guild, interaction.user, "Rename AI check", "on" if enabled else "off")
+        await interaction.response.send_message(f"Gemini name check is {'on' if enabled else 'off'}.", ephemeral=True)
+
+    @renames.command(name="block", description="Add a word or phrase the name filter blocks")
+    async def rename_block(self, interaction: discord.Interaction, term: app_commands.Range[str, 2, 60]):
+        term = term.strip().casefold()
+        await self.bot.db.add_filter_term(interaction.guild_id, term, "block")
+        await audit(self.bot, interaction.guild, interaction.user, "Name filter: blocked a term", details=f"{len(term)} characters")
+        await interaction.response.send_message("Blocked.", ephemeral=True)
+
+    @renames.command(name="allow", description="Allow an ordinary word the name filter blocks by mistake")
+    async def rename_allow(self, interaction: discord.Interaction, word: app_commands.Range[str, 2, 40]):
+        word = word.strip().casefold()
+        await self.bot.db.add_filter_term(interaction.guild_id, word, "allow")
+        await audit(self.bot, interaction.guild, interaction.user, "Name filter: allowed a word", word)
+        await interaction.response.send_message(f"Allowed `{word}`.", ephemeral=True)
+
+    @renames.command(name="unlist", description="Remove a term you blocked or a word you allowed")
+    async def rename_unlist(self, interaction: discord.Interaction, term: str, list_name: Literal["block", "allow"]):
+        if not await self.bot.db.remove_filter_term(interaction.guild_id, term.strip().casefold(), list_name):
+            raise BotError("That term isn't on the list.")
+        await audit(self.bot, interaction.guild, interaction.user, f"Name filter: removed from {list_name} list")
+        await interaction.response.send_message("Removed.", ephemeral=True)
+
+    @renames.command(name="test", description="Check a name against the filter without renaming anyone")
+    async def rename_test(self, interaction: discord.Interaction, name: app_commands.Range[str, 1, 40]):
+        cog = self.bot.get_cog("Rename")
+        if cog is None:
+            raise BotError("The rename module isn't loaded.")
+        from .. import namefilter
+        verdict = namefilter.check(name, await cog.term_lists(interaction.guild_id),
+                                   [m.display_name for m in interaction.guild.members])
+        text = "✅ Allowed." if verdict.ok else f"🚫 Blocked: {verdict.reason}" + (
+            f" (`{verdict.term}`)" if verdict.term else "")
+        await interaction.response.send_message(text, ephemeral=True)
+
+    @renames.command(name="end", description="End a member's rename now and restore their name (no refund)")
+    async def rename_end(self, interaction: discord.Interaction, member: discord.Member):
+        cog = self.bot.get_cog("Rename")
+        current = await self.bot.db.active_rename(interaction.guild_id, member.id)
+        if cog is None or current is None:
+            raise BotError(f"{member.mention} has no active rename.")
+        await cog.end(interaction.guild, current, "ended by an admin")
+        await audit(self.bot, interaction.guild, interaction.user, "Rename ended", member.mention)
+        await interaction.response.send_message(f"{member.mention}'s rename has ended.", ephemeral=True,
+                                                allowed_mentions=NO_PINGS)
+
+    @renames.command(name="list", description="Active renames and recent blocked tries")
+    async def rename_list(self, interaction: discord.Interaction):
+        gid = interaction.guild_id
+        active = await self.bot.db.list_renames(gid, active_only=True, limit=20)
+        blocks = await self.bot.db.recent_rename_blocks(gid, 5)
+        lines = ["**Active**"] + [
+            f"<@{r['target_id']}> is **{discord.utils.escape_markdown(r['new_name'])}** (by <@{r['renamer_id']}>), "
+            f"ends <t:{int(datetime.fromisoformat(r['expires_at']).timestamp())}:R>" for r in active] or ["none"]
+        if not active:
+            lines.append("none")
+        lines += ["", "**Recent blocked tries**"] + (
+            [f"<@{b['user_id']}> <t:{int(datetime.fromisoformat(b['created_at']).timestamp())}:R>" for b in blocks]
+            or ["none"])
+        await interaction.response.send_message("\n".join(lines), ephemeral=True, allowed_mentions=NO_PINGS)
 
     # ---- /mcp sync -----------------------------------------------------------------
     @app_commands.command(name="sync", description="First-run setup: adopt rank roles, give Rank 1, and backfill Rank 2")
