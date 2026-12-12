@@ -9,7 +9,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from . import grid
+from . import decrypt, grid
 from .common import BotError
 from .db import Database
 from .engine import RankEngine
@@ -21,6 +21,7 @@ EXTENSIONS = (
     "mcpbot.cogs.activity",
     "mcpbot.cogs.ranks",
     "mcpbot.cogs.telemetry",
+    "mcpbot.cogs.decrypt",
     "mcpbot.cogs.welcome",
     "mcpbot.cogs.admin",
 )
@@ -95,6 +96,8 @@ class MasterControlProgram(commands.Bot):
         added = await self.db.seed_ranks(guild.id, grid.DEFAULT_RANKS)
         if added:
             log.info("Created %d default ranks for %s; map them to roles with /mcp rank set", added, guild.id)
+        if not await self.db.list_words(guild.id):
+            await self.db.seed_words(guild.id, decrypt.load_words())
 
     async def close(self) -> None:
         if getattr(self, "db", None) is not None:

@@ -1,0 +1,197 @@
+# Decrypt the Grid word list: WORD|clue. 4 to 10 letters. Clues never contain the word.
+ARCADE|Where the coin-op cabinets glow
+AVATAR|Your digital self on the Grid
+BANDWIDTH|How much can flow through the pipe
+BINARY|Ones and zeros only
+BITRATE|Data per second in a stream
+BITSTREAM|A flowing line of ones and zeros
+BOOTUP|What a machine does when it wakes
+BRIDGE|Joins two networks together
+BUFFER|A holding area so playback doesn't stutter
+CACHE|Fast storage for things used often
+CIPHER|A method for scrambling a message
+CIRCUIT|A loop that current runs around
+CLOCK|Keeps every processor in step
+CLOUD|Somebody else's computer, far away
+CODEC|Squeezes audio and video for the trip
+COMPILE|Turn source into a program
+CONSOLE|A text window for giving orders
+CORE|The innermost part of a processor
+CURSOR|The blinking marker where you type
+CYBER|Prefix for all things digital
+DAEMON|A quiet program running in the background
+DATABASE|Where records are kept in tables
+DATAGRAM|A self-contained packet with no promise of arrival
+DEBUG|Hunting for the flaw in the code
+DECODE|Turn the signal back into meaning
+DECRYPT|Unlock a scrambled message
+DIGITAL|Made of discrete numbers, not waves
+DIRECTORY|A folder that holds other files
+DISC|Every program carries one on its back
+DOMAIN|A name that points to a server
+DOWNLOAD|Pull a file from far away
+DRIVER|Software that talks to the hardware
+ENCRYPT|Lock a message so only the key can read it
+ENERGY|What you earn by chatting and talking in voice
+ETHERNET|The cable that plugs into a wall jack
+EXPLOIT|A trick that uses a flaw
+FIBER|Glass threads carrying light
+FIREWALL|Blocks traffic that isn't welcome
+FIRMWARE|Software baked into a device
+FLUX|Constant change and flow
+FRAME|One still in a moving picture
+GATEWAY|The door between your network and the rest
+GIGABIT|A thousand million bits
+GLITCH|A sudden small malfunction
+GLOW|What every line on the Grid does
+GRID|The digital frontier itself
+HACKER|Someone who bends systems to their will
+HANDSHAKE|How two machines agree to talk
+HARDWARE|The parts you can touch
+HASH|A fixed fingerprint of any data
+HEADER|The front part of a packet with the address
+HELIX|A spiral shape, like DNA
+HOLOGRAM|A picture of light that looks solid
+HOST|A machine that serves others
+ICON|A small picture you click
+IDENTITY|Who you are, stored on your disc
+INPUT|What goes in
+INTERFACE|Where two systems meet
+KERNEL|The heart of an operating system
+KEYBOARD|Rows of keys for typing
+LAGGING|Falling behind because of delay
+LASER|A beam of focused light
+LATENCY|The delay before the reply comes back
+LIGHTCYCLE|Two wheels and a glowing wall left behind
+LOGIN|Prove who you are to get in
+LOOP|Code that runs again and again
+MAINFRAME|A huge central computer
+MALWARE|Software with bad intentions
+MATRIX|A grid of numbers in rows and columns
+MEMORY|Where a program keeps what it's working on
+MODEM|Turns data into a signal for the line
+MONITOR|The screen you're staring at
+NEON|Glowing gas in a sign
+NETWORK|Machines joined so they can talk
+NEXUS|A central connection point
+NODE|One point in a network
+OFFLINE|Not connected
+ONLINE|Connected and ready
+OUTPUT|What comes out
+OVERCLOCK|Run a chip faster than rated
+PACKET|A small bundle of data on its way
+PASSWORD|The secret word that lets you in
+PATCH|A small fix for a program
+PIXEL|The smallest dot on a screen
+PLASMA|The fourth state of matter
+PORTAL|A gateway to somewhere else
+PROCESSOR|The chip that does the thinking
+PROGRAM|What every resident of the Grid is
+PROTOCOL|The rules two machines follow to talk
+PROXY|Goes on the network on your behalf
+PULSE|A short burst of energy
+QUANTUM|The smallest possible amount
+QUERY|A question asked of a database
+QUEUE|A line where you wait your turn
+RADIANT|Shining brightly
+RECOGNIZER|A giant patrol craft over the Grid
+RENDER|Draw the final image
+REBOOT|Turn it off and on again
+RELAY|Passes a signal along
+ROUTER|Sends packets the right way
+RUNTIME|While the program is actually running
+SCANNER|Reads the barcode or the page
+SCRIPT|A small program of instructions
+SECTOR|A slice of a disk, or a region of the Grid
+SERVER|A machine that answers requests
+SIGNAL|A message carried by a wave
+SILICON|What chips are made from
+SOCKET|One end of a network connection
+SOFTWARE|The parts you can't touch
+SOURCE|Where the code came from
+SPARK|A tiny flash of electricity
+SPECTRUM|The full range of light
+SPRITE|A small moving image in a game
+STACK|Last in, first out
+STATIC|Crackle on the line
+STORAGE|Where files sit at rest
+STORM|Thunder, lightning and wind
+STREAM|Going live for an audience
+SUBNET|A smaller network inside a bigger one
+SURGE|A sudden rush of power
+SWITCH|Connects devices on a local network
+SYNTAX|The grammar of a language
+SYSTEM|Everything working together
+TERMINAL|A screen and keyboard for commands
+THREAD|A single line of execution
+THROUGHPUT|How much actually gets done
+THUNDER|The sound after the lightning
+TOKEN|A small proof of who you are
+TRACE|Follow a packet's path
+TRACER|A program that leaves a trail of light
+TRANSMIT|Send it out over the air
+UPLINK|The connection going up
+UPLOAD|Push a file to far away
+USER|Who the programs believe in
+VECTOR|A line with direction and size
+VIRTUAL|Not physically real
+VIRUS|Code that copies itself where it shouldn't
+VOLTAGE|Electrical pressure
+WAVEFORM|The shape of a signal over time
+WIRELESS|Connected without cables
+ZERO|Half of binary
+ARRAY|A row of values side by side
+BOOLEAN|True or false, nothing else
+BYTE|Eight bits together
+COOKIE|A small file a website leaves behind
+CRYPTO|Short for hidden writing
+DATA|Raw facts and figures
+DECIBEL|How loud it is
+DIODE|Lets current flow only one way
+EMULATOR|Pretends to be another machine
+ENCODER|Turns raw input into a format
+FLASH|A burst of light, or a type of memory
+GIGAHERTZ|Billions of cycles per second
+INSTANCE|One running copy
+JOYSTICK|A stick for steering a game
+LOGIC|Reasoning a chip can follow
+MACRO|One key that does many things
+MODULE|A self-contained piece of a program
+OPCODE|A single machine instruction
+OPTIC|To do with light and sight
+ORBIT|The path around a planet
+PARITY|An extra bit that checks for errors
+PIPELINE|Stages working one after another
+PLUGIN|An add-on that extends a program
+POWER|What the Grid runs on
+PRISM|Splits white light into colours
+PULSAR|A spinning star that beams
+QUBIT|A quantum bit
+RADAR|Finds things by bouncing waves
+RASTER|An image made of rows of pixels
+REACTOR|Where the power comes from
+ROBOT|A machine that does tasks on its own
+SANDBOX|A safe place to run untrusted code
+SATELLITE|Circles Earth relaying signals
+SEARCH|Look for something
+SHARD|A sharp broken piece, and the Cipher currency
+SHIELD|Protects against attack
+SIMULATE|Imitate a real process
+SPAWN|Appear in the game world
+SYNAPSE|Where two neurons connect
+TELEMETRY|Measurements sent from far away
+TIMEOUT|Gave up waiting for a reply
+TOPOLOGY|The shape of a network
+TURBO|Extra speed
+UNICODE|A code for every written character
+UPTIME|How long it's been running
+VORTEX|A spinning whirlpool
+WATTAGE|How much power it draws
+WIDGET|A small interactive control
+CONTROL|In charge of the Grid, as a Master
+DIGITIZE|Turn something real into data
+ARENA|Where the disc games are played
+BEACON|A light that guides the way
+CHANNEL|A room in a Discord server
+EMOJI|A tiny picture in a message
+VOICE|Where you talk instead of type

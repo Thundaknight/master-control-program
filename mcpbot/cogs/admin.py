@@ -59,6 +59,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
     welcome = app_commands.Group(name="welcome", description="Welcome messages")
     config = app_commands.Group(name="config", description="Channels, admin role and rank rules")
     report = app_commands.Group(name="report", description="The daily StormBurst Grid Telemetry report")
+    game = app_commands.Group(name="game", description="Decrypt the Grid and Cipher Shards")
 
     def __init__(self, bot):
         self.bot = bot
@@ -373,6 +374,89 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
         await interaction.response.defer(ephemeral=True, thinking=True)
         result = await cog.post(interaction.guild, test=True)
         await interaction.followup.send(result, ephemeral=True)
+
+    # ---- /mcp game ------------------------------------------------------------------
+    @game.command(name="channel", description="Where Decrypt the Grid posts at noon Pacific (empty turns it off)")
+    async def game_channel(self, interaction: discord.Interaction, channel: Optional[discord.TextChannel] = None):
+        if channel is not None:
+            check_can_post(channel, interaction.guild.me)
+        gid = interaction.guild_id
+        await self.bot.db.set_setting(gid, "game_channel_id", channel.id if channel else None)
+        await self.bot.db.set_setting(gid, "game_enabled", 1 if channel else 0)
+        await audit(self.bot, interaction.guild, interaction.user, "Decrypt the Grid channel",
+                    channel.mention if channel else "off")
+        text = (f"Decrypt the Grid will post in {channel.mention} every day at noon Pacific."
+                if channel else "Decrypt the Grid is off.")
+        await interaction.response.send_message(text, ephemeral=True)
+
+    @game.command(name="start", description="Start today's round now, if it hasn't started")
+    async def game_start(self, interaction: discord.Interaction):
+        cog = self.bot.get_cog("Decrypt")
+        if cog is None:
+            raise BotError("The Decrypt the Grid module isn't loaded.")
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        result = await cog.start_round(interaction.guild, force=True)
+        await audit(self.bot, interaction.guild, interaction.user, "Decrypt the Grid started by hand", details=result)
+        await interaction.followup.send(result, ephemeral=True)
+
+    @game.command(name="addword", description="Add a word (4 to 10 letters) with an optional clue")
+    async def game_addword(self, interaction: discord.Interaction, word: str,
+                           clue: Optional[app_commands.Range[str, 3, 100]] = None):
+        from .. import decrypt as rules
+        problem = rules.valid_word(word)
+        if problem:
+            raise BotError(problem)
+        clean = rules.normalize(word)
+        if clue and clean in rules.normalize(clue):
+            raise BotError("The clue gives the word away.")
+        if not await self.bot.db.seed_words(interaction.guild_id, [(clean, clue)]):
+            raise BotError(f"{clean} is already on the list.")
+        await audit(self.bot, interaction.guild, interaction.user, "Decrypt word added", clean)
+        await interaction.response.send_message(f"Added **{clean}**.", ephemeral=True)
+
+    @game.command(name="removeword", description="Take a word off the list")
+    async def game_removeword(self, interaction: discord.Interaction, word: str):
+        from .. import decrypt as rules
+        clean = rules.normalize(word)
+        if not await self.bot.db.remove_word(interaction.guild_id, clean):
+            raise BotError(f"{clean or word} isn't on the list.")
+        await audit(self.bot, interaction.guild, interaction.user, "Decrypt word removed", clean)
+        await interaction.response.send_message(f"Removed **{clean}**.", ephemeral=True)
+
+    @game.command(name="words", description="How many words are on the list, and the recent rounds")
+    async def game_words(self, interaction: discord.Interaction):
+        from .. import decrypt as rules
+        db = self.bot.db
+        gid = interaction.guild_id
+        words = await db.list_words(gid)
+        if not words:
+            await db.seed_words(gid, rules.load_words())
+            words = await db.list_words(gid)
+        cutoff = (grid.local_day() - timedelta(days=rules.REUSE_DAYS)).isoformat()
+        fresh = sum(1 for w in words if not w["last_used"] or w["last_used"] < cutoff)
+        lines = [f"{len(words)} words on the list, {fresh} not used in the last {rules.REUSE_DAYS} days.", ""]
+        for r in await db.recent_rounds(gid, 7):
+            if not (r["winner_id"] or r["closed"]):
+                lines.append(f"{r['day']}: in progress, {r['guesses']} guesses")
+            elif r["winner_id"]:
+                lines.append(f"{r['day']}: **{r['word']}** by <@{r['winner_id']}> ({r['shards_awarded']} shards)")
+            else:
+                lines.append(f"{r['day']}: **{r['word']}**, unsolved")
+        await interaction.response.send_message("\n".join(lines), ephemeral=True, allowed_mentions=NO_PINGS)
+
+    @game.command(name="shards", description="Give (or with a negative amount, take) Cipher Shards")
+    async def game_shards(self, interaction: discord.Interaction, member: discord.Member,
+                          amount: app_commands.Range[int, -10000, 10000], reason: Optional[str] = None):
+        if amount == 0 or member.bot:
+            raise BotError("Pick a member and an amount other than 0.")
+        balance = await self.bot.db.change_shards(interaction.guild_id, member.id, amount,
+                                                  f"admin: {reason or 'adjustment'}")
+        if balance < 0:
+            raise BotError(f"{member.mention} doesn't have that many shards.")
+        await audit(self.bot, interaction.guild, interaction.user, "Cipher Shards adjusted", member.mention,
+                    f"{amount:+} ({reason or 'no reason'}), balance {balance}")
+        await interaction.response.send_message(f"{member.mention} now has **{balance}** Cipher Shards.",
+                                                ephemeral=True, allowed_mentions=NO_PINGS)
 
     # ---- /mcp sync -----------------------------------------------------------------
     @app_commands.command(name="sync", description="First-run setup: adopt rank roles, give Rank 1, and backfill Rank 2")

@@ -167,6 +167,7 @@ CREATE INDEX idx_stream_starts ON stream_starts (server_id, started_at);
 CREATE TABLE word_list (
     server_id INTEGER NOT NULL,
     word      TEXT    NOT NULL,
+    clue      TEXT,
     last_used TEXT,
     PRIMARY KEY (server_id, word)
 );
@@ -621,11 +622,13 @@ class Database:
         )
 
     # ---- Decrypt the Grid ----------------------------------------------------------------
-    async def seed_words(self, server_id: int, words: Iterable[str]) -> int:
+    async def seed_words(self, server_id: int, words: Iterable[tuple[str, Optional[str]]]) -> int:
+        """Add (word, clue) pairs; words already listed are left alone."""
         added = 0
-        for w in words:
+        for w, clue in words:
             cur = await self.conn.execute(
-                "INSERT INTO word_list (server_id, word) VALUES (?, ?) ON CONFLICT DO NOTHING", (server_id, w)
+                "INSERT INTO word_list (server_id, word, clue) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+                (server_id, w, clue),
             )
             added += cur.rowcount
         await self.conn.commit()
@@ -664,12 +667,20 @@ class Database:
         )
 
     async def update_round(self, round_id: int, **fields: Any) -> None:
-        allowed = {"channel_id", "message_id", "hints_revealed", "clue", "closed"}
+        allowed = {"channel_id", "message_id", "hints_revealed", "clue", "closed", "shards_awarded"}
         bad = set(fields) - allowed
         if bad:
             raise ValueError(f"unknown round fields {bad}")
         sets = ", ".join(f"{k} = ?" for k in fields)
         await self._run(f"UPDATE word_rounds SET {sets} WHERE id = ?", (*fields.values(), round_id))
+
+    async def wins_between(self, server_id: int, user_id: int, first_day: str, last_day: str) -> int:
+        """Rounds this member won with day in [first_day, last_day]."""
+        row = await self._one(
+            "SELECT COUNT(*) AS n FROM word_rounds WHERE server_id = ? AND winner_id = ? AND day >= ? AND day <= ?",
+            (server_id, user_id, first_day, last_day),
+        )
+        return row["n"]
 
     async def count_guess(self, round_id: int) -> None:
         await self._run("UPDATE word_rounds SET guesses = guesses + 1 WHERE id = ?", (round_id,))

@@ -1,0 +1,142 @@
+"""Decrypt the Grid: the pure rules of the daily word game (no Discord calls).
+
+Every day at noon Pacific a word from the list is scrambled and posted. Members press "Transmit guess" and type
+the word in a pop-up. The first correct guess wins Cipher Shards; the fewer hints revealed, the more shards.
+
+Hints come on a clock from the start of the round: the first letter after 2 hours, a clue after 4 hours and the
+last letter after 6 hours. A round stays open until it's solved or the next round starts.
+"""
+from __future__ import annotations
+
+import random
+import unicodedata
+from datetime import date, datetime, timedelta
+from importlib import resources
+from typing import Iterable, Optional
+
+HINT_HOURS = (2, 4, 6)                 # hint n (1-based) is due this many hours after the start
+SHARDS_BY_HINTS = (10, 8, 6, 4)        # shards for a win with 0, 1, 2 or 3 hints showing
+STREAK_WINS = 3                        # wins in one Monday-Sunday week that earn the streak bonus, once
+STREAK_BONUS = 5
+REUSE_DAYS = 90
+MIN_LEN, MAX_LEN = 4, 10
+GUESS_COOLDOWN = 30                    # seconds between one member's guesses
+
+
+def load_words() -> list[tuple[str, Optional[str]]]:
+    """The built-in list: (WORD, clue) pairs from data/words.txt."""
+    text = resources.files("mcpbot").joinpath("data/words.txt").read_text(encoding="utf-8")
+    out = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        word, _, clue = line.partition("|")
+        out.append((word.strip().upper(), clue.strip() or None))
+    return out
+
+
+def normalize(text: str) -> str:
+    """A guess or word as letters only, upper case, accents dropped: " Cipher! " -> "CIPHER"."""
+    plain = unicodedata.normalize("NFKD", text or "")
+    return "".join(ch for ch in plain if ch.isascii() and ch.isalpha()).upper()
+
+
+def valid_word(word: str) -> Optional[str]:
+    """Why an admin's new word can't be used, or None when it can."""
+    clean = normalize(word)
+    if clean != word.strip().upper():
+        return "Use letters only (A to Z)."
+    if not MIN_LEN <= len(clean) <= MAX_LEN:
+        return f"Words must be {MIN_LEN} to {MAX_LEN} letters."
+    return None
+
+
+def pick_word(rows: Iterable, today: date, rng: Optional[random.Random] = None) -> Optional[tuple[str, Optional[str]]]:
+    """A random word not used in the last 90 days (or, if every word was, the one used longest ago).
+    `rows` have word, clue and last_used (a local day or None)."""
+    rows = list(rows)
+    if not rows:
+        return None
+    rng = rng or random.Random()
+    cutoff = (today - timedelta(days=REUSE_DAYS)).isoformat()
+    fresh = [r for r in rows if not r["last_used"] or r["last_used"] < cutoff]
+    if not fresh:
+        oldest = min(r["last_used"] for r in rows)
+        fresh = [r for r in rows if r["last_used"] == oldest]
+    row = rng.choice(fresh)
+    return row["word"], row["clue"]
+
+
+def scramble(word: str, seed: int) -> str:
+    """The word's letters shuffled, never left in the original order (unless every letter is the same)."""
+    rng = random.Random(seed)
+    letters = list(word)
+    if len(set(letters)) < 2:
+        return word
+    while True:
+        rng.shuffle(letters)
+        out = "".join(letters)
+        if out != word:
+            return out
+
+
+def hints_due(started_at: datetime, now: datetime) -> int:
+    hours = (now - started_at).total_seconds() / 3600
+    return sum(1 for h in HINT_HOURS if hours >= h)
+
+
+def next_hint_at(started_at: datetime, revealed: int) -> Optional[datetime]:
+    if revealed >= len(HINT_HOURS):
+        return None
+    return started_at + timedelta(hours=HINT_HOURS[revealed])
+
+
+def pattern(word: str, revealed: int) -> str:
+    """The word with hinted letters shown: first letter after hint 1, last letter too after hint 3."""
+    shown = set()
+    if revealed >= 1:
+        shown.add(0)
+    if revealed >= 3:
+        shown.add(len(word) - 1)
+    return " ".join(ch if i in shown else "_" for i, ch in enumerate(word))
+
+
+def shards_for(revealed: int) -> int:
+    return SHARDS_BY_HINTS[min(revealed, len(SHARDS_BY_HINTS) - 1)]
+
+
+def streak_bonus(wins_this_week: int) -> int:
+    """`wins_this_week` includes the win just made. The bonus is paid once, on the third win."""
+    return STREAK_BONUS if wins_this_week == STREAK_WINS else 0
+
+
+def letter_feedback(guess: str, word: str) -> str:
+    """How many letters are in the right place, for the private "Decryption failed" reply."""
+    if len(guess) != len(word):
+        return f"The key is {len(word)} letters long."
+    right = sum(1 for a, b in zip(guess, word) if a == b)
+    return f"{right} of {len(word)} letters are in the right place."
+
+
+def clue_prompt(word: str) -> str:
+    return (
+        "Write one short clue (under 12 words) for a word guessing game with a Tron and computer network theme. "
+        f"The answer is {word}. Never write the answer, any part of it, or any word sharing its first four letters. "
+        "No quotation marks. Reply with the clue only."
+    )
+
+
+def safe_clue(clue: Optional[str], word: str) -> Optional[str]:
+    """A Gemini clue, or None when it gives the word away or looks wrong."""
+    if not clue:
+        return None
+    clue = " ".join(clue.replace("\"", "").replace("*", "").split())[:120]
+    flat = normalize(clue)
+    if not clue or word in flat or (len(word) >= 5 and word[:4] in flat) or "<" in clue or "@" in clue:
+        return None
+    return clue
+
+
+def iso_to_dt(text: str) -> datetime:
+    return datetime.fromisoformat(text)
