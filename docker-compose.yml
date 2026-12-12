@@ -1,0 +1,9 @@
+services:
+  master-control-program:
+    build: .
+    container_name: master-control-program
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      # Unraid appdata; holds the SQLite database (back up mcp.db nightly)
+      - /mnt/user/appdata/master-control-program:/data

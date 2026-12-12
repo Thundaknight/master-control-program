@@ -1,0 +1,137 @@
+"""Activity tracking: XP and Energy from messages, media and voice.
+
+Messages: one counted message per member per cooldown (30 s); excluded channels earn nothing.
+Voice: once a minute, everyone in a voice channel who is unmuted, undeafened, not in the AFK
+channel and with at least one other person there earns an eligible voice minute. Every 10 eligible
+minutes is 1 XP and 1 Energy; every 10 minutes streaming with Go Live is 1 extra XP.
+"""
+from __future__ import annotations
+
+import logging
+import time as clock
+
+import discord
+from discord.ext import commands, tasks
+
+from .. import grid
+
+log = logging.getLogger("mcp")
+
+COUNTED_TYPES = (discord.MessageType.default, discord.MessageType.reply)
+
+
+def channel_ids(channel) -> set[int]:
+    """The IDs an exclusion can name for a channel: itself, its parent (threads) and its category."""
+    ids = {channel.id}
+    parent = getattr(channel, "parent", None)
+    top = parent or channel
+    ids.add(top.id)
+    category_id = getattr(top, "category_id", None)
+    if category_id:
+        ids.add(category_id)
+    return ids
+
+
+def voice_eligible(member: discord.Member) -> bool:
+    vs = member.voice
+    return vs is not None and not (vs.self_mute or vs.self_deaf or vs.mute or vs.deaf)
+
+
+class Activity(commands.Cog):
+    def __init__(self, bot):
+        self.bot = bot
+        self._last_counted: dict[tuple[int, int], float] = {}
+
+    async def cog_load(self) -> None:
+        self.voice_tick.start()
+
+    async def cog_unload(self) -> None:
+        self.voice_tick.cancel()
+
+    # ---- messages ------------------------------------------------------------------
+    @commands.Cog.listener()
+    async def on_message(self, message: discord.Message) -> None:
+        if message.guild is None or message.author.bot or message.type not in COUNTED_TYPES:
+            return
+        try:
+            await self.count_message(message)
+        except Exception:
+            log.exception("Activity: couldn't count a message in %s", message.guild.id)
+
+    async def count_message(self, message: discord.Message) -> bool:
+        guild_id, user_id = message.guild.id, message.author.id
+        excluded = await self.bot.db.channels_flagged(guild_id, "excluded_from_xp")
+        if channel_ids(message.channel) & excluded:
+            return False
+        w = grid.weights(await self.bot.db.get_xp_weights(guild_id))
+        key = (guild_id, user_id)
+        now = clock.monotonic()
+        last = self._last_counted.get(key)
+        if last is not None and now - last < w["message_cooldown"]:
+            return False
+        self._last_counted[key] = now
+        media = grid.is_media(message.attachments, message.content)
+        await self.bot.db.add_activity(
+            guild_id, user_id, message.channel.id, grid.local_day().isoformat(),
+            messages=1, media=int(media),
+            xp=w["message"] + (w["media_bonus"] if media else 0), energy=w["message"],
+        )
+        if isinstance(message.author, discord.Member):
+            await self.bot.engine.check_promotion(message.author)
+        return True
+
+    # ---- voice ---------------------------------------------------------------------
+    @tasks.loop(minutes=1)
+    async def voice_tick(self) -> None:
+        for guild in list(self.bot.guilds):
+            try:
+                await self.credit_voice(guild)
+            except Exception:
+                log.exception("Activity: voice credit failed in %s", guild.id)
+
+    @voice_tick.before_loop
+    async def _wait_ready(self) -> None:
+        await self.bot.wait_until_ready()
+
+    async def credit_voice(self, guild: discord.Guild) -> int:
+        """Credit one eligible voice minute to everyone who qualifies right now. Returns how many."""
+        db = self.bot.db
+        excluded = await db.channels_flagged(guild.id, "excluded_from_xp")
+        w = grid.weights(await db.get_xp_weights(guild.id))
+        day = grid.local_day().isoformat()
+        afk_id = guild.afk_channel.id if guild.afk_channel else None
+        credited = 0
+        for vc in guild.voice_channels:
+            if vc.id == afk_id or channel_ids(vc) & excluded:
+                continue
+            humans = [m for m in vc.members if not m.bot]
+            if len(humans) < 2:
+                continue
+            for member in humans:
+                if not voice_eligible(member):
+                    continue
+                row = await db.ensure_member(guild.id, member.id)
+                xp = energy = 0
+                voice_pending = row["voice_pending"] + 1
+                if voice_pending >= w["voice_minutes_per_xp"]:
+                    xp += 1
+                    energy += 1
+                    voice_pending -= w["voice_minutes_per_xp"]
+                streaming = bool(member.voice.self_stream)
+                stream_pending = row["stream_pending"] + (1 if streaming else 0)
+                if stream_pending >= w["stream_minutes_per_xp"]:
+                    xp += 1
+                    stream_pending -= w["stream_minutes_per_xp"]
+                await db.add_activity(
+                    guild.id, member.id, vc.id, day,
+                    voice_minutes=1, stream_minutes=1 if streaming else 0, xp=xp, energy=energy,
+                    voice_pending=voice_pending, stream_pending=stream_pending,
+                )
+                credited += 1
+                if xp:
+                    await self.bot.engine.check_promotion(member)
+        return credited
+
+
+async def setup(bot):
+    await bot.add_cog(Activity(bot))
