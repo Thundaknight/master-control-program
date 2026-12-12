@@ -45,8 +45,16 @@ class VoiceTracker(commands.Cog):
 
     @commands.Cog.listener()
     async def on_voice_state_update(self, member: discord.Member, before, after) -> None:
-        if member.bot or before.channel == after.channel:
-            return   # mutes, deafens, streams: same channel, nothing to log
+        if member.bot:
+            return
+        if after.self_stream and not (before.self_stream and before.channel == after.channel) \
+                and trackable(after.channel):
+            try:   # a Go Live started: counted in the report's stream line
+                await self.bot.db.add_stream_start(member.guild.id, member.id, after.channel.id, now_iso())
+            except Exception:
+                log.exception("Voice time: couldn't log a stream in %s", member.guild.id)
+        if before.channel == after.channel:
+            return   # mutes, deafens, streams: same channel, nothing more to log
         at = now_iso()
         try:
             await self.bot.db.close_voice(member.guild.id, member.id, at)

@@ -58,6 +58,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
     xp = app_commands.Group(name="xp", description="XP weights and excluded channels")
     welcome = app_commands.Group(name="welcome", description="Welcome messages")
     config = app_commands.Group(name="config", description="Channels, admin role and rank rules")
+    report = app_commands.Group(name="report", description="The daily StormBurst Grid Telemetry report")
 
     def __init__(self, bot):
         self.bot = bot
@@ -279,6 +280,99 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
         embed.add_field(name="Demotion floor", value=f"Rank {s['demotion_floor']}")
         embed.add_field(name="Upkeep warnings", value=s["upkeep_warning"])
         await interaction.response.send_message(embed=embed, ephemeral=True, allowed_mentions=NO_PINGS)
+
+    # ---- /mcp report ---------------------------------------------------------------
+    @report.command(name="channel", description="Where the Telemetry report posts at 9 AM Pacific (empty turns it off)")
+    async def report_channel(self, interaction: discord.Interaction, channel: Optional[discord.TextChannel] = None):
+        if channel is not None:
+            check_can_post(channel, interaction.guild.me)
+        gid = interaction.guild_id
+        await self.bot.db.set_setting(gid, "report_channel_id", channel.id if channel else None)
+        await self.bot.db.set_setting(gid, "report_enabled", 1 if channel else 0)
+        await audit(self.bot, interaction.guild, interaction.user, "Telemetry channel",
+                    channel.mention if channel else "off")
+        text = (f"The Telemetry report will post in {channel.mention} every day at 9 AM Pacific."
+                if channel else "The Telemetry report is off.")
+        await interaction.response.send_message(text, ephemeral=True)
+
+    @report.command(name="ai", description="Turn Gemini's quips on or off (built-in quips are used otherwise)")
+    async def report_ai(self, interaction: discord.Interaction, enabled: bool):
+        await self.bot.db.set_setting(interaction.guild_id, "report_ai", int(enabled))
+        await audit(self.bot, interaction.guild, interaction.user, "Telemetry AI quips", "on" if enabled else "off")
+        await interaction.response.send_message(f"Gemini quips are {'on' if enabled else 'off'}.", ephemeral=True)
+
+    @report.command(name="thresholds", description="Activity units where each Grid status starts, e.g. 40,100,200,350")
+    async def report_thresholds(self, interaction: discord.Interaction, values: str):
+        from ..telemetry import parse_thresholds
+        try:
+            parsed = parse_thresholds(values)
+        except ValueError as exc:
+            raise BotError(str(exc)) from None
+        text = ",".join(str(n) for n in parsed)
+        await self.bot.db.set_setting(interaction.guild_id, "report_thresholds", text)
+        await audit(self.bot, interaction.guild, interaction.user, "Telemetry thresholds", text)
+        await interaction.response.send_message(f"Grid status thresholds: {text}.", ephemeral=True)
+
+    @report.command(name="memberrole", description="A role whose channels count as public in the report")
+    async def report_memberrole(self, interaction: discord.Interaction, role: Optional[discord.Role] = None):
+        await self.bot.db.set_setting(interaction.guild_id, "report_member_role_id", role.id if role else None)
+        await audit(self.bot, interaction.guild, interaction.user, "Telemetry member role",
+                    role.mention if role else "cleared")
+        await interaction.response.send_message("Saved.", ephemeral=True)
+
+    @report.command(name="exclude", description="Leave a channel or category out of the report")
+    async def report_exclude(self, interaction: discord.Interaction, channel: AnyChannel):
+        await self.bot.db.set_channel_flag(interaction.guild_id, channel.id, "excluded_from_report", True)
+        await audit(self.bot, interaction.guild, interaction.user, "Excluded from Telemetry", channel.mention)
+        await interaction.response.send_message(f"{channel.mention} is left out of the report.", ephemeral=True)
+
+    @report.command(name="include", description="Count an excluded channel or category in the report again")
+    async def report_include(self, interaction: discord.Interaction, channel: AnyChannel):
+        await self.bot.db.set_channel_flag(interaction.guild_id, channel.id, "excluded_from_report", False)
+        await audit(self.bot, interaction.guild, interaction.user, "Included in Telemetry", channel.mention)
+        await interaction.response.send_message(f"{channel.mention} counts in the report again.", ephemeral=True)
+
+    @report.command(name="watch", description="Add a sector watch: count images, videos, messages or voice in a place")
+    async def report_watch(self, interaction: discord.Interaction, channel: AnyChannel,
+                           kind: Literal["images", "videos", "messages", "voice", "all"]):
+        try:
+            await self.bot.db.add_watch(interaction.guild_id, channel.id, kind)
+        except Exception:
+            raise BotError("That watch already exists.") from None
+        await audit(self.bot, interaction.guild, interaction.user, "Sector watch added", channel.mention, kind)
+        await interaction.response.send_message(f"Watching {kind} in {channel.mention}.", ephemeral=True)
+
+    @report.command(name="unwatch", description="Remove a sector watch (see /mcp report show for numbers)")
+    async def report_unwatch(self, interaction: discord.Interaction, watch: app_commands.Range[int, 1]):
+        if not await self.bot.db.remove_watch(interaction.guild_id, watch):
+            raise BotError("No watch with that number.")
+        await audit(self.bot, interaction.guild, interaction.user, "Sector watch removed", f"#{watch}")
+        await interaction.response.send_message("Watch removed.", ephemeral=True)
+
+    @report.command(name="show", description="Show the Telemetry settings and sector watches")
+    async def report_show(self, interaction: discord.Interaction):
+        gid = interaction.guild_id
+        s = await self.bot.db.get_settings(gid)
+        excluded = await self.bot.db.channels_flagged(gid, "excluded_from_report")
+        watches = await self.bot.db.list_watches(gid)
+        lines = [
+            "Channel: " + (f"<#{s['report_channel_id']}>" if s["report_enabled"] and s["report_channel_id"] else "off"),
+            f"Gemini quips: {'on' if s['report_ai'] else 'off'}",
+            f"Thresholds: {s['report_thresholds']}",
+            "Member role: " + (f"<@&{s['report_member_role_id']}>" if s["report_member_role_id"] else "none"),
+            "Excluded: " + (", ".join(f"<#{c}>" for c in sorted(excluded)) or "none"),
+            "Watches: " + ("; ".join(f"#{w['id']} {w['kind']} in <#{w['target_id']}>" for w in watches) or "none"),
+        ]
+        await interaction.response.send_message("\n".join(lines), ephemeral=True, allowed_mentions=NO_PINGS)
+
+    @report.command(name="test", description="Post yesterday's report in the audit channel now")
+    async def report_test(self, interaction: discord.Interaction):
+        cog = self.bot.get_cog("Telemetry")
+        if cog is None:
+            raise BotError("The Telemetry module isn't loaded.")
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        result = await cog.post(interaction.guild, test=True)
+        await interaction.followup.send(result, ephemeral=True)
 
     # ---- /mcp sync -----------------------------------------------------------------
     @app_commands.command(name="sync", description="First-run setup: adopt rank roles, give Rank 1, and backfill Rank 2")

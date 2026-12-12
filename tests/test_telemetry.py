@@ -1,0 +1,197 @@
+"""Telemetry report: the pure rules, and gathering a day from fake channels and the database."""
+from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import discord
+import pytest
+
+from mcpbot import telemetry as t
+from mcpbot.cogs import telemetry as cog
+from tests.fakes import FakeGuild, make_bot, run
+
+PACIFIC = t.ZONE
+NOW = datetime(2026, 12, 15, 9, 0, tzinfo=PACIFIC)          # a Tuesday morning
+START = datetime(2026, 12, 14, 0, 0, tzinfo=PACIFIC)
+
+
+def test_window_is_yesterday_in_pacific():
+    yesterday, start, end = t.report_window(NOW)
+    assert yesterday == date(2026, 12, 14)
+    assert start == START and end == START + timedelta(days=1)
+
+
+def test_thresholds_parse_and_fall_back():
+    assert t.parse_thresholds("10, 20,30,40") == (10, 20, 30, 40)
+    for bad in ("1,2,3", "5,4,6,7", "a,b,c,d", "0,1,2,3"):
+        with pytest.raises(ValueError):
+            t.parse_thresholds(bad)
+    assert t.thresholds_of(None) == t.DEFAULT_THRESHOLDS
+
+
+def test_bands_and_load():
+    assert t.reading(0)[1] == "DORMANT"
+    assert t.reading(40)[1] == "IDLE"
+    assert t.reading(350)[1] == "POWER SURGE"
+    loads = [t.reading(n)[0] for n in range(0, 600, 5)]
+    assert loads == sorted(loads)      # load never goes down as activity goes up
+    assert t.activity_units(10, 600) == 12
+
+
+def test_lines_skip_empty_and_use_no_digits_in_ai_facts():
+    assert t.build_lines(t.Stats()) == []
+    stats = t.Stats(messages=120, voice_seconds=3600, voice_people=3, voice_peak=2, new_members=1,
+                    rank_ups=[(5, "Tracer")], streams=2, streamers=2, busiest=(9, 80),
+                    decrypt=("CIPHER", 5, 42), channel_names={9: "general"})
+    lines = t.build_lines(stats, monday=False)
+    keys = [line.key for line in lines]
+    assert keys == ["activity", "new_members", "voice", "rank_ups", "streams", "busiest", "decrypt"]
+    text = "\n".join(line.text for line in lines)
+    assert "<@5> to Tracer" in text and "**CIPHER**, cracked by <@5>" in text
+    assert "demotions" not in keys
+    embed = t.build_embed(lines, t.builtin_quips(lines, date(2026, 12, 15)), START, date(2026, 12, 14))
+    assert embed.title == t.TITLE
+    assert f"<t:{int(START.timestamp())}:D>" in embed.description
+    assert "(Pacific)" in embed.footer.text
+
+
+def test_demotions_only_on_monday():
+    stats = t.Stats(messages=5, demotions=2)
+    assert "demotions" not in [x.key for x in t.build_lines(stats, monday=False)]
+    assert "demotions" in [x.key for x in t.build_lines(stats, monday=True)]
+
+
+def test_peak_people():
+    a = datetime(2026, 12, 14, 10, tzinfo=timezone.utc)
+    h = timedelta(hours=1)
+    assert cog.peak_people([(a, a + 2 * h), (a + h, a + 3 * h), (a + 2 * h, a + 4 * h)]) == 2
+    assert cog.peak_people([]) == 0
+
+
+# ---- gathering ------------------------------------------------------------------------------------
+class Perms(SimpleNamespace):
+    pass
+
+
+class Room:
+    def __init__(self, id, name, kind=discord.ChannelType.text, messages=(), public=True, guild=None):
+        self.id, self.name, self.type = id, name, kind
+        self.category_id = None
+        self.flags = SimpleNamespace(value=0)
+        self.messages = list(messages)
+        self.public = public
+        self.guild = guild
+        self.sent = []
+
+    def permissions_for(self, who):
+        if getattr(who, "is_everyone", False):
+            return Perms(view_channel=self.public)
+        return Perms(view_channel=True, read_message_history=True, send_messages=True, embed_links=True,
+                     manage_threads=False)
+
+    async def history(self, limit=None, after=None, before=None):
+        for m in self.messages:
+            if after <= m.created_at < before:
+                yield m
+
+    async def archived_threads(self, limit=None, **kw):
+        return
+        yield
+
+    async def send(self, content=None, embed=None, **kw):
+        self.sent.append(embed or content)
+
+
+def msg(at, author=1, reactions=0, content="", files=(), bot=False):
+    return SimpleNamespace(
+        created_at=at, author=SimpleNamespace(id=author, bot=bot), content=content, is_system=lambda: False,
+        reactions=[SimpleNamespace(count=reactions)] if reactions else [], jump_url=f"https://x/{at.hour}",
+        attachments=[SimpleNamespace(content_type="image/png", filename=f) for f in files],
+    )
+
+
+def gather_guild():
+    g = FakeGuild()
+    g.default_role = SimpleNamespace(id=g.id, is_everyone=True)
+    g.me = SimpleNamespace(id=999)
+    g.forums, g.threads = [], []
+    at = START + timedelta(hours=12)
+    general = Room(10, "general", messages=[msg(at), msg(at, 2, reactions=4), msg(at, 3, bot=True),
+                                             msg(at - timedelta(days=1))], guild=g)
+    art = Room(11, "art", messages=[msg(at, 1, files=["a.png", "b.png"])], guild=g)
+    staff = Room(12, "staff", messages=[msg(at), msg(at), msg(at)], public=False, guild=g)
+    hidden = Room(13, "spoilers", messages=[msg(at)], guild=g)
+    g.text_channels = [general, art, staff, hidden]
+    for room in g.text_channels:
+        g.add_channel(room)
+    g.get_channel_or_thread = g.get_channel
+    return g
+
+
+def test_gather_counts_public_and_private_but_names_only_public():
+    async def go():
+        bot = await make_bot()
+        g = gather_guild()
+        await bot.db.get_settings(g.id)
+        await bot.db.set_channel_flag(g.id, 13, "excluded_from_report", True)
+        await bot.db.add_watch(g.id, 11, "images")
+        stats = await cog.gather(bot, g, await bot.db.get_settings(g.id), START, START + timedelta(days=1))
+        assert stats.messages == 6                 # general 2 + art 1 + staff 3; bot, old and excluded skipped
+        assert stats.busiest == (10, 2)            # staff is busier but not public
+        assert stats.top_message[1] == 4
+        assert 12 not in stats.channel_names
+        assert stats.watches[0].count == 2
+        await bot.db.close()
+    run(go())
+
+
+def test_gather_reads_rank_ups_streams_and_decrypt():
+    async def go():
+        bot = await make_bot()
+        g = gather_guild()
+        g.text_channels = []
+        s = await bot.db.get_settings(g.id)
+        mid = t.utc_iso(START + timedelta(hours=13))
+        await bot.db.add_stream_start(g.id, 1, 50, mid)
+        await bot.db.add_stream_start(g.id, 1, 50, mid)
+        rnd = await bot.db.create_round(g.id, "2026-12-14", "CIPHER")
+        await bot.db.claim_win(rnd, 7, 10)
+        await bot.db._run("UPDATE word_rounds SET started_at = ?, solved_at = ? WHERE id = ?",
+                          (t.utc_iso(START + timedelta(hours=12)), t.utc_iso(START + timedelta(hours=12, minutes=30)), rnd))
+        stats = await cog.gather(bot, g, s, START, START + timedelta(days=1))
+        assert (stats.streams, stats.streamers) == (2, 1)
+        assert stats.decrypt == ("CIPHER", 7, 30)
+        await bot.db.close()
+    run(go())
+
+
+def test_open_unsolved_round_is_not_spoiled():
+    async def go():
+        bot = await make_bot()
+        g = gather_guild()
+        g.text_channels = []
+        await bot.db.create_round(g.id, "2026-12-14", "CIPHER")
+        stats = await cog.gather(bot, g, await bot.db.get_settings(g.id), START, START + timedelta(days=1))
+        assert stats.decrypt is None
+        await bot.db.close()
+    run(go())
+
+
+def test_post_is_once_a_day_and_test_goes_to_audit():
+    async def go():
+        bot = await make_bot()
+        g = gather_guild()
+        report = g.add_channel(Room(20, "telemetry", guild=g))
+        audit = g.add_channel(Room(21, "audit", guild=g))
+        await bot.db.get_settings(g.id)
+        for key, value in (("report_enabled", 1), ("report_channel_id", 20), ("audit_channel_id", 21),
+                           ("report_ai", 0)):
+            await bot.db.set_setting(g.id, key, value)
+        c = cog.Telemetry(bot)
+        now = NOW
+        await c.post(g, test=True, now=now)
+        assert audit.sent and not report.sent
+        assert (await c.post(g, now=now)).startswith("Posted")
+        assert "already" in await c.post(g, now=now)
+        assert len(report.sent) == 1
+        await bot.db.close()
+    run(go())

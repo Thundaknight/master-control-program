@@ -20,6 +20,7 @@ EXTENSIONS = (
     "mcpbot.cogs.voice",
     "mcpbot.cogs.activity",
     "mcpbot.cogs.ranks",
+    "mcpbot.cogs.telemetry",
     "mcpbot.cogs.welcome",
     "mcpbot.cogs.admin",
 )

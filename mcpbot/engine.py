@@ -5,6 +5,7 @@ records the change in `rank_changes` and the audit log, and announces it if conf
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Optional
@@ -23,6 +24,7 @@ log = logging.getLogger("mcp")
 class RankEngine:
     def __init__(self, bot: "MasterControlProgram"):
         self.bot = bot
+        self._weekly_lock = asyncio.Lock()   # the rank and Telemetry loops both start it at 9:00 on Mondays
 
     @property
     def db(self):
@@ -111,6 +113,10 @@ class RankEngine:
     async def weekly_demotions(self, guild: discord.Guild, today: date) -> list[tuple[int, int, int]]:
         """Monday: anyone under their rank's upkeep for last Monday-Sunday drops one rank, never below
         the floor. Members on hold are skipped. Returns (user_id, from, to) for each demotion."""
+        async with self._weekly_lock:
+            return await self._weekly_demotions(guild, today)
+
+    async def _weekly_demotions(self, guild: discord.Guild, today: date) -> list[tuple[int, int, int]]:
         settings = await self.db.get_settings(guild.id)
         if settings["last_weekly_check"] == today.isoformat():
             return []    # already done today (restart near 9:00)

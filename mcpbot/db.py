@@ -10,13 +10,13 @@ change is a new entry in MIGRATIONS and a new SCHEMA_VERSION.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -127,7 +127,116 @@ CREATE TABLE audit_log (
 );
 """
 
-MIGRATIONS = {1: _SCHEMA_V1}
+# v2: everything for phases 2 to 5 (Telemetry report, Decrypt the Grid, Cipher Shards, renames).
+_SCHEMA_V2 = """
+ALTER TABLE settings ADD COLUMN report_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN report_channel_id INTEGER;
+ALTER TABLE settings ADD COLUMN report_ai INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE settings ADD COLUMN report_thresholds TEXT NOT NULL DEFAULT '40,100,200,350';
+ALTER TABLE settings ADD COLUMN report_member_role_id INTEGER;
+ALTER TABLE settings ADD COLUMN report_last_posted TEXT;
+ALTER TABLE settings ADD COLUMN game_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN game_channel_id INTEGER;
+ALTER TABLE settings ADD COLUMN rename_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN rename_channel_id INTEGER;
+ALTER TABLE settings ADD COLUMN rename_cost INTEGER NOT NULL DEFAULT 25;
+ALTER TABLE settings ADD COLUMN rename_undo_cost INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE settings ADD COLUMN rename_days INTEGER NOT NULL DEFAULT 7;
+ALTER TABLE settings ADD COLUMN rename_ai_check INTEGER NOT NULL DEFAULT 0;
+
+-- Sector watches for the report: a channel or category and what to count there.
+-- kind: images, videos, messages, voice or all (checked in code, not with CHECK, so new kinds need no rebuild).
+CREATE TABLE report_watches (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id INTEGER NOT NULL,
+    target_id INTEGER NOT NULL,
+    kind      TEXT    NOT NULL,
+    UNIQUE (server_id, target_id, kind)
+);
+
+-- Each time someone starts a Go Live stream in voice.
+CREATE TABLE stream_starts (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id  INTEGER NOT NULL,
+    user_id    INTEGER NOT NULL,
+    channel_id INTEGER NOT NULL,
+    started_at TEXT    NOT NULL
+);
+CREATE INDEX idx_stream_starts ON stream_starts (server_id, started_at);
+
+CREATE TABLE word_list (
+    server_id INTEGER NOT NULL,
+    word      TEXT    NOT NULL,
+    last_used TEXT,
+    PRIMARY KEY (server_id, word)
+);
+
+-- One Decrypt the Grid round per local day.
+CREATE TABLE word_rounds (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id      INTEGER NOT NULL,
+    day            TEXT    NOT NULL,
+    word           TEXT    NOT NULL,
+    channel_id     INTEGER,
+    message_id     INTEGER,
+    started_at     TEXT    NOT NULL,
+    hints_revealed INTEGER NOT NULL DEFAULT 0,
+    clue           TEXT,
+    guesses        INTEGER NOT NULL DEFAULT 0,
+    winner_id      INTEGER,
+    solved_at      TEXT,
+    shards_awarded INTEGER,
+    closed         INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (server_id, day)
+);
+
+-- Every Cipher Shard earned or spent.
+CREATE TABLE shard_ledger (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id  INTEGER NOT NULL,
+    user_id    INTEGER NOT NULL,
+    amount     INTEGER NOT NULL,
+    reason     TEXT    NOT NULL,
+    created_at TEXT    NOT NULL
+);
+CREATE INDEX idx_shard_ledger ON shard_ledger (server_id, user_id);
+
+-- Shard-paid renames. original_nick is the nickname before the first rename in a chain (NULL = none).
+CREATE TABLE renames (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id     INTEGER NOT NULL,
+    renamer_id    INTEGER NOT NULL,
+    target_id     INTEGER NOT NULL,
+    original_nick TEXT,
+    new_name      TEXT    NOT NULL,
+    cost          INTEGER NOT NULL,
+    started_at    TEXT    NOT NULL,
+    expires_at    TEXT    NOT NULL,
+    ended_at      TEXT,
+    end_reason    TEXT
+);
+CREATE INDEX idx_renames_open ON renames (server_id, ended_at);
+
+-- Extra name filter terms admins add: list is 'block' or 'allow'.
+CREATE TABLE name_filter_terms (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id INTEGER NOT NULL,
+    term      TEXT    NOT NULL,
+    list      TEXT    NOT NULL,
+    UNIQUE (server_id, term, list)
+);
+
+-- Blocked rename attempts (three in a day locks /rename for that member for 24 hours).
+CREATE TABLE rename_blocks (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id  INTEGER NOT NULL,
+    user_id    INTEGER NOT NULL,
+    attempted  TEXT    NOT NULL,
+    created_at TEXT    NOT NULL
+);
+"""
+
+MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -142,6 +251,20 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "xp_weights": "{}",
     "last_weekly_check": None,
     "last_upkeep_warning": None,
+    "report_enabled": 0,
+    "report_channel_id": None,
+    "report_ai": 1,
+    "report_thresholds": "40,100,200,350",
+    "report_member_role_id": None,
+    "report_last_posted": None,
+    "game_enabled": 0,
+    "game_channel_id": None,
+    "rename_enabled": 0,
+    "rename_channel_id": None,
+    "rename_cost": 25,
+    "rename_undo_cost": 10,
+    "rename_days": 7,
+    "rename_ai_check": 0,
 }
 SETTINGS_EDITABLE = set(SETTINGS_DEFAULTS)
 
@@ -427,3 +550,240 @@ class Database:
 
     async def prune_voice(self, before: str) -> int:
         return await self._count("DELETE FROM voice_sessions WHERE ended_at IS NOT NULL AND ended_at < ?", (before,))
+
+    # ---- report: watches, streams, rank changes ---------------------------------------
+    async def list_watches(self, server_id: int) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM report_watches WHERE server_id = ? ORDER BY id", (server_id,))
+
+    async def add_watch(self, server_id: int, target_id: int, kind: str) -> int:
+        return await self._run(
+            "INSERT INTO report_watches (server_id, target_id, kind) VALUES (?, ?, ?)", (server_id, target_id, kind)
+        )
+
+    async def remove_watch(self, server_id: int, watch_id: int) -> int:
+        return await self._count("DELETE FROM report_watches WHERE server_id = ? AND id = ?", (server_id, watch_id))
+
+    async def add_stream_start(self, server_id: int, user_id: int, channel_id: int, at: str) -> None:
+        await self._run(
+            "INSERT INTO stream_starts (server_id, user_id, channel_id, started_at) VALUES (?, ?, ?, ?)",
+            (server_id, user_id, channel_id, at),
+        )
+
+    async def stream_starts_between(self, server_id: int, start: str, end: str) -> list[aiosqlite.Row]:
+        return await self._all(
+            "SELECT * FROM stream_starts WHERE server_id = ? AND started_at >= ? AND started_at < ?",
+            (server_id, start, end),
+        )
+
+    async def prune_streams(self, before: str) -> int:
+        return await self._count("DELETE FROM stream_starts WHERE started_at < ?", (before,))
+
+    # ---- Cipher Shards -------------------------------------------------------------------
+    async def change_shards(self, server_id: int, user_id: int, amount: int, reason: str) -> int:
+        """Add (or, negative, spend) shards and log it. Refuses to go below zero: returns the new balance,
+        or -1 when the member can't afford it (nothing changes then)."""
+        await self.conn.execute(
+            "INSERT INTO members (server_id, user_id, created_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(server_id, user_id) DO NOTHING",
+            (server_id, user_id, now()),
+        )
+        cur = await self.conn.execute(
+            "UPDATE members SET cipher_shards = cipher_shards + ? "
+            "WHERE server_id = ? AND user_id = ? AND cipher_shards + ? >= 0",
+            (amount, server_id, user_id, amount),
+        )
+        if cur.rowcount == 0:
+            await self.conn.commit()
+            return -1
+        await self.conn.execute(
+            "INSERT INTO shard_ledger (server_id, user_id, amount, reason, created_at) VALUES (?, ?, ?, ?, ?)",
+            (server_id, user_id, amount, reason, now()),
+        )
+        await self.conn.commit()
+        row = await self.get_member(server_id, user_id)
+        return row["cipher_shards"]
+
+    async def shard_leaders(self, server_id: int, limit: int = 10) -> list[aiosqlite.Row]:
+        return await self._all(
+            "SELECT user_id, cipher_shards FROM members WHERE server_id = ? AND cipher_shards > 0 "
+            "ORDER BY cipher_shards DESC, user_id LIMIT ?",
+            (server_id, limit),
+        )
+
+    async def shard_history(self, server_id: int, user_id: Optional[int] = None, limit: int = 50) -> list[aiosqlite.Row]:
+        if user_id is None:
+            return await self._all(
+                "SELECT * FROM shard_ledger WHERE server_id = ? ORDER BY id DESC LIMIT ?", (server_id, limit)
+            )
+        return await self._all(
+            "SELECT * FROM shard_ledger WHERE server_id = ? AND user_id = ? ORDER BY id DESC LIMIT ?",
+            (server_id, user_id, limit),
+        )
+
+    # ---- Decrypt the Grid ----------------------------------------------------------------
+    async def seed_words(self, server_id: int, words: Iterable[str]) -> int:
+        added = 0
+        for w in words:
+            cur = await self.conn.execute(
+                "INSERT INTO word_list (server_id, word) VALUES (?, ?) ON CONFLICT DO NOTHING", (server_id, w)
+            )
+            added += cur.rowcount
+        await self.conn.commit()
+        return added
+
+    async def list_words(self, server_id: int) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM word_list WHERE server_id = ? ORDER BY word", (server_id,))
+
+    async def remove_word(self, server_id: int, word: str) -> int:
+        return await self._count("DELETE FROM word_list WHERE server_id = ? AND word = ?", (server_id, word))
+
+    async def mark_word_used(self, server_id: int, word: str, day: str) -> None:
+        await self._run("UPDATE word_list SET last_used = ? WHERE server_id = ? AND word = ?", (day, server_id, word))
+
+    async def create_round(self, server_id: int, day: str, word: str) -> Optional[int]:
+        """Start today's round. Returns its id, or None when today already has one."""
+        cur = await self.conn.execute(
+            "INSERT INTO word_rounds (server_id, day, word, started_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            (server_id, day, word, now()),
+        )
+        await self.conn.commit()
+        return cur.lastrowid if cur.rowcount else None
+
+    async def get_round(self, round_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM word_rounds WHERE id = ?", (round_id,))
+
+    async def round_for_day(self, server_id: int, day: str) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM word_rounds WHERE server_id = ? AND day = ?", (server_id, day))
+
+    async def open_rounds(self) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM word_rounds WHERE closed = 0 ORDER BY id")
+
+    async def recent_rounds(self, server_id: int, limit: int = 30) -> list[aiosqlite.Row]:
+        return await self._all(
+            "SELECT * FROM word_rounds WHERE server_id = ? ORDER BY day DESC LIMIT ?", (server_id, limit)
+        )
+
+    async def update_round(self, round_id: int, **fields: Any) -> None:
+        allowed = {"channel_id", "message_id", "hints_revealed", "clue", "closed"}
+        bad = set(fields) - allowed
+        if bad:
+            raise ValueError(f"unknown round fields {bad}")
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        await self._run(f"UPDATE word_rounds SET {sets} WHERE id = ?", (*fields.values(), round_id))
+
+    async def count_guess(self, round_id: int) -> None:
+        await self._run("UPDATE word_rounds SET guesses = guesses + 1 WHERE id = ?", (round_id,))
+
+    async def claim_win(self, round_id: int, user_id: int, shards: int) -> bool:
+        """Record the winner, only if nobody won first. True if this call won."""
+        cur = await self.conn.execute(
+            "UPDATE word_rounds SET winner_id = ?, solved_at = ?, shards_awarded = ?, closed = 1 "
+            "WHERE id = ? AND winner_id IS NULL AND closed = 0",
+            (user_id, now(), shards, round_id),
+        )
+        await self.conn.commit()
+        return cur.rowcount == 1
+
+    async def add_game_win(self, server_id: int, user_id: int, xp: int, day: str, channel_id: int) -> None:
+        await self.conn.execute(
+            "UPDATE members SET game_wins = game_wins + 1 WHERE server_id = ? AND user_id = ?", (server_id, user_id)
+        )
+        await self.conn.commit()
+        await self.add_activity(server_id, user_id, channel_id, day, xp=xp)
+
+    # ---- renames -------------------------------------------------------------------------
+    async def active_rename(self, server_id: int, target_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one(
+            "SELECT * FROM renames WHERE server_id = ? AND target_id = ? AND ended_at IS NULL ORDER BY id DESC LIMIT 1",
+            (server_id, target_id),
+        )
+
+    async def last_rename_by(self, server_id: int, renamer_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one(
+            "SELECT * FROM renames WHERE server_id = ? AND renamer_id = ? ORDER BY id DESC LIMIT 1",
+            (server_id, renamer_id),
+        )
+
+    async def start_rename(self, server_id: int, renamer_id: int, target_id: int, original_nick: Optional[str],
+                           new_name: str, cost: int, expires_at: str) -> int:
+        return await self._run(
+            "INSERT INTO renames (server_id, renamer_id, target_id, original_nick, new_name, cost, started_at, expires_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (server_id, renamer_id, target_id, original_nick, new_name, cost, now(), expires_at),
+        )
+
+    async def end_rename(self, rename_id: int, reason: str) -> None:
+        await self._run(
+            "UPDATE renames SET ended_at = ?, end_reason = ? WHERE id = ? AND ended_at IS NULL", (now(), reason, rename_id)
+        )
+
+    async def expired_renames(self, at: str) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM renames WHERE ended_at IS NULL AND expires_at <= ?", (at,))
+
+    async def list_renames(self, server_id: int, active_only: bool = False, limit: int = 50) -> list[aiosqlite.Row]:
+        where = " AND ended_at IS NULL" if active_only else ""
+        return await self._all(
+            f"SELECT * FROM renames WHERE server_id = ?{where} ORDER BY id DESC LIMIT ?", (server_id, limit)
+        )
+
+    async def get_rename(self, rename_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM renames WHERE id = ?", (rename_id,))
+
+    async def filter_terms(self, server_id: int) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM name_filter_terms WHERE server_id = ? ORDER BY list, term", (server_id,))
+
+    async def add_filter_term(self, server_id: int, term: str, list_name: str) -> int:
+        return await self._count(
+            "INSERT INTO name_filter_terms (server_id, term, list) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+            (server_id, term, list_name),
+        )
+
+    async def remove_filter_term(self, server_id: int, term: str, list_name: str) -> int:
+        return await self._count(
+            "DELETE FROM name_filter_terms WHERE server_id = ? AND term = ? AND list = ?", (server_id, term, list_name)
+        )
+
+    async def add_rename_block(self, server_id: int, user_id: int, attempted: str) -> int:
+        """Log a blocked rename; returns how many this member has had in the last 24 hours."""
+        await self._run(
+            "INSERT INTO rename_blocks (server_id, user_id, attempted, created_at) VALUES (?, ?, ?, ?)",
+            (server_id, user_id, attempted, now()),
+        )
+        return await self.rename_blocks_since(server_id, user_id, _hours_ago(24))
+
+    async def rename_blocks_since(self, server_id: int, user_id: int, since: str) -> int:
+        row = await self._one(
+            "SELECT COUNT(*) AS n FROM rename_blocks WHERE server_id = ? AND user_id = ? AND created_at >= ?",
+            (server_id, user_id, since),
+        )
+        return int(row["n"])
+
+    async def recent_rename_blocks(self, server_id: int, limit: int = 50) -> list[aiosqlite.Row]:
+        return await self._all(
+            "SELECT * FROM rename_blocks WHERE server_id = ? ORDER BY id DESC LIMIT ?", (server_id, limit)
+        )
+
+    # ---- audit log (read) ---------------------------------------------------------------
+    async def audit_page(self, server_id: int, limit: int = 50, offset: int = 0) -> list[aiosqlite.Row]:
+        return await self._all(
+            "SELECT * FROM audit_log WHERE server_id = ? ORDER BY id DESC LIMIT ? OFFSET ?", (server_id, limit, offset)
+        )
+
+    async def rank_counts(self, server_id: int) -> dict[int, int]:
+        rows = await self._all(
+            "SELECT current_rank, COUNT(*) AS n FROM members WHERE server_id = ? GROUP BY current_rank", (server_id,)
+        )
+        return {r["current_rank"]: r["n"] for r in rows}
+
+    async def activity_totals(self, server_id: int, first_day: str, last_day: str) -> dict[str, int]:
+        row = await self._one(
+            "SELECT COALESCE(SUM(messages),0) AS messages, COALESCE(SUM(media),0) AS media, "
+            "COALESCE(SUM(voice_minutes),0) AS voice_minutes, COUNT(DISTINCT user_id) AS people "
+            "FROM daily_activity WHERE server_id = ? AND day >= ? AND day <= ?",
+            (server_id, first_day, last_day),
+        )
+        return dict(row)
+
+
+def _hours_ago(hours: int) -> str:
+    return (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(timespec="seconds")
