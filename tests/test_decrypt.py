@@ -54,7 +54,8 @@ def test_hints_and_shards():
     assert rules.pattern("CIPHER", 0) == "_ _ _ _ _ _"
     assert rules.pattern("CIPHER", 1) == "C _ _ _ _ _"
     assert rules.pattern("CIPHER", 3) == "C _ _ _ _ R"
-    assert [rules.shards_for(n) for n in range(5)] == [10, 8, 6, 4, 4]
+    assert [rules.rank_multiplier(n) for n in range(1, 13)] == [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 5, 5]
+    assert [rules.shards_for(n) for n in (1, 3, 6, 8, 10)] == [4, 8, 12, 16, 20]
     assert [rules.streak_bonus(n) for n in (1, 2, 3, 4)] == [0, 0, 5, 0]
 
 
@@ -164,7 +165,7 @@ def test_wrong_then_right_guess_pays_shards_xp_and_promotes():
         await game.handle_guess(right, rnd["id"], " Cipher ")
         assert "Decrypted" in right.response.sent[0]
         row = await bot.db.get_member(guild.id, 7)
-        assert row["cipher_shards"] == 10 and row["game_wins"] == 1 and row["xp"] == 20
+        assert row["cipher_shards"] == 4 and row["game_wins"] == 1 and row["xp"] == 20
         done = await bot.db.get_round(rnd["id"])
         assert done["winner_id"] == 7 and done["guesses"] == 2
         assert "decrypted **CIPHER**" in channel.sent[-1]
@@ -181,7 +182,8 @@ def test_wrong_then_right_guess_pays_shards_xp_and_promotes():
 def test_third_win_in_a_week_pays_the_streak_bonus():
     async def go():
         bot, guild, channel, game = await setup_game()
-        player = guild.add_member(7)
+        player = guild.add_member(7, roles=[guild.get_role(1006)])
+        await bot.db.ensure_member(guild.id, 7, rank=6)          # x3 multiplier: 12 shards a win
         for day in (14, 15, 16):           # Monday to Wednesday
             await game.start_round(guild, today=date(2026, 12, day))
             rnd = (await bot.db.open_rounds())[0]
@@ -189,8 +191,8 @@ def test_third_win_in_a_week_pays_the_streak_bonus():
                               (datetime(2026, 12, day, 20, tzinfo=timezone.utc).isoformat(), rnd["id"]))
             rnd = await bot.db.get_round(rnd["id"])
             result = await game.award(guild, player, rnd)
-        assert result[1] == 5 and result[0] == 15
-        assert (await bot.db.get_member(guild.id, 7))["cipher_shards"] == 35
+        assert result[1] == 5 and result[0] == 17
+        assert (await bot.db.get_member(guild.id, 7))["cipher_shards"] == 41
         await bot.db.close()
     run(go())
 

@@ -6,6 +6,10 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-13, Decrypt rewards by rank:** a win now pays 4 Cipher Shards times a rank multiplier
+  (x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from Rank 9) instead of 10/8/6/4 by hints.
+  The weekly streak bonus of 5 stays.
+
 - **2026-12-12, editable sector watches:** on the web page's Telemetry tab, each sector watch now has
   dropdowns for its channel or category and what it counts (images, videos and links, messages, voice
   time, or all), with a Save button, so a watch can be changed without removing and re-adding it.
@@ -107,8 +111,9 @@ channel, in the layout of Frostgate's Weather Station:
   many letters are in the right place. One guess per member every 30 seconds.
 - Hints: the first letter after 2 hours, a clue after 4 hours, the last letter after 6 hours. The post
   shows the next hint as a Discord timestamp.
-- The first right guess wins **10** Cipher Shards with no hints, 8, 6 or 4 with one, two or three
-  hints showing, plus **5** on a member's third win in one Monday to Sunday week. A win also gives 20
+- The first right guess wins **4** Cipher Shards times the winner's rank multiplier: x1 for Ranks
+  1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8 and x5 from Rank 9 (so 4, 8, 12, 16 or 20 shards), plus
+  **5** on a member's third win in one Monday to Sunday week. Hints don't change the reward. A win also gives 20
   XP (not Energy) and counts toward Rank 8's three wins.
 - A round stays open until it's solved or the next round starts; then the word is revealed.
 

@@ -910,8 +910,8 @@ class WebApp:
         return (self.settings_form(server, "game", settings, csrf)
                 + f'<form class="inline" method="post" action="/s/{server.id}/run">{self.hidden(csrf, action="game_start")}'
                   '<button class="plain">Start today\'s round now</button></form>'
-                + '<p class="muted">Rewards: 10 Cipher Shards with no hints, 8 after the first letter (2 hours), 6 after '
-                  'the clue (4 hours), 4 after the last letter (6 hours). A third win in one week adds 5. Every win '
+                + '<p class="muted">Rewards: 4 Cipher Shards times the winner\'s rank multiplier: x1 for Ranks 1-2, '
+                  'x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from Rank 9. A third win in one week adds 5. Every win '
                   'also gives Decrypt XP.</p>'
                 + "<h2>Recent rounds</h2>" + table("rounds", [("Day", "text"), ("Word", "text"), ("Winner", None),
                                                              ("Guesses", "num"), ("Shards", "num")], rounds,
