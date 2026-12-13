@@ -46,7 +46,7 @@ Decrypt the Grid has no command: press **Transmit guess** on the round's post in
 | Command | What it does |
 | --- | --- |
 | `/mcp welcome channel [channel]` | Where welcomes are posted. Empty turns welcomes off. |
-| `/mcp welcome edit` | Opens a form to edit the welcome text. Placeholders: `{user}`, `{server}`, `{channel:<name or ID>}`. |
+| `/mcp welcome edit` | Opens a form to edit the welcome text. Placeholders: `{user}`, `{server}`, `{channel:<name or ID>}` (also `Channels & Roles`, `Browse Channels`, `Server Guide`). |
 | `/mcp welcome test` | Posts the welcome, with you as the new member, in the audit channel. Labelled as a test and pings nobody. Also on the web page's Welcome tab. |
 
 ## `/mcp config`

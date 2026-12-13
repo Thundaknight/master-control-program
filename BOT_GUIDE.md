@@ -6,6 +6,10 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-12, Channels & Roles link:** in the welcome message, `{channel:Channels & Roles}` now links
+  Discord's built-in Channels & Roles page (it has no channel ID). `{channel:Browse Channels}` and
+  `{channel:Server Guide}` work the same way.
+
 - **2026-12-12, compose project name:** `docker-compose.yml` now sets `name: master-control-program`,
   so the Unraid Compose Manager and the command line manage the same container instead of clashing.
 

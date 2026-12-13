@@ -81,7 +81,8 @@ DEFAULT_WELCOME = (
 WELCOME_PLACEHOLDERS = (
     ("{user}", "mentions the new member"),
     ("{server}", "the server's name"),
-    ("{channel:<name>}", "a link to that channel, found by name (or by ID)"),
+    ("{channel:<name>}", "a link to that channel, found by name (or by ID). Also works for Channels & Roles, "
+                         "Browse Channels and Server Guide"),
 )
 
 _CHANNEL_TOKEN = re.compile(r"\{channel:([^}]+)\}")
@@ -90,6 +91,15 @@ _CHANNEL_TOKEN = re.compile(r"\{channel:([^}]+)\}")
 def _norm(name: str) -> str:
     """Channel names match loosely: case, spaces, dashes and decorations don't matter."""
     return re.sub(r"[^a-z0-9]", "", name.casefold().replace("&", "and"))
+
+
+# Community servers' built-in pages have no channel ID; Discord links them with these mentions.
+SERVER_PAGES = {
+    "channelsandroles": "<id:customize>", "customize": "<id:customize>",
+    "browsechannels": "<id:browse>", "browse": "<id:browse>",
+    "serverguide": "<id:guide>", "guide": "<id:guide>",
+    "linkedroles": "<id:linked-roles>",
+}
 
 
 def render_welcome(template: Optional[str], *, user: str, server: str, channels: dict[str, int]) -> str:
@@ -103,7 +113,9 @@ def render_welcome(template: Optional[str], *, user: str, server: str, channels:
         if wanted.isdigit():
             return f"<#{wanted}>"
         cid = lookup.get(_norm(wanted))
-        return f"<#{cid}>" if cid else wanted
+        if cid:
+            return f"<#{cid}>"
+        return SERVER_PAGES.get(_norm(wanted), wanted)
 
     return _CHANNEL_TOKEN.sub(channel, text)
 

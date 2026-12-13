@@ -123,3 +123,10 @@ def test_welcome_test_goes_to_audit_without_pings():
         assert mentions.users is False and mentions.everyone is False
         await bot.db.close()
     run(go())
+
+
+def test_welcome_links_community_pages():
+    text = render_welcome(None, user="<@5>", server="Stormburst Network", channels={"general": 1})
+    assert "<id:customize>" in text
+    assert render_welcome("{channel:Browse Channels} {channel:Server Guide} {channel:nope}", user="u",
+                          server="s", channels={}) == "<id:browse> <id:guide> nope"
