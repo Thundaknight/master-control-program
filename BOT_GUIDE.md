@@ -6,6 +6,12 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-13, web page redesign:** the admin page has a Tron Legacy look (near-black, cyan and
+  orange, Orbitron and Exo 2) with the tabs in a bar across the top. The Dashboard opens with a rank
+  band showing how many members hold each rank, then the week's stats, module status lights and today's
+  Decrypt the Grid round. The Welcome tab shows a Discord-style preview of the saved message next to the
+  editor. No settings, commands or environment variables changed.
+
 - **2026-12-12, Channels & Roles link:** in the welcome message, `{channel:Channels & Roles}` now links
   Discord's built-in Channels & Roles page (it has no channel ID). `{channel:Browse Channels}` and
   `{channel:Server Guide}` and `{channel:Linked Roles}` work the same way; the full list is on the web
@@ -122,7 +128,8 @@ channel, in the layout of Frostgate's Weather Station:
 the MCP admin role (picked on the Settings tab by an Administrator). Tabs: Dashboard, Ranks, Members
 (set rank, upkeep hold, shards), XP and Energy, Telemetry, Decrypt the Grid, Welcome, Renames (filter
 tester, terms, active renames), Settings and Audit log. Every change is audit-logged with "(via the
-web page)". Times on the page are Pacific.
+web page)". Times on the page are Pacific. The Dashboard's rank band and the
+Welcome tab's preview are read live from the database and Discord, the same as the tables.
 
 ## Setup
 

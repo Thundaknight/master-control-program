@@ -120,3 +120,9 @@ def test_non_admin_is_turned_away():
         await client.close()
         await bot.db.close()
     run(go())
+
+
+def test_welcome_preview_names_channels_and_server_pages():
+    guild = SimpleNamespace(name="Stormburst Network", channels=[SimpleNamespace(name="rules", id=77)])
+    text = w.welcome_preview(guild, "Hi {user}, read {channel:Rules} and {channel:Channels & Roles} in {server}.")
+    assert text == "Hi @NewMember, read #rules and Channels & Roles in Stormburst Network."

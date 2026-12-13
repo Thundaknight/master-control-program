@@ -21,6 +21,7 @@ import html
 import json
 import logging
 import os
+import re
 import secrets
 import time
 from dataclasses import dataclass
@@ -34,7 +35,8 @@ from aiohttp import web
 
 from . import decrypt as rules
 from . import grid, namefilter
-from .common import DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, audit, hierarchy_warnings, is_admin, rank_role_name
+from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, audit, hierarchy_warnings, is_admin,
+                     rank_role_name, render_welcome)
 from .telemetry import WATCH_KINDS, parse_thresholds
 
 log = logging.getLogger("mcp")
@@ -49,6 +51,10 @@ AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
 ENV_NAMES = ("WEB_BASE_URL", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "WEB_SESSION_SECRET")
 VIA = " (via the web page)"
 AUDIT_PAGE_SIZE = 50
+# Rank band colours on the dashboard (background, text), Rank 1 first; higher ranks reuse the last.
+RANK_RAMP = (("#16303D", "#FFFFFF"), ("#1F4A5E", "#FFFFFF"), ("#2C6A84", "#FFFFFF"), ("#4A90AE", "#FFFFFF"),
+             ("#6FC3DF", "#02090C"), ("#B5ECF7", "#02090C"), ("#E6FFFF", "#02090C"), ("#F2A65A", "#02090C"),
+             ("#DF740C", "#02090C"), ("#FFE64D", "#02090C"))
 TABS = (("dashboard", "Dashboard"), ("ranks", "Ranks"), ("members", "Members"), ("activity", "XP and Energy"),
         ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("welcome", "Welcome"), ("renames", "Renames"),
         ("settings", "Settings"), ("audit", "Audit log"))
@@ -142,54 +148,76 @@ async def allowed_servers(bot, user_id: int) -> list[tuple[discord.Guild, Any]]:
 e = html.escape
 
 CSS = """
-:root{color-scheme:dark;--cyan:#00f0ff;--ink:#e6fbff;--muted:#8aa3b8;--panel:#0b1420;--line:#16314a;--bg:#04070c;--orange:#ff9a3c}
+:root{color-scheme:dark;--bg:#030608;--panel:#081117;--line:#173445;--edge:#24485A;--cyan:#6FC3DF;--glow:rgba(111,195,223,.35);
+--ink:#E6FFFF;--sub:#BFDDE6;--muted:#8DB4C2;--orange:#DF740C;--field:#020405;--on:#0D2430}
 *{box-sizing:border-box}
-body{margin:0;font-family:'Rajdhani','Hanken Grotesk',system-ui,sans-serif;font-size:17px;background:var(--bg);color:var(--ink);line-height:1.5;min-height:100vh;
-background-image:linear-gradient(rgba(0,240,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(0,240,255,.05) 1px,transparent 1px);background-size:48px 48px}
-header,main{max-width:1180px;margin:0 auto}
-header{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;padding:22px 32px;border-bottom:1px solid var(--line)}
-header>a{font:700 22px 'Orbitron',system-ui,sans-serif;letter-spacing:.12em;color:var(--cyan);text-decoration:none;text-shadow:0 0 12px rgba(0,240,255,.6)}
-main{padding:12px 32px 72px}
-a{color:var(--cyan)} a:hover{color:#fff}
-h1{font:600 36px/1.15 'Orbitron',system-ui,sans-serif;letter-spacing:.04em;margin:18px 0 6px}
-h2{font:600 19px 'Orbitron',system-ui,sans-serif;letter-spacing:.06em;margin:36px 0 12px;color:var(--cyan)}
-.muted{color:var(--muted)} .sub{color:#b5cbdc;max-width:720px;margin:6px 0 20px}
-nav.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:18px 0 8px}
-nav.tabs a{min-height:40px;padding:0 14px;display:flex;align-items:center;border-radius:4px;color:var(--muted);text-decoration:none;font-weight:600;border:1px solid transparent;letter-spacing:.03em}
-nav.tabs a:hover{color:#fff} nav.tabs a.active{border-color:var(--cyan);color:#fff;box-shadow:0 0 10px rgba(0,240,255,.35) inset}
-table{border-collapse:collapse;width:100%;margin:8px 0 24px;background:var(--panel);border:1px solid var(--line);font-size:16px}
-th,td{padding:10px 14px;text-align:left;vertical-align:middle;border-bottom:1px solid var(--line)}
-th{font-weight:600;font-size:14px;color:var(--muted);white-space:nowrap;letter-spacing:.04em}
-th[data-type]{cursor:pointer;user-select:none} th[data-type]:hover{color:#fff}
-.box{background:#06222a;border:1px solid #0d5c66;color:#bff8ff;padding:12px 16px;margin:14px 0}
-.box.bad{background:#2a0d10;border-color:#7a2630;color:#ffc2c8}
-button,a.btn{font:700 15px 'Rajdhani',sans-serif;letter-spacing:.05em;min-height:38px;padding:0 16px;border-radius:3px;border:1px solid var(--cyan);background:rgba(0,240,255,.12);color:#fff;cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
-button:hover,a.btn:hover{background:rgba(0,240,255,.28)}
-button.warn{border-color:var(--orange);background:rgba(255,154,60,.12)} button.warn:hover{background:rgba(255,154,60,.3)}
-button.plain{border-color:#2a4a66;background:transparent;color:var(--muted)}
-form.inline{display:inline-flex;gap:8px;align-items:center;margin:0}
+body{margin:0;font:16px/1.55 'Exo 2',system-ui,sans-serif;background:var(--bg);color:var(--ink);min-height:100vh}
+a{color:#9FE6F5} a:hover{color:#fff}
 :focus-visible{outline:2px solid #fff;outline-offset:2px}
-select,input.text,input[type=number],textarea{min-height:38px;padding:0 10px;border-radius:3px;border:1px solid #2a4a66;background:#02050a;color:var(--ink);font:16px 'Rajdhani',sans-serif;max-width:100%}
-input[type=number]{width:110px} select,input.text{min-width:240px} textarea{width:100%;min-height:220px;padding:10px;font-family:ui-monospace,monospace;font-size:14px}
-input.search{width:100%;max-width:320px;min-height:38px;padding:0 12px;margin:4px 0 8px;border-radius:3px;border:1px solid #2a4a66;background:#02050a;color:var(--ink)}
-form.settings{background:var(--panel);border:1px solid var(--line);padding:4px 24px 20px;margin-bottom:24px}
-.field{display:grid;grid-template-columns:minmax(200px,1fr) 2fr;gap:12px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
-.field:first-child{border-top:0}
+header.top{background:var(--panel);border-bottom:1px solid var(--line)}
+.wrap{max-width:1240px;margin:0 auto;padding-left:clamp(16px,4vw,40px);padding-right:clamp(16px,4vw,40px)}
+.bar{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;padding-top:18px;padding-bottom:14px}
+.brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--ink)}
+.brand b{display:block;font:700 19px 'Orbitron',system-ui,sans-serif;letter-spacing:.04em;color:#fff}
+.brand span{font-size:14px;color:var(--muted)}
+.who{display:flex;align-items:center;gap:14px;color:var(--sub)}
+nav.tabs{display:flex;gap:4px;overflow-x:auto;margin:0 -4px}
+nav.tabs a{flex:none;white-space:nowrap;display:flex;align-items:center;gap:8px;min-height:48px;padding:0 10px;color:#9CC2CF;text-decoration:none;font-weight:500}
+nav.tabs a::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--edge)}
+nav.tabs a:hover{color:#fff} nav.tabs a.active{background:var(--on);color:#fff;box-shadow:inset 0 -3px 0 var(--cyan)}
+nav.tabs a.active::before{background:var(--cyan);box-shadow:0 0 8px var(--cyan)}
+main{padding-top:36px;padding-bottom:72px}
+h1{font:600 clamp(30px,4vw,44px)/1.08 'Orbitron',system-ui,sans-serif;letter-spacing:.02em;color:#fff;margin:0 0 10px}
+h2{font:600 21px/1.2 'Orbitron',system-ui,sans-serif;letter-spacing:.03em;color:#fff;margin:40px 0 14px}
+.muted{color:var(--muted)} .sub{color:var(--sub);max-width:680px;margin:0 0 24px}
+table{border-collapse:collapse;width:100%;margin:8px 0 24px;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+th,td{padding:11px 14px;text-align:left;vertical-align:middle;border-bottom:1px solid #11262F}
+tr:last-child td{border-bottom:0}
+th{font-weight:600;font-size:14px;color:var(--muted);white-space:nowrap;background:#0B1D26}
+th[data-type]{cursor:pointer;user-select:none} th[data-type]:hover{color:#fff}
+.box{background:#0B1D26;border:1px solid var(--cyan);border-radius:8px;color:var(--ink);padding:12px 16px;margin:0 0 20px}
+.box.bad{background:#2A1206;border-color:var(--orange);color:#FFD9B8}
+button,a.btn{font:600 15px 'Exo 2',sans-serif;min-height:44px;padding:0 18px;border-radius:6px;border:0;background:var(--cyan);color:#02090C;cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
+button:hover,a.btn:hover{background:#A8E4F2;color:#02090C}
+button.warn{background:transparent;border:1px solid var(--orange);color:#FFD9B8} button.warn:hover{background:rgba(223,116,12,.18)}
+button.plain,a.btn.plain{background:transparent;border:1px solid var(--edge);color:var(--sub)} button.plain:hover,a.btn.plain:hover{border-color:var(--cyan);color:#fff;background:transparent}
+form.inline{display:inline-flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0}
+select,input.text,input[type=number],textarea,input.search{min-height:44px;padding:0 12px;border-radius:6px;border:1px solid var(--edge);background:var(--field);color:var(--ink);font:16px 'Exo 2',sans-serif;max-width:100%}
+input[type=number]{width:110px} select,input.text{min-width:240px} input.search{width:100%;max-width:320px;margin:4px 0 8px}
+textarea{width:100%;min-height:220px;padding:12px;line-height:1.5;resize:vertical}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--cyan)}
+form.settings{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:4px 24px 22px;margin-bottom:24px}
+.field{display:grid;grid-template-columns:minmax(200px,1fr) 2fr;gap:12px;align-items:center;padding:14px 0;border-top:1px solid #11262F}
+.field:first-child,form.settings>input[type=hidden]+.field{border-top:0}
 form.settings button{margin-top:16px}
-input[type=checkbox]{width:18px;height:18px;accent-color:var(--cyan)}
-code{background:#0d2233;padding:1px 6px}
-.tag{display:inline-block;padding:1px 8px;font-size:14px;font-weight:600;border:1px solid var(--line);color:var(--cyan)}
-.tag.off{color:var(--muted)} .tag.warn{color:var(--orange);border-color:#5a3a1a}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;margin:10px 0 24px}
-.card{background:var(--panel);border:1px solid var(--line);padding:16px 18px}
-.card strong{display:block;font:600 28px 'Orbitron',sans-serif;color:var(--cyan);margin:4px 0}
+code{background:#0B1D26;color:#9FE6F5;padding:1px 6px;border-radius:4px}
+details{margin:0 0 20px} summary{cursor:pointer;min-height:44px;padding:10px 0}
+.tag{display:inline-block;padding:1px 8px;font-size:14px;font-weight:600;border:1px solid var(--edge);border-radius:4px;color:var(--cyan)}
+.tag.off{color:var(--muted)} .tag.warn{color:#F2A65A;border-color:#5A3A1A}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}
 .pager{display:flex;gap:12px;align-items:center;margin:0 0 28px}
-@media (max-width:700px){main,header{padding-left:14px;padding-right:14px} .field{grid-template-columns:1fr} h1{font-size:28px}}
+.spectrum{display:flex;gap:4px;height:92px;margin:18px 0 8px}
+.spectrum div{min-width:0;overflow:hidden;border-radius:4px;display:flex;flex-direction:column;justify-content:space-between;padding:10px 8px;font-weight:600;font-size:13px}
+.spectrum strong{font:700 26px/1 'Exo 2',sans-serif}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:28px 0 0}
+.stats div{padding:20px 20px 20px 0} .stats strong{display:block;font:600 36px/1.1 'Exo 2',sans-serif;color:var(--cyan)}
+.stats span{color:var(--sub);font-size:15px}
+.split{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:40px;align-items:start}
+.module{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:12px 0;border-bottom:1px solid #11262F}
+.module b{flex:1;font-weight:500;color:#fff}
+.light{width:10px;height:10px;border-radius:50%;background:var(--edge);flex:none}
+.light.on{background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:24px}
+.discord{display:flex;gap:14px;padding:20px;background:#313338;border-radius:10px;color:#DBDEE1}
+.discord .av{width:42px;height:42px;border-radius:50%;background:var(--cyan);flex:none}
+.discord b{color:var(--cyan)} .discord p{margin:4px 0 0;white-space:pre-line;font-family:system-ui,sans-serif}
+@media (prefers-reduced-motion:no-preference){.light.on{animation:pulse 2.4s ease-in-out infinite}@keyframes pulse{50%{opacity:.4}}}
+@media (min-width:900px){nav.tabs{flex-wrap:wrap;overflow:visible}}
+@media (max-width:700px){.spectrum div{padding:8px 4px;font-size:12px} .spectrum strong{font-size:18px} .field{grid-template-columns:1fr} select,input.text{min-width:0;width:100%}}
 """
 
 FONTS = ('<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
-         '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;700&family=Rajdhani:wght@500;600;700&display=swap">')
+         '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;600;700&family=Exo+2:wght@400;500;600&display=swap">')
 
 JS = """
 document.querySelectorAll('input.search').forEach(function(box){
@@ -235,15 +263,25 @@ def table(table_id: str, headers: list[tuple[str, Optional[str]]], rows: list[li
     return f'{box}<table class="sortable" id="{table_id}"><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table>'
 
 
-def page(title: str, body: str, session: Optional[dict] = None, secret: str = "") -> web.Response:
-    top = '<a href="/">MASTER CONTROL</a>'
+LOGO = ('<svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><g fill="none" stroke="#6FC3DF" stroke-width="2">'
+        '<circle cx="17" cy="17" r="15"/><circle cx="17" cy="17" r="7"/><path d="M17 2v8M17 24v8M2 17h8M24 17h8"/></g></svg>')
+
+
+def page(title: str, body: str, session: Optional[dict] = None, secret: str = "", server_name: str = "",
+         nav: str = "") -> web.Response:
+    """A whole page. `nav` is the tab bar's links, shown under the header when a server is open."""
+    brand = (f'<a class="brand" href="/">{LOGO}<span><b>Master Control</b>'
+             f'<span>{e(server_name or "Stormburst Network")}</span></span></a>')
+    who = ""
     if session:
-        top += (f'<span>{e(session.get("name", ""))} <form class="inline" method="post" action="/logout">'
-                f'<input type="hidden" name="csrf" value="{csrf_token(secret, session)}">'
-                '<button class="plain">Log out</button></form></span>')
+        who = (f'<div class="who">{e(session.get("name", ""))}<form class="inline" method="post" action="/logout">'
+               f'<input type="hidden" name="csrf" value="{csrf_token(secret, session)}">'
+               '<button class="plain">Log out</button></form></div>')
+    tabs = f'<nav class="tabs" aria-label="Sections">{nav}</nav>' if nav else ""
     text = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
             f'content="width=device-width,initial-scale=1"><title>{e(title)} · Master Control Program</title>{FONTS}'
-            f'<style>{CSS}</style></head><body><header>{top}</header><main>{body}</main><script>{JS}</script></body></html>')
+            f'<style>{CSS}</style></head><body><header class="top"><div class="wrap"><div class="bar">{brand}{who}</div>'
+            f'{tabs}</div></header><main class="wrap">{body}</main><script>{JS}</script></body></html>')
     return web.Response(text=text, content_type="text/html", headers={
         "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin",
         "Cache-Control": "no-store",
@@ -318,6 +356,18 @@ def member_name(guild, uid: Optional[int]) -> str:
         return "—"
     m = guild.get_member(uid)
     return e(m.display_name) + f' <span class="muted">({e(str(m))})</span>' if m else f'<span class="muted">left ({uid})</span>'
+
+
+SERVER_PAGE_NAMES = {"<id:customize>": "Channels & Roles", "<id:browse>": "Browse Channels",
+                     "<id:guide>": "Server Guide", "<id:linked-roles>": "Linked Roles"}
+
+
+def welcome_preview(guild, template: Optional[str]) -> str:
+    """The welcome as a reader sees it in Discord: channel links become #names. Plain text, not yet escaped."""
+    channels = {c.name: c.id for c in getattr(guild, "channels", []) if getattr(c, "name", None)}
+    text = render_welcome(template, user="@NewMember", server=guild.name, channels=channels)
+    text = re.sub(r"<#(\d+)>", lambda m: "#" + next((n for n, i in channels.items() if str(i) == m.group(1)), "unknown"), text)
+    return re.sub(r"<id:[a-z-]+>", lambda m: SERVER_PAGE_NAMES.get(m.group(0), m.group(0)), text)
 
 
 # ---- settings sections: (key, label, help, kind) ------------------------------------------------
@@ -484,11 +534,11 @@ class WebApp:
             raise web.HTTPForbidden(text="This form has expired. Go back, reload the page and try again.")
         return form
 
-    def _page(self, title, body, session):
-        return page(title, body, session, self.config.secret)
+    def _page(self, title, body, session, server=None, nav: str = ""):
+        return page(title, body, session, self.config.secret, server.name if server is not None else "", nav)
 
     def _login_page(self):
-        return page("Log in", '<h1 style="font-size:46px;max-width:760px;margin-top:64px">Master Control Program</h1>'
+        return page("Log in", '<h1 style="margin-top:48px">Master Control Program</h1>'
                               '<p class="sub">Ranks, Energy, Telemetry, Decrypt the Grid and renames for the Stormburst '
                               'Network. Log in with Discord to continue.</p>'
                               '<p><a class="btn" href="/login">Log in with Discord</a></p>')
@@ -604,15 +654,16 @@ class WebApp:
         if name not in dict(TABS) or render is None:
             raise web.HTTPNotFound()
         csrf = csrf_token(self.config.secret, session)
-        nav = "".join(f'<a href="/s/{server.id}/{key}"{" class=active" if key == name else ""}>{e(label)}</a>'
+        nav = "".join(f'<a href="/s/{server.id}/{key}"'
+                      f'{' class="active" aria-current="page"' if key == name else ""}>{e(label)}</a>'
                       for key, label in TABS)
-        parts = [f'<h1>{e(server.name)}</h1><nav class="tabs">{nav}</nav>']
+        parts = [] if name == "dashboard" else [f"<h1>{e(dict(TABS)[name])}</h1>"]
         if request.query.get("msg"):
             parts.append(f'<div class="box">{e(request.query["msg"])}</div>')
         if request.query.get("err"):
             parts.append(f'<div class="box bad">{e(request.query["err"])}</div>')
         parts.append(await render(server, member, csrf, request))
-        return self._page(dict(TABS)[name], "".join(parts), session)
+        return self._page(dict(TABS)[name], "".join(parts), session, server, nav)
 
     def settings_form(self, server, section: str, settings, csrf: str, member=None, button: str = "Save") -> str:
         rows = []
@@ -643,29 +694,45 @@ class WebApp:
         settings = await db.get_settings(server.id)
         rnd = await db.round_for_day(server.id, today.isoformat())
         active = await db.list_renames(server.id, active_only=True, limit=100)
-        cards = [
-            ("Messages, last 7 days", week["messages"]), ("Voice hours, last 7 days", round(week["voice_minutes"] / 60, 1)),
-            ("Active programs, last 7 days", week["people"]), ("Active renames", len(active)),
-        ]
-        parts = ['<div class="cards">' + "".join(f'<div class="card"><span class="muted">{e(label)}</span>'
-                                                  f'<strong>{e(str(value))}</strong></div>' for label, value in cards) + "</div>"]
+        members = sum(counts.values())
+        stats = [("Messages", week["messages"]), ("In voice", f'{round(week["voice_minutes"] / 60, 1)} h'),
+                 ("Active programs", week["people"]), ("Active renames", len(active))]
+        segments = []
+        for r in ranks:
+            n = r["rank_number"]
+            count = counts.get(n, 0)
+            back, ink = RANK_RAMP[min(n, len(RANK_RAMP)) - 1]
+            name = rank_role_name(server, r["role_id"], n)
+            segments.append(f'<div style="flex:{max(count, 0.7)} 1 0;background:{back};color:{ink}" '
+                            f'title="{e(name)}: {count}"><strong>{count}</strong>R{n}</div>')
+        parts = [f'<p class="muted" style="margin:0 0 6px">Grid status for the last 7 days, Pacific time.</p>'
+                 f'<h1>{members} programs on the Grid, {week["people"]} active this week</h1>'
+                 f'<div class="spectrum" role="img" aria-label="Members per rank, from Rank 1 up">{"".join(segments)}</div>'
+                 f'<p class="muted" style="margin:0">Each band is one rank, sized by how many members hold it. '
+                 f'Rank {settings["demotion_floor"]} is the demotion floor.</p>'
+                 '<div class="stats">' + "".join(f"<div><strong>{e(str(v))}</strong><span>{e(label)}</span></div>"
+                                                 for label, v in stats) + "</div>"]
         rows = [[(f"Rank {r['rank_number']}", r["rank_number"]),
                  (e(rank_role_name(server, r["role_id"], r["rank_number"])), r["rank_number"]),
                  (str(counts.get(r["rank_number"], 0)), counts.get(r["rank_number"], 0))] for r in ranks]
-        parts.append("<h2>Programs by rank</h2>" + table("byrank", [("Rank", None), ("Role", None), ("Members", None)],
-                                                          rows, "No ranks yet.", search=False))
         status = []
         for label, on, cid in (("Telemetry report", settings["report_enabled"], settings["report_channel_id"]),
                                ("Decrypt the Grid", settings["game_enabled"], settings["game_channel_id"]),
                                ("Renames", settings["rename_enabled"], settings["rename_channel_id"]),
                                ("Welcome messages", settings["welcome_enabled"], settings["welcome_channel_id"])):
-            tag = '<span class="tag">on</span>' if on else '<span class="tag off">off</span>'
-            status.append(f"<p>{tag} {e(label)} · {channel_name(server, cid)}</p>")
+            light = '<span class="light on"></span>' if on else '<span class="light"></span>'
+            state = "" if on else ' <span class="tag off">off</span>'
+            status.append(f'<div class="module">{light}<b>{e(label)}{state}</b>'
+                          f'<span class="muted">{channel_name(server, cid)}</span></div>')
+        game = '<p class="muted">No round yet today. It starts at noon Pacific.</p>'
         if rnd is not None:
             state = ("solved by " + member_name(server, rnd["winner_id"])) if rnd["winner_id"] else (
                 "closed" if rnd["closed"] else f"in progress, {rnd['guesses']} guesses")
-            status.append(f"<p>Today's word: <code>{e(rnd['word'])}</code>, {state}</p>")
-        parts.append("<h2>Modules</h2>" + "".join(status))
+            game = (f'<p>Today\'s word is <code>{e(rnd["word"])}</code>, {state}.</p>')
+        parts.append('<div class="split"><div><h2>Modules</h2>' + "".join(status) + '</div>'
+                     '<div><h2>Today\'s Decrypt the Grid</h2><div class="panel">' + game + '</div></div></div>')
+        parts.append("<h2>Programs by rank</h2>" + table("byrank", [("Rank", None), ("Role", None), ("Members", None)],
+                                                          rows, "No ranks yet.", search=False))
         return "".join(parts)
 
     async def tab_ranks(self, server, member, csrf, request) -> str:
@@ -816,12 +883,19 @@ class WebApp:
         settings = await self.bot.db.get_settings(server.id)
         rows = "".join(f"<tr><td><code>{e(p)}</code></td><td>{e(what)}</td></tr>"
                        for p, what in (*WELCOME_PLACEHOLDERS[:3], *SERVER_PAGE_HELP))
+        channel = server.get_channel(settings["welcome_channel_id"]) if settings["welcome_channel_id"] else None
+        where = f"#{channel.name}" if channel is not None else "the welcome channel"
+        preview = welcome_preview(server, settings["welcome_template"])
         return ('<p class="sub">New members get Rank 1 and this message, which pings only them.</p>'
-                '<details open><summary><strong>Placeholders</strong> (Server Hub, Events and Members have no link '
-                f'Discord lets bots post)</summary><table>{rows}</table></details>'
-                + self.settings_form(server, "welcome", settings, csrf)
+                '<div class="split"><div>'
+                + self.settings_form(server, "welcome", settings, csrf, button="Save welcome")
                 + f'<form class="inline" method="post" action="/s/{server.id}/run">{self.hidden(csrf, action="welcome_test")}'
-                  '<button class="plain">Post a test welcome in the audit channel</button></form>')
+                  '<button class="plain">Post a test welcome in the audit channel</button></form></div>'
+                f'<div><h2 style="margin-top:0">Preview in {e(where)}</h2><div class="discord"><div class="av"></div><div>'
+                '<b>Master Control Program</b><p>' + e(preview) + '</p></div></div>'
+                '<p class="muted">Shows the saved message, with @NewMember standing in for the new member.</p>'
+                '<details><summary><strong>Placeholders</strong> (Server Hub, Events and Members have no link '
+                f'Discord lets bots post)</summary><table>{rows}</table></details></div></div>')
 
     async def tab_renames(self, server, member, csrf, request) -> str:
         db = self.bot.db
