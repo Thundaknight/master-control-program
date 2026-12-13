@@ -36,7 +36,7 @@ class WelcomeTemplateModal(discord.ui.Modal, title="Welcome message"):
         super().__init__()
         self.cog = cog
         self.template = discord.ui.TextInput(
-            label="Message (placeholders: {user} {server} {channel:name})",
+            label="Message ({user} {server} {channel:name})",
             style=discord.TextStyle.paragraph, default=current, max_length=1800,
         )
         self.add_item(self.template)

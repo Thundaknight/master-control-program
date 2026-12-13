@@ -34,7 +34,7 @@ from aiohttp import web
 
 from . import decrypt as rules
 from . import grid, namefilter
-from .common import DEFAULT_WELCOME, WELCOME_PLACEHOLDERS, audit, hierarchy_warnings, is_admin, rank_role_name
+from .common import DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, audit, hierarchy_warnings, is_admin, rank_role_name
 from .telemetry import WATCH_KINDS, parse_thresholds
 
 log = logging.getLogger("mcp")
@@ -335,7 +335,9 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
     "welcome": [
         ("welcome_enabled", "Welcome messages", "Post a welcome for every new member.", "bool"),
         ("welcome_channel_id", "Welcome channel", "", "post"),
-        ("welcome_template", "Message", "Placeholders: {user}, {server}, {channel:Channel Name}.", "text"),
+        ("welcome_template", "Message", "Placeholders: {user}, {server}, {channel:Channel Name}. Built-in pages: "
+         "{channel:Channels & Roles}, {channel:Browse Channels}, {channel:Server Guide}, {channel:Linked Roles}.",
+         "text"),
     ],
     "telemetry": [
         ("report_enabled", "Daily report", "Post StormBurst Grid Telemetry every day at 9:00 AM Pacific.", "bool"),
@@ -812,9 +814,12 @@ class WebApp:
 
     async def tab_welcome(self, server, member, csrf, request) -> str:
         settings = await self.bot.db.get_settings(server.id)
-        names = ", ".join(f"<code>{e(p)}</code> ({e(what)})" for p, what in WELCOME_PLACEHOLDERS)
-        return (f'<p class="sub">New members get Rank 1 and this message, which pings only them. Placeholders: {names}. '
-                '</p>' + self.settings_form(server, "welcome", settings, csrf)
+        rows = "".join(f"<tr><td><code>{e(p)}</code></td><td>{e(what)}</td></tr>"
+                       for p, what in (*WELCOME_PLACEHOLDERS[:3], *SERVER_PAGE_HELP))
+        return ('<p class="sub">New members get Rank 1 and this message, which pings only them.</p>'
+                '<details open><summary><strong>Placeholders</strong> (Server Hub, Events and Members have no link '
+                f'Discord lets bots post)</summary><table>{rows}</table></details>'
+                + self.settings_form(server, "welcome", settings, csrf)
                 + f'<form class="inline" method="post" action="/s/{server.id}/run">{self.hidden(csrf, action="welcome_test")}'
                   '<button class="plain">Post a test welcome in the audit channel</button></form>')
 

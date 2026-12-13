@@ -81,8 +81,9 @@ DEFAULT_WELCOME = (
 WELCOME_PLACEHOLDERS = (
     ("{user}", "mentions the new member"),
     ("{server}", "the server's name"),
-    ("{channel:<name>}", "a link to that channel, found by name (or by ID). Also works for Channels & Roles, "
-                         "Browse Channels and Server Guide"),
+    ("{channel:<name>}", "a link to that channel, found by name (or by ID)"),
+    ("{channel:Channels & Roles}", "Discord's built-in Channels & Roles page (also: Browse Channels, Server Guide, "
+                                   "Linked Roles)"),
 )
 
 _CHANNEL_TOKEN = re.compile(r"\{channel:([^}]+)\}")
@@ -100,6 +101,13 @@ SERVER_PAGES = {
     "serverguide": "<id:guide>", "guide": "<id:guide>",
     "linkedroles": "<id:linked-roles>",
 }
+# Shown on the web page and in /mcp welcome test, so the names are easy to find later.
+SERVER_PAGE_HELP = (
+    ("{channel:Channels & Roles}", "Discord's Channels & Roles page"),
+    ("{channel:Browse Channels}", "the Browse Channels page"),
+    ("{channel:Server Guide}", "the Server Guide"),
+    ("{channel:Linked Roles}", "the Linked Roles page"),
+)
 
 
 def render_welcome(template: Optional[str], *, user: str, server: str, channels: dict[str, int]) -> str:
