@@ -1,0 +1,122 @@
+"""Admin web page: signing, access, CSRF, and that every tab renders and saves."""
+import time
+from types import SimpleNamespace
+
+import discord
+from aiohttp.test_utils import TestClient, TestServer
+
+from mcpbot import web as w
+from tests.fakes import FakeChannel, FakeRole, make_bot, mapped_guild, run
+
+SECRET = "x" * 40
+
+
+def test_sign_round_trip_and_tamper():
+    token = w.sign(SECRET, {"uid": 5, "exp": time.time() + 60})
+    assert w.unsign(SECRET, token)["uid"] == 5
+    assert w.unsign("y" * 40, token) is None
+    assert w.unsign(SECRET, token[:-2] + "aa") is None
+    assert w.unsign(SECRET, w.sign(SECRET, {"uid": 5, "exp": time.time() - 1})) is None
+
+
+def test_config_needs_everything(monkeypatch):
+    for name in w.ENV_NAMES:
+        monkeypatch.delenv(name, raising=False)
+    assert w.WebConfig.from_env() is None
+    monkeypatch.setenv("WEB_BASE_URL", "https://mcp.stormburst.net/")
+    monkeypatch.setenv("DISCORD_CLIENT_ID", "1")
+    monkeypatch.setenv("DISCORD_CLIENT_SECRET", "s")
+    monkeypatch.setenv("WEB_SESSION_SECRET", "short")
+    assert w.WebConfig.from_env() is None
+    monkeypatch.setenv("WEB_SESSION_SECRET", SECRET)
+    cfg = w.WebConfig.from_env()
+    assert cfg.redirect_uri == "https://mcp.stormburst.net/callback" and cfg.secure
+
+
+class Chan(FakeChannel):
+    type = discord.ChannelType.text
+    position = 0
+
+
+def web_guild(guild):
+    guild.name = "Stormburst Network"
+    for r in guild.roles.values():
+        r.position, r.is_default = r.id - 1000, (lambda: False)
+    guild.text_channels = [guild.add_channel(Chan(50, "general")), guild.add_channel(Chan(51, "audit"))]
+    guild.me.guild_permissions.manage_nicknames = True
+    guild.me.top_role = SimpleNamespace(position=100)
+    for m in guild.members:
+        m.name = m.display_name
+    return guild
+
+
+async def client_for(admin=True):
+    bot = await make_bot()
+    guild = web_guild(await mapped_guild(bot))
+    boss = guild.add_member(1)
+    boss.guild_permissions = SimpleNamespace(administrator=admin, manage_roles=True)
+    guild.add_member(2)
+    bot.get_cog = lambda name: None
+    app = w.WebApp(bot, w.WebConfig("http://localhost", "1", "s", SECRET))
+    client = TestClient(TestServer(app.app))
+    await client.start_server()
+    session = {"uid": 1, "name": "Boss", "exp": int(time.time()) + 600}
+    client.session.cookie_jar.update_cookies({w.SESSION_COOKIE: w.sign(SECRET, session)})
+    return bot, guild, client, w.csrf_token(SECRET, session)
+
+
+def patch_roles(guild):
+    # FakeGuild keeps roles in a dict; the page iterates guild.roles like discord.py's list.
+    guild.roles = _RoleDict(guild.roles)
+
+
+class _RoleDict(dict):
+    def __iter__(self):
+        return iter(self.values())
+
+    def get(self, key, default=None):
+        return super().get(key, default)
+
+
+def test_tabs_render_and_saving_needs_csrf():
+    async def go():
+        bot, guild, client, csrf = await client_for()
+        patch_roles(guild)
+        guild.get_role = guild.roles.get
+        for tab, _ in w.TABS:
+            resp = await client.get(f"/s/{guild.id}/{tab}")
+            assert resp.status == 200, (tab, await resp.text())
+            assert "Stormburst Network" in await resp.text()
+        resp = await client.post(f"/s/{guild.id}/save/game", data={"game_enabled": "1", "game_channel_id": "50"},
+                                 allow_redirects=False)
+        assert resp.status == 403
+        resp = await client.post(f"/s/{guild.id}/save/game",
+                                 data={"csrf": csrf, "game_enabled": "1", "game_channel_id": "50"},
+                                 allow_redirects=False)
+        assert resp.status == 302 and "msg=" in resp.headers["Location"]
+        s = await bot.db.get_settings(guild.id)
+        assert s["game_enabled"] == 1 and s["game_channel_id"] == 50
+        resp = await client.post(f"/s/{guild.id}/save/telemetry", data={"csrf": csrf, "report_thresholds": "5,4,3,2"},
+                                 allow_redirects=False)
+        assert "err=" in resp.headers["Location"]
+        resp = await client.post(f"/s/{guild.id}/member", data={"csrf": csrf, "user_id": "2", "action": "shards",
+                                                               "value": "30"}, allow_redirects=False)
+        assert (await bot.db.get_member(guild.id, 2))["cipher_shards"] == 30
+        resp = await client.post(f"/s/{guild.id}/word", data={"csrf": csrf, "action": "add", "word": "Neon",
+                                                             "clue": "Glowing gas"}, allow_redirects=False)
+        assert [r["word"] for r in await bot.db.list_words(guild.id)] == ["NEON"]
+        await client.close()
+        await bot.db.close()
+    run(go())
+
+
+def test_non_admin_is_turned_away():
+    async def go():
+        bot, guild, client, csrf = await client_for(admin=False)
+        resp = await client.get("/")
+        assert "Access denied" in await resp.text()
+        resp = await client.get(f"/s/{guild.id}/dashboard")
+        assert resp.status == 403
+        await client.close()
+        await bot.db.close()
+    run(go())

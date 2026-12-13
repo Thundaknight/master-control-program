@@ -4,6 +4,9 @@ services:
     container_name: master-control-program
     restart: unless-stopped
     env_file: .env
+    ports:
+      # Admin web page; point Nginx Proxy Manager's mcp.stormburst.net host here
+      - "8095:8095"
     volumes:
       # Unraid appdata; holds the SQLite database (back up mcp.db nightly)
       - /mnt/user/appdata/master-control-program:/data

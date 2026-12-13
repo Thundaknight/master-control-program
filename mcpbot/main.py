@@ -13,6 +13,7 @@ from . import decrypt, grid
 from .common import BotError
 from .db import Database
 from .engine import RankEngine
+from .web import WebApp, WebConfig
 
 log = logging.getLogger("mcp")
 
@@ -82,6 +83,10 @@ class MasterControlProgram(commands.Bot):
             await self.load_extension(ext)
         synced = await self.tree.sync()
         log.info("Synced %d commands", len(synced))
+        web_config = WebConfig.from_env()
+        if web_config is not None:
+            self.web = WebApp(self, web_config)
+            await self.web.start()
 
     async def on_ready(self) -> None:
         log.info("Logged in as %s, in %d server(s)", self.user, len(self.guilds))
@@ -101,6 +106,8 @@ class MasterControlProgram(commands.Bot):
             await self.db.seed_words(guild.id, decrypt.load_words())
 
     async def close(self) -> None:
+        if getattr(self, "web", None) is not None:
+            await self.web.stop()
         if getattr(self, "db", None) is not None:
             await self.db.close()
         await super().close()
