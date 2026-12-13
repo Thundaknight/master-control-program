@@ -152,7 +152,7 @@ Welcome tab's preview are read live from the database and Discord, the same as t
    an SSL certificate. In Cloudflare, add the DNS record (proxied is fine; SSL mode **Full**).
 4. Optional: `GEMINI_API_KEY` from Google AI Studio.
 
-### On Thor (Unraid)
+### On StormTower (Unraid)
 
 ```
 git clone https://github.com/Thundaknight/master-control-program /mnt/user/appdata/master-control-program-src
