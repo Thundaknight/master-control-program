@@ -1,3 +1,5 @@
+name: master-control-program
+
 services:
   master-control-program:
     build: .

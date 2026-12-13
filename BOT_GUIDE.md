@@ -6,6 +6,9 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-12, compose project name:** `docker-compose.yml` now sets `name: master-control-program`,
+  so the Unraid Compose Manager and the command line manage the same container instead of clashing.
+
 - **2026-12-12, welcome test:** `/mcp welcome test` (and a new button on the web page's Welcome tab)
   now posts the preview in the audit channel instead of the current channel, labelled as a test and
   without pinging anyone.
@@ -184,4 +187,5 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 | Decrypt the Grid button says "closed" | That round ended; the newest post has the live button. |
 | `/rename` says it can't change the nickname | MCP needs Manage Nicknames and its role above the member's roles. |
 | Web page "Login failed" | The redirect in the developer portal must be exactly `WEB_BASE_URL/callback`. |
+| `Conflict. The container name "/master-control-program" is already in use` | A container from another compose project has the name. Run `docker rm -f master-control-program` once, then `docker compose up -d --build`. |
 | Scheduled checks happen at the wrong hour | They run on `America/Vancouver`; the image needs tzdata 2026.2 or newer (in `requirements.txt`). |
