@@ -6,6 +6,11 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-12, channel lists and forums:** channel pickers on the web page now list channels in
+  Discord's sidebar order with each channel's ID, an icon for its kind (💬 forum, 📁 category, 🔊 voice,
+  📢 announcement) and a note on any channel MCP can't see. `/mcp sync`'s Rank 2 backfill now also reads
+  forum posts and archived threads (it used to read only text channels, voice chat and open threads).
+
 - **2026-12-13, web page redesign:** the admin page has a Tron Legacy look (near-black, cyan and
   orange, Orbitron and Exo 2) with the tabs in a bar across the top. The Dashboard opens with a rank
   band showing how many members hold each rank, then the week's stats, module status lights and today's

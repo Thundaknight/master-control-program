@@ -126,3 +126,21 @@ def test_welcome_preview_names_channels_and_server_pages():
     guild = SimpleNamespace(name="Stormburst Network", channels=[SimpleNamespace(name="rules", id=77)])
     text = w.welcome_preview(guild, "Hi {user}, read {channel:Rules} and {channel:Channels & Roles} in {server}.")
     assert text == "Hi @NewMember, read #rules and Channels & Roles in Stormburst Network."
+
+
+def test_channel_labels_show_ids_kinds_and_sidebar_order():
+    def ch(id, name, kind, pos, cat=None):
+        return SimpleNamespace(id=id, name=name, type=kind, position=pos, category_id=cat,
+                               flags=SimpleNamespace(value=0), guild=None)
+    g = SimpleNamespace(channels=[
+        ch(3, "Community", discord.ChannelType.category, 0),
+        ch(5, "art-forum", discord.ChannelType.forum, 1, 3),
+        ch(4, "general", discord.ChannelType.text, 0, 3),
+        ch(9, "rules", discord.ChannelType.text, 0),
+        ch(6, "Lounge", discord.ChannelType.voice, 2, 3),
+    ])
+    labels = [label for _, label in w.any_channels(g)]
+    assert labels[0] == "# rules (9)"
+    assert labels[1] == "📁 Community (3)"
+    assert labels[2].endswith("# general (4)") and labels[3].endswith("💬 art-forum (5)")
+    assert [i for i, _ in w.text_channels(g)] == [9, 4, 6]

@@ -617,7 +617,9 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
         excluded = await db.channels_flagged(guild.id, "excluded_from_xp")
         counts: dict[int, int] = {}
         me = guild.me
-        rooms = [*guild.text_channels, *guild.voice_channels, *guild.threads]
+        from .telemetry import list_rooms
+        # Every text channel, voice chat, forum post and thread, archived ones included.
+        rooms = [room for room, _ in await list_rooms(guild, datetime(2015, 1, 1, tzinfo=timezone.utc))]
         for room in rooms:
             if not waiting:
                 break

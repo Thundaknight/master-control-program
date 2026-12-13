@@ -325,18 +325,46 @@ def field(label: str, help_text: str, control: str) -> str:
     return f'<div class="field"><div><strong>{e(label)}</strong>{help_part}</div><div>{control}</div></div>'
 
 
+CHANNEL_ICONS = {
+    discord.ChannelType.category: "📁", discord.ChannelType.voice: "🔊", discord.ChannelType.stage_voice: "🎙️",
+    discord.ChannelType.forum: "💬", discord.ChannelType.news: "📢", discord.ChannelType.media: "🖼️",
+}
+
+
+def sidebar(guild) -> list:
+    """Channels in Discord's sidebar order: uncategorised first, then each category followed by its channels."""
+    def key(c):
+        return (getattr(c, "position", 0), c.id)
+
+    cats = sorted((c for c in guild.channels if c.type == discord.ChannelType.category), key=key)
+    loose = sorted((c for c in guild.channels if c.type != discord.ChannelType.category
+                    and getattr(c, "category_id", None) is None), key=key)
+    out = list(loose)
+    for cat in cats:
+        out.append(cat)
+        out += sorted((c for c in guild.channels if getattr(c, "category_id", None) == cat.id
+                       and c.type != discord.ChannelType.category), key=key)
+    return out
+
+
+def channel_label(c) -> str:
+    """"#general (1234…)" with an icon for the kind, the ID, and a note when MCP can't see it."""
+    from .cogs.telemetry import is_hidden
+    icon = CHANNEL_ICONS.get(c.type, "#")
+    indent = "\u2003" if getattr(c, "category_id", None) else ""
+    hidden = " · MCP can't see this" if is_hidden(c) else ""
+    return f"{indent}{icon} {c.name} ({c.id}){hidden}"
+
+
 def text_channels(guild) -> list[tuple[int, str]]:
-    return [(c.id, f"#{c.name}") for c in sorted(guild.text_channels, key=lambda c: (c.position, c.name))]
+    """Channels MCP can post an embed in (text, announcement and voice text chat)."""
+    kinds = (discord.ChannelType.text, discord.ChannelType.news, discord.ChannelType.voice)
+    return [(c.id, channel_label(c)) for c in sidebar(guild) if c.type in kinds]
 
 
 def any_channels(guild) -> list[tuple[int, str]]:
-    out = []
-    for c in sorted(guild.channels, key=lambda c: (getattr(c, "position", 0), c.name)):
-        kind = c.type
-        label = f"📁 {c.name}" if kind == discord.ChannelType.category else (
-            f"🔊 {c.name}" if kind == discord.ChannelType.voice else f"#{c.name}")
-        out.append((c.id, label))
-    return out
+    """Every channel, forum and category, for exclusions and sector watches."""
+    return [(c.id, channel_label(c)) for c in sidebar(guild)]
 
 
 def roles(guild) -> list[tuple[int, str]]:
@@ -348,7 +376,9 @@ def channel_name(guild, cid: Optional[int]) -> str:
     if not cid:
         return '<span class="muted">not set</span>'
     c = guild.get_channel(cid)
-    return e(f"#{c.name}") if c else f'<span class="muted">missing ({cid})</span>'
+    if c is None:
+        return f'<span class="muted">missing ({cid})</span>'
+    return e(f"{CHANNEL_ICONS.get(c.type, '#')} {c.name}") + f' <span class="muted">({cid})</span>'
 
 
 def member_name(guild, uid: Optional[int]) -> str:
