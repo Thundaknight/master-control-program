@@ -205,13 +205,19 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
         current = (await self.bot.db.get_settings(interaction.guild_id))["welcome_template"] or DEFAULT_WELCOME
         await interaction.response.send_modal(WelcomeTemplateModal(self, current))
 
-    @welcome.command(name="test", description="Post the welcome message for yourself, here, only visible as a test")
+    @welcome.command(name="test", description="Post the welcome message, with you as the new member, in the audit channel")
     async def welcome_test(self, interaction: discord.Interaction):
         cog = self.bot.get_cog("Welcome")
+        settings = await self.bot.db.get_settings(interaction.guild_id)
+        channel = interaction.guild.get_channel(settings["audit_channel_id"]) if settings["audit_channel_id"] else None
+        if channel is None:
+            raise BotError("Set an audit channel first with `/mcp config auditlog`: the test is posted there.")
+        check_can_post(channel, interaction.guild.me)
         await interaction.response.defer(ephemeral=True)
-        await cog.send_welcome(interaction.user, channel=interaction.channel)
+        await cog.send_welcome(interaction.user, channel=channel, test=True)
         help_text = "\n".join(f"`{p}`: {d}" for p, d in WELCOME_PLACEHOLDERS)
-        await interaction.followup.send(f"Posted a test welcome here.\n\nPlaceholders:\n{help_text}", ephemeral=True)
+        await interaction.followup.send(f"Posted a test welcome in {channel.mention} (no pings).\n\n"
+                                        f"Placeholders:\n{help_text}", ephemeral=True)
 
     # ---- /mcp config ---------------------------------------------------------------
     @config.command(name="adminrole", description="A role whose holders can run MCP admin commands (empty clears)")

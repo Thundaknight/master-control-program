@@ -33,8 +33,9 @@ class Welcome(commands.Cog):
         except Exception:
             log.exception("Welcome: couldn't post the welcome in %s", member.guild.id)
 
-    async def send_welcome(self, member: discord.Member, channel=None) -> bool:
-        """Post the welcome. `channel` overrides the configured one (used by the test command)."""
+    async def send_welcome(self, member: discord.Member, channel=None, test: bool = False) -> bool:
+        """Post the welcome. `channel` overrides the configured one; `test` (the audit channel preview) pings
+        nobody and is labelled as a test."""
         settings = await self.bot.db.get_settings(member.guild.id)
         if channel is None:
             if not settings["welcome_enabled"] or not settings["welcome_channel_id"]:
@@ -46,7 +47,11 @@ class Welcome(commands.Cog):
             settings["welcome_template"], user=member.mention, server=member.guild.name,
             channels=channel_names(member.guild),
         )
-        await channel.send(text, allowed_mentions=discord.AllowedMentions(users=[member]))
+        if test:
+            await channel.send("🧪 **Welcome message test** (what new members will see):\n\n" + text,
+                               allowed_mentions=discord.AllowedMentions.none())
+        else:
+            await channel.send(text, allowed_mentions=discord.AllowedMentions(users=[member]))
         return True
 
 

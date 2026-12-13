@@ -101,3 +101,25 @@ def test_welcome_render():
     assert DEFAULT_WELCOME.count("{channel:") == 1
     assert render_welcome("Hi {user}, see {channel:rules} and {channel:123}", user="u", server="s",
                           channels={}) == "Hi u, see rules and <#123>"
+
+
+def test_welcome_test_goes_to_audit_without_pings():
+    async def go():
+        from mcpbot.cogs.welcome import Welcome
+        from tests.fakes import FakeChannel
+        bot = await make_bot()
+        guild = await mapped_guild(bot)
+        audit_ch = guild.add_channel(FakeChannel(80, "audit"))
+        sent = []
+
+        async def send(content=None, **kw):
+            sent.append((content, kw.get("allowed_mentions")))
+        audit_ch.send = send
+        m = guild.add_member(9)
+        guild.text_channels = list(guild.channels)
+        await Welcome(bot).send_welcome(m, channel=audit_ch, test=True)
+        text, mentions = sent[0]
+        assert text.startswith("🧪 **Welcome message test**") and "<@9>" in text
+        assert mentions.users is False and mentions.everyone is False
+        await bot.db.close()
+    run(go())

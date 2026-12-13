@@ -6,6 +6,10 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-12, welcome test:** `/mcp welcome test` (and a new button on the web page's Welcome tab)
+  now posts the preview in the audit channel instead of the current channel, labelled as a test and
+  without pinging anyone.
+
 - **2026-12-13, phases 2 to 5:** the StormBurst Grid Telemetry report (`/mcp report`), Go Live
   tracking, Decrypt the Grid with Cipher Shards (`/shards`, `/mcp game`), renames with the SFW name
   filter (`/rename`, `/unrename`, `/mcp rename`), and the admin web page. New setup: Gemini and web

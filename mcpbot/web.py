@@ -814,7 +814,9 @@ class WebApp:
         settings = await self.bot.db.get_settings(server.id)
         names = ", ".join(f"<code>{e(p)}</code> ({e(what)})" for p, what in WELCOME_PLACEHOLDERS)
         return (f'<p class="sub">New members get Rank 1 and this message, which pings only them. Placeholders: {names}. '
-                'Use /mcp welcome test in Discord to preview it.</p>' + self.settings_form(server, "welcome", settings, csrf))
+                '</p>' + self.settings_form(server, "welcome", settings, csrf)
+                + f'<form class="inline" method="post" action="/s/{server.id}/run">{self.hidden(csrf, action="welcome_test")}'
+                  '<button class="plain">Post a test welcome in the audit channel</button></form>')
 
     async def tab_renames(self, server, member, csrf, request) -> str:
         db = self.bot.db
@@ -1123,6 +1125,14 @@ class WebApp:
             cog = self.bot.get_cog("Telemetry")
             result = await cog.post(server, test=True) if cog else "The Telemetry module isn't loaded."
             raise self._back(server, "telemetry", result)
+        if action == "welcome_test":
+            cog = self.bot.get_cog("Welcome")
+            settings = await self.bot.db.get_settings(server.id)
+            channel = server.get_channel(settings["audit_channel_id"]) if settings["audit_channel_id"] else None
+            if cog is None or channel is None:
+                raise self._back(server, "welcome", "Set an audit channel first: the test is posted there.", bad=True)
+            await cog.send_welcome(member, channel=channel, test=True)
+            raise self._back(server, "welcome", f"Posted a test welcome in #{channel.name}, with you as the new member.")
         if action == "game_start":
             cog = self.bot.get_cog("Decrypt")
             result = await cog.start_round(server, force=True) if cog else "The game module isn't loaded."
