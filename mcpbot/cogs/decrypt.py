@@ -75,7 +75,7 @@ def round_embed(rnd, winner_name: Optional[str] = None, now: Optional[datetime] 
         )
         embed.add_field(name="Cipher", value=f"```{' '.join(rules.scramble(word, rnd['id']))}```", inline=False)
         embed.add_field(name="Length", value=f"{len(word)} letters")
-        embed.add_field(name="Reward", value=f"{rules.BASE_SHARDS} Cipher Shards × your rank multiplier (x1 to x{rules.MAX_MULTIPLIER})")
+        embed.add_field(name="Reward", value=f"{rules.base_for(revealed)} Cipher Shards × your rank multiplier (x1 to x{rules.MAX_MULTIPLIER})")
         hints = []
         if revealed >= 1:
             hints.append(f"`{rules.pattern(word, revealed)}`")
@@ -280,8 +280,8 @@ class Decrypt(commands.Cog):
         if result is None:
             await interaction.response.send_message("So close: another program decrypted it first.", ephemeral=True)
             return
-        shards, bonus, balance, multiplier = result
-        extra = f" ({rules.BASE_SHARDS} × your x{multiplier} rank multiplier"
+        shards, bonus, balance, (base, multiplier) = result
+        extra = f" ({base} × your x{multiplier} rank multiplier"
         extra += f", plus a {bonus}-shard streak bonus)" if bonus else ")"
         await interaction.response.send_message(
             f"🔓 Decrypted! **{rnd['word']}** was the key. You earned **{shards}** Cipher Shards{extra}. "
@@ -296,11 +296,11 @@ class Decrypt(commands.Cog):
                 pass
 
     async def award(self, guild: discord.Guild, member, rnd) -> Optional[tuple[int, int, int]]:
-        """Pay the winner. None if someone else won first. Returns (shards, streak bonus, balance, multiplier)."""
+        """Pay the winner. None if someone else won first. Returns (shards, streak bonus, balance, (base, multiplier))."""
         db = self.bot.db
         row = await db.get_member(guild.id, member.id)
         rank = row["current_rank"] if row else 1
-        base = rules.shards_for(rank)
+        base = rules.shards_for(rank, rnd["hints_revealed"])
         day = rules.iso_to_dt(rnd["started_at"]).astimezone(grid.ZONE).date()
         week = grid.week_start(day)
         # The win is recorded first, so the streak count includes it.
@@ -319,7 +319,7 @@ class Decrypt(commands.Cog):
             await self.bot.engine.check_promotion(member)
         except Exception:
             log.exception("Decrypt the Grid: promotion check failed for %s", member.id)
-        return total, bonus, balance, rules.rank_multiplier(rank)
+        return total, bonus, balance, (rules.base_for(rnd["hints_revealed"]), rules.rank_multiplier(rank))
 
 
 @app_commands.guild_only()

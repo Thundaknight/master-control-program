@@ -1,8 +1,8 @@
 """Decrypt the Grid: the pure rules of the daily word game (no Discord calls).
 
 Every day at noon Pacific a word from the list is scrambled and posted. Members press "Transmit guess" and type
-the word in a pop-up. The first correct guess wins 4 Cipher Shards times the winner's rank multiplier (x1 for
-Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from Rank 9).
+the word in a pop-up. The first correct guess wins a base of 4 Cipher Shards (3, 2 or 1 once hints show) times
+the winner's rank multiplier (x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from Rank 9).
 
 Hints come on a clock from the start of the round: the first letter after 2 hours, a clue after 4 hours and the
 last letter after 6 hours. A round stays open until it's solved or the next round starts.
@@ -16,7 +16,8 @@ from importlib import resources
 from typing import Iterable, Optional
 
 HINT_HOURS = (2, 4, 6)                 # hint n (1-based) is due this many hours after the start
-BASE_SHARDS = 4                        # every win, times the winner's rank multiplier
+BASE_BY_HINTS = (4, 3, 2, 1)           # base shards with 0, 1, 2 or 3 hints showing, times the rank multiplier
+BASE_SHARDS = BASE_BY_HINTS[0]
 MAX_MULTIPLIER = 5                     # Ranks 1-2 x1, 3-4 x2, 5-6 x3, 7-8 x4, 9 and up x5
 STREAK_WINS = 3                        # wins in one Monday-Sunday week that earn the streak bonus, once
 STREAK_BONUS = 5
@@ -109,8 +110,12 @@ def rank_multiplier(rank: int) -> int:
     return max(1, min(MAX_MULTIPLIER, (rank + 1) // 2))
 
 
-def shards_for(rank: int) -> int:
-    return BASE_SHARDS * rank_multiplier(rank)
+def base_for(revealed: int) -> int:
+    return BASE_BY_HINTS[min(revealed, len(BASE_BY_HINTS) - 1)]
+
+
+def shards_for(rank: int, revealed: int = 0) -> int:
+    return base_for(revealed) * rank_multiplier(rank)
 
 
 def streak_bonus(wins_this_week: int) -> int:

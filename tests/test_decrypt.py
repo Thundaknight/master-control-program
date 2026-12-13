@@ -56,6 +56,7 @@ def test_hints_and_shards():
     assert rules.pattern("CIPHER", 3) == "C _ _ _ _ R"
     assert [rules.rank_multiplier(n) for n in range(1, 13)] == [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 5, 5]
     assert [rules.shards_for(n) for n in (1, 3, 6, 8, 10)] == [4, 8, 12, 16, 20]
+    assert [rules.shards_for(6, h) for h in range(5)] == [12, 9, 6, 3, 3]
     assert [rules.streak_bonus(n) for n in (1, 2, 3, 4)] == [0, 0, 5, 0]
 
 
