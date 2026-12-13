@@ -3,7 +3,10 @@
 - The build plan lives in Thunder's Claude doc "Master Control Program build plan". Phases: 1 foundation
   (ranks, Energy, welcomes), 2 Telemetry report, 3 Decrypt the Grid, 4 admin web page, 5 renaming.
 - Patterns are copied from Thunder's Frostgate bot (Arctic Academy Weather Station). Keep them:
-  pure logic in modules with no Discord calls (`grid.py`), cogs do the Discord work, fakes in tests.
+  pure logic in modules with no Discord calls (`grid.py`, `telemetry.py`, `decrypt.py`, `namefilter.py`),
+  cogs do the Discord work, fakes in tests. The admin web page is `web.py` (aiohttp, in the bot process).
+- Gemini never gets usernames or message text, and the key is only ever sent in a header. Secrets stay in
+  the environment, never in the database or on the web page.
 - Vocabulary: **XP** is everything earned; **Energy** is the XP from messages and voice only. Never call
   it "talk XP". Ranks are numbers; role names are always read live from Discord, never stored.
 - All schedules use `America/Vancouver` (BC, fixed UTC-7). Any time shown in a Discord message uses a

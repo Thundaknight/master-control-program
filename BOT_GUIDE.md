@@ -1,10 +1,16 @@
 # Master Control Program: guide
 
 Master Control Program (MCP) runs the Grid on **Stormburst Network**: ranks from activity, welcomes,
-and (in later phases) the StormBurst Grid Telemetry report, Decrypt the Grid, the admin web page and
-shard-paid renames.
+the daily StormBurst Grid Telemetry report, the Decrypt the Grid word game with Cipher Shards,
+shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
+
+- **2026-12-13, phases 2 to 5:** the StormBurst Grid Telemetry report (`/mcp report`), Go Live
+  tracking, Decrypt the Grid with Cipher Shards (`/shards`, `/mcp game`), renames with the SFW name
+  filter (`/rename`, `/unrename`, `/mcp rename`), and the admin web page. New setup: Gemini and web
+  variables in `.env`, an OAuth redirect, the compose port, and a Nginx Proxy Manager host (see
+  "Setup").
 
 - **2026-12-12, phase 1 (foundation):** activity tracking (XP and Energy), ranks 1 to 10 with
   promotion and weekly demotion, welcome messages, voice stay logging for the coming report, `/status`
@@ -21,7 +27,7 @@ shard-paid renames.
   | Image, GIF or attachment on that message | +2 | 0 |
   | Every 10 voice minutes (unmuted, undeafened, not AFK, with someone else there) | 1 | 1 |
   | Every 10 minutes streaming with Go Live | +1 | 0 |
-  | Winning Decrypt the Grid (phase 3) | 20 | 0 |
+  | Winning Decrypt the Grid | 20 | 0 |
 
 - Default ranks (change with `/mcp rank set`):
 
@@ -48,6 +54,63 @@ shard-paid renames.
   when they're behind the pace for their upkeep.
 - Each member holds exactly one rank role. Role names and colours are read live from Discord.
 
+## StormBurst Grid Telemetry
+
+Every day at 09:00 Pacific MCP posts yesterday's numbers (Pacific midnight to midnight) in the report
+channel, in the layout of Frostgate's Weather Station:
+
+- **Grid status**: DORMANT ⬛, IDLE 🟦, STABLE 🔷, ENERGIZED ⚡ or POWER SURGE 🌩️ with a load %. One
+  activity unit is a message or five minutes in voice; the bands start at 40, 100, 200 and 350 units
+  (`/mcp report thresholds`).
+- New members, voice (people, total time, busiest channel, peak), rank upgrades, Monday's demotions,
+  Go Live streams, sector watches, the busiest channel, the most reacted message and yesterday's
+  Decrypt the Grid result. Lines with nothing to say are left out; a day with nothing posts nothing.
+- Every channel MCP can read counts toward the status, except excluded ones and the audit channel.
+  Only channels @everyone (or the report's member role) can see are ever named.
+- Gemini writes the opener, a one-line summary and the sign-off. It gets numbers and public channel
+  names only, never usernames or message text. Without a key, built-in Grid quips are used.
+- The date in the post is a Discord timestamp, so everyone sees it in their own time zone.
+
+## Decrypt the Grid and Cipher Shards
+
+- At noon Pacific a scrambled word from the list (196 built-in network and Grid words with clues) is
+  posted in the game channel. Words aren't reused for 90 days.
+- Press **Transmit guess** and type the word. Wrong guesses get a private "Decryption failed" with how
+  many letters are in the right place. One guess per member every 30 seconds.
+- Hints: the first letter after 2 hours, a clue after 4 hours, the last letter after 6 hours. The post
+  shows the next hint as a Discord timestamp.
+- The first right guess wins **10** Cipher Shards with no hints, 8, 6 or 4 with one, two or three
+  hints showing, plus **5** on a member's third win in one Monday to Sunday week. A win also gives 20
+  XP (not Energy) and counts toward Rank 8's three wins.
+- A round stays open until it's solved or the next round starts; then the word is revealed.
+
+## Renames
+
+- `/rename @member name` costs 25 Cipher Shards and lasts 7 days, or until someone else renames that
+  member (a fresh 7 days starts). One rename per member per day. The bot can't rename the owner, bots,
+  members with roles above MCP, or the immune role.
+- The renamed member can pay 10 shards with `/unrename`. When a rename ends, the nickname they had
+  before the first rename comes back.
+- **Tip:** members who have Change Nickname can simply change it themselves, which ends the rename.
+  To make renames stick, remove Change Nickname from @everyone (and member roles).
+- **Name filter:** 2 to 32 characters; no mentions, links, invite codes, invisible characters or zalgo.
+  The name is folded (accents, lookalike letters from other alphabets and leetspeak such as `4` → a are
+  undone; stretched letters still match) and checked against the
+  [LDNOOBW English list](https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words)
+  (CC BY 4.0), MCP's own list of slurs and terms admins add. Long terms match anywhere; short ones only
+  as whole words, so names like "Classic" or "Scunthorpe" pass. Names copying MCP, the owner or another
+  member are refused. Optionally Gemini gives a second opinion.
+- A blocked name costs nothing and gets a generic private reply. Three blocked names in 24 hours lock
+  `/rename` for that member for a day. Blocked tries show on the web page's Renames tab.
+
+## Admin web page
+
+`https://mcp.stormburst.net`, log in with Discord. Members with **Administrator** get in, and so does
+the MCP admin role (picked on the Settings tab by an Administrator). Tabs: Dashboard, Ranks, Members
+(set rank, upkeep hold, shards), XP and Energy, Telemetry, Decrypt the Grid, Welcome, Renames (filter
+tester, terms, active renames), Settings and Audit log. Every change is audit-logged with "(via the
+web page)". Times on the page are Pacific.
+
 ## Setup
 
 ### Discord developer portal
@@ -59,6 +122,15 @@ shard-paid renames.
    Roles**, **Manage Nicknames**, **View Channels**, **Send Messages**, **Embed Links** and **Read
    Message History**.
 4. In Server Settings → Roles, drag the MCP role **above every rank role**.
+
+### Admin web page and Gemini
+
+1. In the developer portal, **OAuth2 → Redirects**: add `https://mcp.stormburst.net/callback`. Copy
+   the Client ID and Client Secret into `.env` (`DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`).
+2. Set `WEB_SESSION_SECRET` to 32+ random characters.
+3. In Nginx Proxy Manager, add a proxy host `mcp.stormburst.net` → `http://192.168.10.35:8095`, with
+   an SSL certificate. In Cloudflare, add the DNS record (proxied is fine; SSL mode **Full**).
+4. Optional: `GEMINI_API_KEY` from Google AI Studio.
 
 ### On Thor (Unraid)
 
@@ -76,7 +148,8 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 ### In Discord, once
 
 1. Map each rank to its role: `/mcp rank set number:1 role:@Stray Bit`, and so on to Rank 10.
-2. `/mcp config auditlog`, `/mcp config promotions`, `/mcp welcome channel`.
+2. `/mcp config auditlog`, `/mcp config promotions`, `/mcp welcome channel`, `/mcp report channel`,
+   `/mcp game channel`, `/mcp rename setup` (or do all of it on the web page).
 3. Exclude spam or bot channels: `/mcp xp exclude`.
 4. Run `/mcp sync` once. It keeps existing rank roles, gives Rank 1 to everyone else, and moves members
    with 5+ past messages to Rank 2.
@@ -88,6 +161,12 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 | `DISCORD_TOKEN` | (required) | The bot token. |
 | `DB_PATH` | `/data/mcp.db` | Database file inside the container. |
 | `LOG_LEVEL` | `INFO` | Logging detail. |
+| `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, clues for words without one, the rename check. |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model. |
+| `WEB_BASE_URL` | (empty) | `https://mcp.stormburst.net`. The page starts only when all four web variables are set. |
+| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | (empty) | The application's OAuth2 client. |
+| `WEB_SESSION_SECRET` | (empty) | 32+ random characters that sign login cookies. |
+| `WEB_PORT` | `8095` | Port inside the container (the compose file maps it). |
 
 ## Troubleshooting
 
@@ -97,4 +176,8 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 | Ranks don't change | `/mcp rank list`: is the next rank's role mapped? Is the MCP role above the rank roles? The audit channel shows a warning when Discord refuses a role change. |
 | Images don't earn the media bonus | Message Content Intent is off. |
 | Voice time isn't counting | Voice XP needs two people in the channel, unmuted and undeafened, not in the AFK channel or an excluded channel. |
+| No Telemetry post | `/mcp report test`. A day with no activity posts nothing. Is the channel set and can MCP post there? |
+| Decrypt the Grid button says "closed" | That round ended; the newest post has the live button. |
+| `/rename` says it can't change the nickname | MCP needs Manage Nicknames and its role above the member's roles. |
+| Web page "Login failed" | The redirect in the developer portal must be exactly `WEB_BASE_URL/callback`. |
 | Scheduled checks happen at the wrong hour | They run on `America/Vancouver`; the image needs tzdata 2026.2 or newer (in `requirements.txt`). |

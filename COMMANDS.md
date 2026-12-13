@@ -1,6 +1,6 @@
 # Master Control Program commands
 
-_Last updated: 2026-12-12_
+_Last updated: 2026-12-13_
 
 Admin commands need Discord **Administrator** or the role set with `/mcp config adminrole`. Every
 admin change is written to the audit log (and the audit channel, when one is set). Replies are private.
@@ -10,6 +10,12 @@ admin change is written to the audit log (and the audit channel, when one is set
 | Command | What it does |
 | --- | --- |
 | `/status [member]` | Shows rank, XP, Energy (lifetime and last 7 days), weekly upkeep and the next rank's requirements. |
+| `/shards balance [member]` | How many Cipher Shards you (or someone) have. |
+| `/shards top` | The ten members holding the most Cipher Shards. |
+| `/rename <member> <name>` | Spend Cipher Shards (default 25) to give another member a nickname for 7 days, or until someone else renames them. One rename per day. The name must pass the SFW filter. |
+| `/unrename` | Spend Cipher Shards (default 10) to undo the rename someone gave you. |
+
+Decrypt the Grid has no command: press **Transmit guess** on the round's post in the game channel.
 
 ## `/mcp rank`
 
@@ -52,6 +58,46 @@ admin change is written to the audit log (and the audit channel, when one is set
 | `/mcp config promotions [channel] [announce_demotions]` | Where rank upgrades are announced; demotions are quiet unless turned on. |
 | `/mcp config upkeep [floor] [warnings]` | Lowest rank the weekly check can drop anyone to (default 5), and Thursday DM warnings (`off` or `dm`). |
 | `/mcp config show` | Current settings. |
+
+## `/mcp report` (StormBurst Grid Telemetry)
+
+| Command | What it does |
+| --- | --- |
+| `/mcp report channel [channel]` | Where the report posts at 09:00 Pacific. Empty turns it off. |
+| `/mcp report ai <enabled>` | Gemini quips on or off (built-in quips otherwise). |
+| `/mcp report thresholds <values>` | Where IDLE, STABLE, ENERGIZED and POWER SURGE start, e.g. `40,100,200,350`. |
+| `/mcp report memberrole [role]` | Channels this role can see count as public (named in the report). |
+| `/mcp report exclude <channel or category>` / `include` | Leave a channel out of the report, or count it again. |
+| `/mcp report watch <channel or category> <kind>` | Add a sector watch: `images`, `videos`, `messages`, `voice` or `all`. |
+| `/mcp report unwatch <number>` | Remove a watch (numbers are in `/mcp report show`). |
+| `/mcp report show` | Current settings and watches. |
+| `/mcp report test` | Post yesterday's report in the audit channel now. |
+
+## `/mcp game` (Decrypt the Grid)
+
+| Command | What it does |
+| --- | --- |
+| `/mcp game channel [channel]` | Where the round posts at noon Pacific. Empty turns the game off. |
+| `/mcp game start` | Start today's round now, if it hasn't started. |
+| `/mcp game addword <word> [clue]` | Add a word (4 to 10 letters). Without a clue, Gemini writes one at the 4-hour hint. |
+| `/mcp game removeword <word>` | Take a word off the list. |
+| `/mcp game words` | Word list size and the last 7 rounds. |
+| `/mcp game shards <member> <amount> [reason]` | Give (or with a negative amount, take) Cipher Shards. |
+
+## `/mcp rename`
+
+| Command | What it does |
+| --- | --- |
+| `/mcp rename setup <enabled> [channel]` | Turn renames on or off and pick where they are announced. |
+| `/mcp rename prices [cost] [undo_cost] [days]` | Defaults: 25 shards, 10 to undo, 7 days. |
+| `/mcp rename immune [role]` | Members with this role can't be renamed. |
+| `/mcp rename aicheck <enabled>` | Also ask Gemini about each name after the word filter. |
+| `/mcp rename block <term>` | Add a word or phrase to the filter. |
+| `/mcp rename allow <word>` | Allow an ordinary word the filter blocks by mistake. |
+| `/mcp rename unlist <term> <list>` | Remove a term you blocked or allowed. |
+| `/mcp rename test <name>` | Check a name against the filter without renaming anyone. |
+| `/mcp rename end <member>` | End a rename now and restore the old name (no refund). |
+| `/mcp rename list` | Active renames and recent blocked tries. |
 
 ## `/mcp sync`
 
