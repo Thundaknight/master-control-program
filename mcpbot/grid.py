@@ -1,10 +1,9 @@
-"""Pure rules for XP, Energy, ranks and time. No Discord calls, so everything here is unit-tested
+"""Pure rules for Energy, ranks and time. No Discord calls, so everything here is unit-tested
 with plain data.
 
-Terms
-- XP: everything a member earns. Ranks 1 to 5 are reached on lifetime XP.
-- Energy: the part of XP that comes from messages and voice only (no media bonus, no stream
-  bonus, no game wins). Ranks 6 and up need lifetime Energy, and a weekly Energy upkeep.
+Energy is the one activity total: messages, images, voice, Go Live and game wins all add to it.
+Ranks 3 and up are reached on lifetime Energy; ranks 6 and up also need a weekly Energy upkeep.
+(The database still has an `xp` column alongside `energy`; since schema v3 they always match.)
 """
 from __future__ import annotations
 
@@ -16,22 +15,22 @@ from zoneinfo import ZoneInfo
 ZONE = ZoneInfo("America/Vancouver")   # BC: fixed UTC-7 all year from tzdata 2026.2
 
 DEFAULT_WEIGHTS: dict[str, int] = {
-    "message": 3,              # XP and Energy per counted message
-    "media_bonus": 2,          # extra XP (not Energy) when a message carries an image, GIF or attachment
+    "message": 3,              # Energy per counted message
+    "media_bonus": 2,          # extra Energy when a message carries an image, GIF or attachment
     "message_cooldown": 30,    # seconds between counted messages per member
-    "voice_minutes_per_xp": 10,    # 1 XP and 1 Energy per 10 eligible voice minutes
-    "stream_minutes_per_xp": 10,   # 1 extra XP (not Energy) per 10 minutes streaming with Go Live
-    "game_win": 20,            # XP (not Energy) for winning Decrypt the Grid
+    "voice_minutes_per_xp": 10,    # 1 Energy per 10 eligible voice minutes
+    "stream_minutes_per_xp": 10,   # 1 extra Energy per 10 minutes streaming with Go Live
+    "game_win": 20,            # Energy for winning Decrypt the Grid
 }
 
-# Rank 1 on join, Rank 2 at 5 messages, Ranks 3-5 on lifetime XP (permanent),
+# Rank 1 on join, Rank 2 at 5 messages, Ranks 3-5 on lifetime Energy (permanent),
 # Ranks 6-10 on lifetime Energy with a weekly Energy upkeep.
 DEFAULT_RANKS: list[dict[str, int]] = [
     {"rank_number": 1},
     {"rank_number": 2, "min_messages": 5},
-    {"rank_number": 3, "min_xp": 40},
-    {"rank_number": 4, "min_xp": 100},
-    {"rank_number": 5, "min_xp": 250},
+    {"rank_number": 3, "min_energy": 40},
+    {"rank_number": 4, "min_energy": 100},
+    {"rank_number": 5, "min_energy": 250},
     {"rank_number": 6, "min_energy": 600, "weekly_upkeep": 60},
     {"rank_number": 7, "min_energy": 1200, "weekly_upkeep": 90},
     {"rank_number": 8, "min_energy": 2000, "min_wins": 3, "weekly_upkeep": 120},
@@ -156,10 +155,9 @@ def describe_requirement(rank_row: Mapping[str, Any]) -> str:
     parts = []
     if rank_row["min_messages"]:
         parts.append(f"{rank_row['min_messages']:,} messages")
-    if rank_row["min_xp"]:
-        parts.append(f"{rank_row['min_xp']:,} XP")
-    if rank_row["min_energy"]:
-        parts.append(f"{rank_row['min_energy']:,} Energy")
+    energy = max(rank_row["min_xp"] or 0, rank_row["min_energy"] or 0)
+    if energy:
+        parts.append(f"{energy:,} Energy")
     if rank_row["min_wins"]:
         parts.append(f"{rank_row['min_wins']} game wins")
     text = ", ".join(parts) or "joins the server"

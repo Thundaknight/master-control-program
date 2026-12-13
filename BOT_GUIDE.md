@@ -6,6 +6,11 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-13, Energy only:** XP and Energy are now one number, **Energy**. Images, Go Live and game
+  wins add Energy too (so they also count toward weekly upkeep). Ranks 3 to 5 need 40, 100 and 250
+  Energy. Existing totals were merged when the bot updated (schema v3): everyone keeps the higher of
+  their old XP and Energy. `/mcp xp` is now `/mcp energy`; `/mcp rank set` no longer has `min_xp`.
+
 - **2026-12-13, Decrypt rewards by rank:** a win now pays a base of 4 Cipher Shards (3, 2 or 1 as
   hints appear) times a rank multiplier (x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from
   Rank 9) instead of 10/8/6/4 by hints.
@@ -51,16 +56,16 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## How ranks work
 
-- **XP** is everything a member earns. **Energy** is the part from messages and voice only.
-- Earning (defaults, change with `/mcp xp weight`):
+- **Energy** is the one activity total: everything a member earns adds to it.
+- Earning (defaults, change with `/mcp energy weight`):
 
-  | Activity | XP | Energy |
-  | --- | --- | --- |
-  | Message (one per 30 seconds per member) | 3 | 3 |
-  | Image, GIF or attachment on that message | +2 | 0 |
-  | Every 10 voice minutes (unmuted, undeafened, not AFK, with someone else there) | 1 | 1 |
-  | Every 10 minutes streaming with Go Live | +1 | 0 |
-  | Winning Decrypt the Grid | 20 | 0 |
+  | Activity | Energy |
+  | --- | --- |
+  | Message (one per 30 seconds per member) | 3 |
+  | Image, GIF or attachment on that message | +2 |
+  | Every 10 voice minutes (unmuted, undeafened, not AFK, with someone else there) | 1 |
+  | Every 10 minutes streaming with Go Live | +1 |
+  | Winning Decrypt the Grid | 20 |
 
 - Default ranks (change with `/mcp rank set`):
 
@@ -68,16 +73,16 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
   | --- | --- | --- |
   | 1 | Joins the server | none |
   | 2 | 5 messages | none |
-  | 3 | 40 XP | none |
-  | 4 | 100 XP | none |
-  | 5 | 250 XP | none |
+  | 3 | 40 Energy | none |
+  | 4 | 100 Energy | none |
+  | 5 | 250 Energy | none |
   | 6 | 600 Energy | 60 |
   | 7 | 1,200 Energy | 90 |
   | 8 | 2,000 Energy and 3 game wins | 120 |
   | 9 | 3,200 Energy | 160 |
   | 10 | 5,000 Energy | 200 |
 
-- **Promotion** is checked whenever someone earns XP, and again every night at 00:10 Pacific. Reaching a
+- **Promotion** is checked whenever someone earns Energy, and again every night at 00:10 Pacific. Reaching a
   rank with an upkeep also needs that much Energy in the last 7 days, so a demoted member can't bounce
   straight back. A member can climb several ranks at once. Climbing stops at a rank with no role mapped.
 - **Demotion**: every Monday at 09:00 Pacific, anyone at Rank 6 or above who earned less Energy than
@@ -116,7 +121,7 @@ channel, in the layout of Frostgate's Weather Station:
   showing) times the winner's rank multiplier: x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8
   and x5 from Rank 9 (with no hints: 4, 8, 12, 16 or 20 shards), plus **5** on a member's third win in
   one Monday to Sunday week. A win also gives 20
-  XP (not Energy) and counts toward Rank 8's three wins.
+  Energy and counts toward Rank 8's three wins.
 - A round stays open until it's solved or the next round starts; then the word is revealed.
 
 ## Renames
@@ -142,7 +147,7 @@ channel, in the layout of Frostgate's Weather Station:
 
 `https://mcp.stormburst.net`, log in with Discord. Members with **Administrator** get in, and so does
 the MCP admin role (picked on the Settings tab by an Administrator). Tabs: Dashboard, Ranks, Members
-(set rank, upkeep hold, shards), XP and Energy, Telemetry, Decrypt the Grid, Welcome, Renames (filter
+(set rank, upkeep hold, shards), Energy, Telemetry, Decrypt the Grid, Welcome, Renames (filter
 tester, terms, active renames), Settings and Audit log. Every change is audit-logged with "(via the
 web page)". Times on the page are Pacific. The Dashboard's rank band and the
 Welcome tab's preview are read live from the database and Discord, the same as the tables.
@@ -211,7 +216,7 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 | Bot won't start: `PrivilegedIntentsRequired` | Turn on both privileged intents in the developer portal. |
 | Ranks don't change | `/mcp rank list`: is the next rank's role mapped? Is the MCP role above the rank roles? The audit channel shows a warning when Discord refuses a role change. |
 | Images don't earn the media bonus | Message Content Intent is off. |
-| Voice time isn't counting | Voice XP needs two people in the channel, unmuted and undeafened, not in the AFK channel or an excluded channel. |
+| Voice time isn't counting | Voice Energy needs two people in the channel, unmuted and undeafened, not in the AFK channel or an excluded channel. |
 | No Telemetry post | `/mcp report test`. A day with no activity posts nothing. Is the channel set and can MCP post there? |
 | Decrypt the Grid button says "closed" | That round ended; the newest post has the live button. |
 | `/rename` says it can't change the nickname | MCP needs Manage Nicknames and its role above the member's roles. |

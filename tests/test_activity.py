@@ -23,7 +23,7 @@ def test_message_xp_cooldown_media_and_exclusion():
         assert await cog.count_message(message(guild, author, general, attachments=[object()]))
         assert not await cog.count_message(message(guild, author, general))      # cooldown
         row = await bot.db.get_member(guild.id, 1)
-        assert (row["messages_total"], row["media_total"], row["xp"], row["energy"]) == (1, 1, 5, 3)
+        assert (row["messages_total"], row["media_total"], row["xp"], row["energy"]) == (1, 1, 5, 5)
         cog._last_counted.clear()
         await bot.db.set_channel_flag(guild.id, 600, "excluded_from_xp", True)   # a whole category
         assert not await cog.count_message(message(guild, author, memes))
@@ -56,7 +56,7 @@ def test_voice_minutes_need_company_and_unmuted():
             assert await cog.credit_voice(guild) == 2          # a and c only
         ra, rc = await bot.db.get_member(guild.id, 1), await bot.db.get_member(guild.id, 3)
         assert (ra["voice_minutes_total"], ra["xp"], ra["energy"], ra["voice_pending"]) == (10, 1, 1, 0)
-        assert (rc["stream_minutes_total"], rc["xp"], rc["energy"]) == (10, 2, 1)   # Go Live bonus is XP only
+        assert (rc["stream_minutes_total"], rc["xp"], rc["energy"]) == (10, 2, 2)   # Go Live adds Energy too
         assert await bot.db.get_member(guild.id, 2) is None
         assert await bot.db.get_member(guild.id, 5) is None
         await bot.db.close()

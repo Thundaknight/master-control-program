@@ -55,7 +55,7 @@ class WelcomeTemplateModal(discord.ui.Modal, title="Welcome message"):
 class Admin(commands.GroupCog, group_name="mcp", group_description="Master Control Program administration"):
     rank = app_commands.Group(name="rank", description="Rank roles and requirements")
     member = app_commands.Group(name="member", description="Manage a member's rank")
-    xp = app_commands.Group(name="xp", description="XP weights and excluded channels")
+    xp = app_commands.Group(name="energy", description="Energy weights and channels that earn none")
     welcome = app_commands.Group(name="welcome", description="Welcome messages")
     config = app_commands.Group(name="config", description="Channels, admin role and rank rules")
     report = app_commands.Group(name="report", description="The daily StormBurst Grid Telemetry report")
@@ -86,18 +86,18 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
     @rank.command(name="set", description="Map a rank to a Discord role and set its requirements (adds new ranks too)")
     @app_commands.describe(
         number="Rank number (1, 2, 3 ...)", role="The Discord role for this rank",
-        min_messages="Lifetime messages needed", min_xp="Lifetime XP needed", min_energy="Lifetime Energy needed",
+        min_messages="Lifetime messages needed", min_energy="Lifetime Energy needed",
         min_wins="Decrypt the Grid wins needed", weekly_upkeep="Energy needed each week to keep this rank",
     )
     async def rank_set(
         self, interaction: discord.Interaction, number: app_commands.Range[int, 1, 100],
         role: Optional[discord.Role] = None, min_messages: Optional[app_commands.Range[int, 0]] = None,
-        min_xp: Optional[app_commands.Range[int, 0]] = None, min_energy: Optional[app_commands.Range[int, 0]] = None,
+        min_energy: Optional[app_commands.Range[int, 0]] = None,
         min_wins: Optional[app_commands.Range[int, 0]] = None,
         weekly_upkeep: Optional[app_commands.Range[int, 0]] = None,
     ):
         fields = {k: v for k, v in {
-            "role_id": role.id if role else None, "min_messages": min_messages, "min_xp": min_xp,
+            "role_id": role.id if role else None, "min_messages": min_messages,
             "min_energy": min_energy, "min_wins": min_wins, "weekly_upkeep": weekly_upkeep,
         }.items() if v is not None}
         if role is not None:
@@ -158,7 +158,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
         await interaction.response.send_message(text, ephemeral=True, allowed_mentions=NO_PINGS)
 
     # ---- /mcp xp -------------------------------------------------------------------
-    @xp.command(name="show", description="Show XP weights and channels excluded from XP")
+    @xp.command(name="show", description="Show Energy weights and channels that earn no Energy")
     async def xp_show(self, interaction: discord.Interaction):
         w = grid.weights(await self.bot.db.get_xp_weights(interaction.guild_id))
         excluded = await self.bot.db.channels_flagged(interaction.guild_id, "excluded_from_xp")
@@ -166,26 +166,26 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
         lines.append("Excluded: " + (", ".join(f"<#{c}>" for c in sorted(excluded)) or "none"))
         await interaction.response.send_message("\n".join(lines), ephemeral=True)
 
-    @xp.command(name="weight", description="Change one XP weight")
+    @xp.command(name="weight", description="Change one Energy weight")
     async def xp_weight(self, interaction: discord.Interaction, key: WeightKey,
                         value: app_commands.Range[int, 0, 10000]):
         stored = await self.bot.db.get_xp_weights(interaction.guild_id)
         stored[key] = value
         await self.bot.db.set_setting(interaction.guild_id, "xp_weights", json.dumps(stored))
-        await audit(self.bot, interaction.guild, interaction.user, "XP weight changed", key, str(value))
+        await audit(self.bot, interaction.guild, interaction.user, "Energy weight changed", key, str(value))
         await interaction.response.send_message(f"`{key}` is now {grid.weights(stored)[key]}.", ephemeral=True)
 
-    @xp.command(name="exclude", description="Stop a channel or category from earning XP")
+    @xp.command(name="exclude", description="Stop a channel or category from earning Energy")
     async def xp_exclude(self, interaction: discord.Interaction, channel: AnyChannel):
         await self.bot.db.set_channel_flag(interaction.guild_id, channel.id, "excluded_from_xp", True)
-        await audit(self.bot, interaction.guild, interaction.user, "Excluded from XP", channel.mention)
-        await interaction.response.send_message(f"{channel.mention} no longer earns XP.", ephemeral=True)
+        await audit(self.bot, interaction.guild, interaction.user, "Excluded from Energy", channel.mention)
+        await interaction.response.send_message(f"{channel.mention} no longer earns Energy.", ephemeral=True)
 
-    @xp.command(name="include", description="Let an excluded channel or category earn XP again")
+    @xp.command(name="include", description="Let an excluded channel or category earn Energy again")
     async def xp_include(self, interaction: discord.Interaction, channel: AnyChannel):
         await self.bot.db.set_channel_flag(interaction.guild_id, channel.id, "excluded_from_xp", False)
-        await audit(self.bot, interaction.guild, interaction.user, "Included in XP", channel.mention)
-        await interaction.response.send_message(f"{channel.mention} earns XP again.", ephemeral=True)
+        await audit(self.bot, interaction.guild, interaction.user, "Included in Energy", channel.mention)
+        await interaction.response.send_message(f"{channel.mention} earns Energy again.", ephemeral=True)
 
     # ---- /mcp welcome --------------------------------------------------------------
     @welcome.command(name="channel", description="Where welcome messages are posted (empty turns them off)")
@@ -608,7 +608,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
         return adopted, started, promoted
 
     async def backfill_rank2(self, guild: discord.Guild, actor, ranks) -> int:
-        """Read message history only to find Rank 1 members who already have 5 messages. No XP is
+        """Read message history only to find Rank 1 members who already have 5 messages. No Energy is
         given for old messages: they just start at Rank 2."""
         db = self.bot.db
         waiting = {m["user_id"] for m in await db.list_members(guild.id) if m["current_rank"] < 2}

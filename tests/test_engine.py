@@ -130,3 +130,25 @@ def test_welcome_links_community_pages():
     assert "<id:customize>" in text
     assert render_welcome("{channel:Browse Channels} {channel:Server Guide} {channel:nope}", user="u",
                           server="s", channels={}) == "<id:browse> <id:guide> nope"
+
+
+def test_v3_migration_merges_xp_into_energy(tmp_path):
+    async def go():
+        import aiosqlite
+        from mcpbot import db as dbmod
+        path = str(tmp_path / "old.db")
+        conn = await aiosqlite.connect(path)
+        for v in (1, 2):
+            await conn.executescript(dbmod.MIGRATIONS[v])
+        await conn.execute("PRAGMA user_version = 2")
+        await conn.execute("INSERT INTO members (server_id, user_id, xp, energy, created_at) VALUES (1, 5, 50, 30, 'x')")
+        await conn.execute("INSERT INTO ranks (server_id, rank_number, min_xp) VALUES (1, 3, 40)")
+        await conn.commit()
+        await conn.close()
+        db = await dbmod.Database.open(path)
+        m = await db.get_member(1, 5)
+        assert (m["xp"], m["energy"]) == (50, 50)
+        r = await db.get_rank(1, 3)
+        assert (r["min_xp"], r["min_energy"]) == (0, 40)
+        await db.close()
+    run(go())

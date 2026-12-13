@@ -7,8 +7,8 @@
   cogs do the Discord work, fakes in tests. The admin web page is `web.py` (aiohttp, in the bot process).
 - Gemini never gets usernames or message text, and the key is only ever sent in a header. Secrets stay in
   the environment, never in the database or on the web page.
-- Vocabulary: **XP** is everything earned; **Energy** is the XP from messages and voice only. Never call
-  it "talk XP". Ranks are numbers; role names are always read live from Discord, never stored.
+- Vocabulary: everything a member earns is **Energy**. Never show "XP" to users (the `xp` column and
+  `*_per_xp` weight keys are internal leftovers kept equal to Energy). Ranks are numbers; role names are always read live from Discord, never stored.
 - All schedules use `America/Vancouver` (BC, fixed UTC-7). Any time shown in a Discord message uses a
   Discord timestamp (`grid.discord_ts`) so each reader sees their own time zone.
 - **Never edit a migration that may have shipped.** Add a new entry to `MIGRATIONS` and bump

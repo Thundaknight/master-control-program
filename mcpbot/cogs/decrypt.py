@@ -2,7 +2,7 @@
 
 The round is one embed in the game channel with a "Transmit guess" button. The button opens a pop-up; wrong
 guesses get a private "Decryption failed" reply and the embed's guess count goes up. The first right guess wins
-Cipher Shards and Decrypt XP, the embed shows the winner, and the channel gets one line (with no pings).
+Cipher Shards and Energy, the embed shows the winner, and the channel gets one line (with no pings).
 
 The button's custom_id is fixed, so it keeps working after a restart. Rules live in ../decrypt.py.
 """

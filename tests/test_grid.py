@@ -27,7 +27,7 @@ def test_rank2_needs_five_messages():
 
 
 def test_climbs_several_ranks_at_once():
-    assert grid.promotion_target(RANKS, standing(messages=50, xp=260)) == 5
+    assert grid.promotion_target(RANKS, standing(messages=50, xp=260, energy=260)) == 5
 
 
 def test_high_ranks_need_energy_and_upkeep():
@@ -47,7 +47,7 @@ def test_iso_needs_three_wins():
 def test_unmapped_role_stops_the_climb():
     ranks = [dict(r) for r in RANKS]
     ranks[3]["role_id"] = None   # rank 4
-    assert grid.promotion_target(ranks, standing(messages=50, xp=260)) == 3
+    assert grid.promotion_target(ranks, standing(messages=50, xp=260, energy=260)) == 3
 
 
 def test_new_rank_11_is_used_when_added():

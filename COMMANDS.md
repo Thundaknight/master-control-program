@@ -9,7 +9,7 @@ admin change is written to the audit log (and the audit channel, when one is set
 
 | Command | What it does |
 | --- | --- |
-| `/status [member]` | Shows rank, XP, Energy (lifetime and last 7 days), weekly upkeep and the next rank's requirements. |
+| `/status [member]` | Shows rank, Energy (lifetime and last 7 days), weekly upkeep and the next rank's requirements. |
 | `/shards balance [member]` | How many Cipher Shards you (or someone) have. |
 | `/shards top` | The ten members holding the most Cipher Shards. |
 | `/rename <member> <name>` | Spend Cipher Shards (default 25) to give another member a nickname for 7 days, or until someone else renames them. One rename per day. The name must pass the SFW filter. |
@@ -22,7 +22,7 @@ Decrypt the Grid has no command: press **Transmit guess** on the round's post in
 | Command | What it does |
 | --- | --- |
 | `/mcp rank list` | Every rank, its Discord role and requirements. |
-| `/mcp rank set <number> [role] [min_messages] [min_xp] [min_energy] [min_wins] [weekly_upkeep]` | Maps a rank to a role and sets its requirements. A new number adds a rank (for example Rank 11). |
+| `/mcp rank set <number> [role] [min_messages] [min_energy] [min_wins] [weekly_upkeep]` | Maps a rank to a role and sets its requirements. A new number adds a rank (for example Rank 11). |
 | `/mcp rank remove <number>` | Removes the highest rank, if nobody holds it. |
 
 ## `/mcp member`
@@ -32,14 +32,14 @@ Decrypt the Grid has no command: press **Transmit guess** on the round's post in
 | `/mcp member setrank <member> <rank>` | Sets a member's rank by hand and swaps their rank role. |
 | `/mcp member hold <member> <days>` | Skips the member's weekly upkeep check for that many days (0 clears it). |
 
-## `/mcp xp`
+## `/mcp energy`
 
 | Command | What it does |
 | --- | --- |
-| `/mcp xp show` | XP weights and channels excluded from XP. |
-| `/mcp xp weight <key> <value>` | Changes one weight: `message`, `media_bonus`, `message_cooldown`, `voice_minutes_per_xp`, `stream_minutes_per_xp`, `game_win`. |
-| `/mcp xp exclude <channel or category>` | That channel (with its threads), or every channel in that category, stops earning XP. |
-| `/mcp xp include <channel or category>` | Undoes an exclusion. |
+| `/mcp energy show` | Energy weights and channels that earn no Energy. |
+| `/mcp energy weight <key> <value>` | Changes one weight: `message`, `media_bonus`, `message_cooldown`, `voice_minutes_per_xp`, `stream_minutes_per_xp`, `game_win`. |
+| `/mcp energy exclude <channel or category>` | That channel (with its threads), or every channel in that category, stops earning Energy. |
+| `/mcp energy include <channel or category>` | Undoes an exclusion. |
 
 ## `/mcp welcome`
 
@@ -106,4 +106,4 @@ First-run setup. Run it once after mapping Ranks 1 and 2:
 1. Members who already hold a rank role keep the highest one.
 2. Everyone else gets Rank 1.
 3. MCP reads message history only to find Rank 1 members with 5 or more past messages and moves
-   them to Rank 2. Old messages give no XP; everyone's XP starts at zero.
+   them to Rank 2. Old messages give no Energy; everyone's Energy starts at zero.

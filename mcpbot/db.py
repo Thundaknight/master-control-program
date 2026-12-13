@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -238,7 +238,15 @@ CREATE TABLE rename_blocks (
 );
 """
 
-MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2}
+# v3: XP and Energy become one number, Energy. Everything earned so far counts as Energy, and rank
+# requirements on XP move to Energy. The xp columns stay (always equal to energy from now on).
+_SCHEMA_V3 = """
+UPDATE members SET energy = MAX(energy, xp), xp = MAX(energy, xp);
+UPDATE daily_activity SET energy = MAX(energy, xp), xp = MAX(energy, xp);
+UPDATE ranks SET min_energy = MAX(min_energy, min_xp), min_xp = 0;
+"""
+
+MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -709,7 +717,7 @@ class Database:
             "UPDATE members SET game_wins = game_wins + 1 WHERE server_id = ? AND user_id = ?", (server_id, user_id)
         )
         await self.conn.commit()
-        await self.add_activity(server_id, user_id, channel_id, day, xp=xp)
+        await self.add_activity(server_id, user_id, channel_id, day, xp=xp, energy=xp)
 
     # ---- renames -------------------------------------------------------------------------
     async def active_rename(self, server_id: int, target_id: int) -> Optional[aiosqlite.Row]:

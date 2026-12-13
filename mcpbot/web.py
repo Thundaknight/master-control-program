@@ -55,7 +55,7 @@ AUDIT_PAGE_SIZE = 50
 RANK_RAMP = (("#16303D", "#FFFFFF"), ("#1F4A5E", "#FFFFFF"), ("#2C6A84", "#FFFFFF"), ("#4A90AE", "#FFFFFF"),
              ("#6FC3DF", "#02090C"), ("#B5ECF7", "#02090C"), ("#E6FFFF", "#02090C"), ("#F2A65A", "#02090C"),
              ("#DF740C", "#02090C"), ("#FFE64D", "#02090C"))
-TABS = (("dashboard", "Dashboard"), ("ranks", "Ranks"), ("members", "Members"), ("activity", "XP and Energy"),
+TABS = (("dashboard", "Dashboard"), ("ranks", "Ranks"), ("members", "Members"), ("activity", "Energy"),
         ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("welcome", "Welcome"), ("renames", "Renames"),
         ("settings", "Settings"), ("audit", "Audit log"))
 
@@ -772,19 +772,20 @@ class WebApp:
         db = self.bot.db
         ranks = await db.list_ranks(server.id)
         settings = await db.get_settings(server.id)
-        head = "".join(f"<th>{h}</th>" for h in ("Rank", "Discord role", "Messages", "XP", "Energy", "Wins",
+        head = "".join(f"<th>{h}</th>" for h in ("Rank", "Discord role", "Messages", "Energy", "Wins",
                                                   "Weekly upkeep (Energy)"))
         body = []
         for r in ranks:
             n = r["rank_number"]
+            values = {**dict(r), "min_energy": max(r["min_energy"], r["min_xp"])}
             body.append(f"<tr><td>{n}</td><td>{select(f'role_{n}', roles(server), r['role_id'], 'no role')}</td>"
-                        + "".join(f"<td>{number(f'{k}_{n}', r[k])}</td>"
-                                  for k in ("min_messages", "min_xp", "min_energy", "min_wins", "weekly_upkeep"))
+                        + "".join(f"<td>{number(f'{k}_{n}', values[k])}</td>"
+                                  for k in ("min_messages", "min_energy", "min_wins", "weekly_upkeep"))
                         + "</tr>")
         return (
             '<p class="sub">Role names always come from Discord. Ranks 1 to 5 are permanent once reached; ranks with '
             f'weekly upkeep drop one rank on Monday if it was missed, never below Rank {settings["demotion_floor"]}. '
-            'Energy counts messages and voice only.</p>'
+            'Energy counts everything: messages, images, voice, Go Live and game wins.</p>'
             f'<form method="post" action="/s/{server.id}/ranks">{self.hidden(csrf)}<table><thead><tr>{head}</tr></thead>'
             f'<tbody>{"".join(body)}</tbody></table><button>Save ranks</button></form>'
             '<div class="row" style="margin-top:20px">'
@@ -813,7 +814,7 @@ class WebApp:
             rows.append([
                 (member_name(server, m["user_id"]), who.display_name),
                 (rank_form, m["current_rank"]),
-                (str(m["xp"]), m["xp"]), (str(m["energy"]), m["energy"]), (str(energy_week), energy_week),
+                (str(m["energy"]), m["energy"]), (str(energy_week), energy_week),
                 (str(m["messages_total"]), m["messages_total"]),
                 (f'{m["voice_minutes_total"] / 60:.1f}', m["voice_minutes_total"]),
                 (str(m["game_wins"]), m["game_wins"]), (str(m["cipher_shards"]), m["cipher_shards"]),
@@ -828,7 +829,7 @@ class WebApp:
                          select("action", [("hold", "Upkeep hold (days)"), ("shards", "Cipher Shards (+/-)")], "hold"))
                  + field("Amount", "", '<input type="number" name="value" value="0" min="-10000" max="10000">')
                  + "<button>Apply</button></form>")
-        return (table("members", [("Member", "text"), ("Rank", "num"), ("XP", "num"), ("Energy", "num"),
+        return (table("members", [("Member", "text"), ("Rank", "num"), ("Energy", "num"),
                                   ("Energy, 7 days", "num"), ("Messages", "num"), ("Voice hours", "num"),
                                   ("Wins", "num"), ("Shards", "num"), ("Hold until", "text")], rows,
                       "Nobody yet. Run /mcp sync in Discord first.") + tools)
@@ -837,17 +838,17 @@ class WebApp:
         db = self.bot.db
         weights = grid.weights(await db.get_xp_weights(server.id))
         labels = {
-            "message": "XP and Energy per message", "media_bonus": "Extra XP for an image, GIF or file",
+            "message": "Energy per message", "media_bonus": "Extra Energy for an image, GIF or file",
             "message_cooldown": "Seconds between counted messages", "voice_minutes_per_xp": "Eligible voice minutes per point",
-            "stream_minutes_per_xp": "Go Live minutes per extra XP", "game_win": "XP for a Decrypt the Grid win",
+            "stream_minutes_per_xp": "Go Live minutes per extra Energy", "game_win": "Energy for a Decrypt the Grid win",
         }
         rows = "".join(field(labels.get(k, k), "", number(k, v, 0, 10000)) for k, v in weights.items())
         excluded = await db.channels_flagged(server.id, "excluded_from_xp")
         return (f'<p class="sub">Voice counts while unmuted, undeafened, outside the AFK channel and with someone else '
-                'in the channel. Energy is earned from messages and voice only.</p>'
+                'in the channel.</p>'
                 f'<form class="settings" method="post" action="/s/{server.id}/weights">{self.hidden(csrf)}{rows}'
                 '<button>Save weights</button></form>'
-                + self.flag_section(server, csrf, "excluded_from_xp", excluded, "Channels that earn no XP",
+                + self.flag_section(server, csrf, "excluded_from_xp", excluded, "Channels that earn no Energy",
                                     "activity"))
 
     def flag_section(self, server, csrf: str, flag: str, ids: set[int], title: str, tab: str) -> str:
@@ -913,7 +914,7 @@ class WebApp:
                 + '<p class="muted">Rewards: a base of 4 Cipher Shards (3 after the first letter at 2 hours, 2 after the clue '
                   'at 4 hours, 1 after the last letter at 6 hours) times the winner\'s rank multiplier: x1 for Ranks 1-2, '
                   'x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from Rank 9. A third win in one week adds 5. Every win '
-                  'also gives Decrypt XP.</p>'
+                  'also gives Energy.</p>'
                 + "<h2>Recent rounds</h2>" + table("rounds", [("Day", "text"), ("Word", "text"), ("Winner", None),
                                                              ("Guesses", "num"), ("Shards", "num")], rounds,
                                                   "No rounds yet.", search=False)
@@ -1063,7 +1064,8 @@ class WebApp:
             if role_id is not None:
                 seen[role_id] = n
             fields["role_id"] = role_id
-            for k in ("min_messages", "min_xp", "min_energy", "min_wins", "weekly_upkeep"):
+            fields["min_xp"] = 0
+            for k in ("min_messages", "min_energy", "min_wins", "weekly_upkeep"):
                 try:
                     fields[k] = parse_value(server, "int:0:1000000", form.get(f"{k}_{n}"))
                 except ValueError as exc:
@@ -1157,7 +1159,7 @@ class WebApp:
             if stored[key] == 0:
                 raise self._back(server, "activity", "Minutes per point can't be 0.", bad=True)
         await self.bot.db.set_setting(server.id, "xp_weights", json.dumps(stored))
-        await self.log(server, member, "XP weights changed", details=json.dumps(stored))
+        await self.log(server, member, "Energy weights changed", details=json.dumps(stored))
         raise self._back(server, "activity", "Weights saved.")
 
     async def channel_flag(self, request: web.Request) -> web.StreamResponse:
@@ -1172,7 +1174,7 @@ class WebApp:
         if on and server.get_channel(cid) is None:
             raise self._back(server, tab, "That channel isn't in the server.", bad=True)
         await self.bot.db.set_channel_flag(server.id, cid, flag, on)
-        what = "XP" if flag == "excluded_from_xp" else "the report"
+        what = "Energy" if flag == "excluded_from_xp" else "the report"
         await self.log(server, member, f"{'Excluded from' if on else 'Included in'} {what}", f"<#{cid}>")
         raise self._back(server, tab, "Saved.")
 

@@ -62,7 +62,7 @@ class Ranks(commands.Cog):
     async def _wait_ready(self) -> None:
         await self.bot.wait_until_ready()
 
-    @app_commands.command(name="status", description="Show Grid rank, XP and Energy")
+    @app_commands.command(name="status", description="Show Grid rank and Energy")
     @app_commands.describe(member="Whose status to show (yourself if empty)")
     @app_commands.guild_only()
     async def status(self, interaction: discord.Interaction, member: Optional[discord.Member] = None):
@@ -78,7 +78,6 @@ class Ranks(commands.Cog):
         name = rank_role_name(interaction.guild, current["role_id"] if current else None, row["current_rank"])
         embed = discord.Embed(title=f"Grid status: {member.display_name}", colour=0x00F0FF)
         embed.add_field(name="Rank", value=f"{row['current_rank']} · {name}", inline=True)
-        embed.add_field(name="XP", value=f"{row['xp']:,}", inline=True)
         embed.add_field(name="Energy", value=f"{row['energy']:,} (last 7 days: {week_energy:,})", inline=True)
         if current and current["weekly_upkeep"]:
             embed.add_field(name="Weekly upkeep", value=f"{current['weekly_upkeep']} Energy", inline=True)

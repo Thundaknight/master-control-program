@@ -1,6 +1,6 @@
 # Master Control Program
 
-The Grid's Discord bot for Stormburst Network: activity ranks with XP and Energy, weekly upkeep,
+The Grid's Discord bot for Stormburst Network: activity ranks with Energy, weekly upkeep,
 welcomes, the daily StormBurst Grid Telemetry report, the Decrypt the Grid word game with Cipher
 Shards, shard-paid renames with an SFW name filter, and an admin web page with Discord login.
 

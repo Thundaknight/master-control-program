@@ -1,9 +1,10 @@
-"""Activity tracking: XP and Energy from messages, media and voice.
+"""Activity tracking: Energy from messages, media and voice.
 
 Messages: one counted message per member per cooldown (30 s); excluded channels earn nothing.
 Voice: once a minute, everyone in a voice channel who is unmuted, undeafened, not in the AFK
 channel and with at least one other person there earns an eligible voice minute. Every 10 eligible
-minutes is 1 XP and 1 Energy; every 10 minutes streaming with Go Live is 1 extra XP.
+minutes is 1 Energy; every 10 minutes streaming with Go Live is 1 extra Energy. (The `xp` column is kept
+equal to `energy`.)
 """
 from __future__ import annotations
 
@@ -74,7 +75,7 @@ class Activity(commands.Cog):
         await self.bot.db.add_activity(
             guild_id, user_id, message.channel.id, grid.local_day().isoformat(),
             messages=1, media=int(media),
-            xp=w["message"] + (w["media_bonus"] if media else 0), energy=w["message"],
+            xp=w["message"] + (w["media_bonus"] if media else 0), energy=w["message"] + (w["media_bonus"] if media else 0),
         )
         if isinstance(message.author, discord.Member):
             await self.bot.engine.check_promotion(message.author)
@@ -121,6 +122,7 @@ class Activity(commands.Cog):
                 stream_pending = row["stream_pending"] + (1 if streaming else 0)
                 if stream_pending >= w["stream_minutes_per_xp"]:
                     xp += 1
+                    energy += 1
                     stream_pending -= w["stream_minutes_per_xp"]
                 await db.add_activity(
                     guild.id, member.id, vc.id, day,
