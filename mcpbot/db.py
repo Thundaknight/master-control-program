@@ -563,6 +563,13 @@ class Database:
             "INSERT INTO report_watches (server_id, target_id, kind) VALUES (?, ?, ?)", (server_id, target_id, kind)
         )
 
+    async def change_watch(self, server_id: int, watch_id: int, target_id: int, kind: str) -> int:
+        """Point a watch at another place or count. Raises sqlite3.IntegrityError if that watch already exists."""
+        return await self._count(
+            "UPDATE report_watches SET target_id = ?, kind = ? WHERE server_id = ? AND id = ?",
+            (target_id, kind, server_id, watch_id),
+        )
+
     async def remove_watch(self, server_id: int, watch_id: int) -> int:
         return await self._count("DELETE FROM report_watches WHERE server_id = ? AND id = ?", (server_id, watch_id))
 

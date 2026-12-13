@@ -6,6 +6,10 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-12, editable sector watches:** on the web page's Telemetry tab, each sector watch now has
+  dropdowns for its channel or category and what it counts (images, videos and links, messages, voice
+  time, or all), with a Save button, so a watch can be changed without removing and re-adding it.
+
 - **2026-12-12, channel lists and forums:** channel pickers on the web page now list channels in
   Discord's sidebar order with each channel's ID, an icon for its kind (💬 forum, 📁 category, 🔊 voice,
   📢 announcement) and a note on any channel MCP can't see. `/mcp sync`'s Rank 2 backfill now also reads

@@ -325,6 +325,9 @@ def field(label: str, help_text: str, control: str) -> str:
     return f'<div class="field"><div><strong>{e(label)}</strong>{help_part}</div><div>{control}</div></div>'
 
 
+WATCH_KIND_LABELS = {"images": "Images", "videos": "Videos and links", "messages": "Messages",
+                     "voice": "Voice time", "all": "All (images, videos, messages, voice)"}
+
 CHANNEL_ICONS = {
     discord.ChannelType.category: "📁", discord.ChannelType.voice: "🔊", discord.ChannelType.stage_voice: "🎙️",
     discord.ChannelType.forum: "💬", discord.ChannelType.news: "📢", discord.ChannelType.media: "🖼️",
@@ -862,13 +865,21 @@ class WebApp:
         settings = await db.get_settings(server.id)
         excluded = await db.channels_flagged(server.id, "excluded_from_report")
         watches = await db.list_watches(server.id)
-        rows = [[(channel_name(server, w["target_id"]), w["target_id"]), (e(w["kind"]), w["kind"]),
-                 (f'<form class="inline" method="post" action="/s/{server.id}/watch">'
-                  f'{self.hidden(csrf, action="remove", watch_id=w["id"])}<button class="plain">Remove</button></form>', 0)]
-                for w in watches]
+        options = any_channels(server)
+        kinds = [(k, WATCH_KIND_LABELS.get(k, k)) for k in WATCH_KINDS]
+        rows = []
+        for w in watches:
+            fid = f"watch{w['id']}"
+            rows.append([
+                (select("target_id", options, w["target_id"]).replace("<select ", f'<select form="{fid}" '), w["target_id"]),
+                (select("kind", kinds, w["kind"]).replace("<select ", f'<select form="{fid}" '), w["kind"]),
+                (f'<form id="{fid}" class="inline" method="post" action="/s/{server.id}/watch">'
+                 f'{self.hidden(csrf, action="change", watch_id=w["id"])}<button class="plain">Save</button></form> '
+                 f'<form class="inline" method="post" action="/s/{server.id}/watch">'
+                 f'{self.hidden(csrf, action="remove", watch_id=w["id"])}<button class="warn">Remove</button></form>', 0)])
         add = (f'<form class="inline" method="post" action="/s/{server.id}/watch">{self.hidden(csrf, action="add")}'
                f'{select("target_id", any_channels(server), None, "pick a channel or category")}'
-               f'{select("kind", [(k, k) for k in WATCH_KINDS], "messages")}<button>Add watch</button></form>')
+               f'{select("kind", kinds, "messages")}<button>Add watch</button></form>')
         return (self.settings_form(server, "telemetry", settings, csrf)
                 + f'<form class="inline" method="post" action="/s/{server.id}/run">{self.hidden(csrf, action="report_test")}'
                   '<button class="plain">Post a test report in the audit channel</button></form>'
@@ -1175,6 +1186,16 @@ class WebApp:
         raw, kind = str(form.get("target_id", "")), form.get("kind")
         if not raw.isdigit() or server.get_channel(int(raw)) is None or kind not in WATCH_KINDS:
             raise self._back(server, "telemetry", "Pick a channel or category and what to count.", bad=True)
+        if form.get("action") == "change":
+            wid = str(form.get("watch_id", ""))
+            try:
+                changed = wid.isdigit() and await db.change_watch(server.id, int(wid), int(raw), kind)
+            except Exception:
+                raise self._back(server, "telemetry", "That watch already exists.", bad=True)
+            if not changed:
+                raise self._back(server, "telemetry", "That watch is gone. Reload the page.", bad=True)
+            await self.log(server, member, "Sector watch changed", f"<#{raw}>", kind)
+            raise self._back(server, "telemetry", "Watch updated.")
         try:
             await db.add_watch(server.id, int(raw), kind)
         except Exception:

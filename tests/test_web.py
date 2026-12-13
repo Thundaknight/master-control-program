@@ -105,6 +105,13 @@ def test_tabs_render_and_saving_needs_csrf():
         resp = await client.post(f"/s/{guild.id}/word", data={"csrf": csrf, "action": "add", "word": "Neon",
                                                              "clue": "Glowing gas"}, allow_redirects=False)
         assert [r["word"] for r in await bot.db.list_words(guild.id)] == ["NEON"]
+        wid = await bot.db.add_watch(guild.id, 50, "messages")
+        resp = await client.get(f"/s/{guild.id}/telemetry")
+        assert f'form="watch{wid}"' in await resp.text()
+        await client.post(f"/s/{guild.id}/watch", data={"csrf": csrf, "action": "change", "watch_id": str(wid),
+                                                        "target_id": "51", "kind": "all"}, allow_redirects=False)
+        row = (await bot.db.list_watches(guild.id))[0]
+        assert (row["target_id"], row["kind"]) == (51, "all")
         await client.close()
         await bot.db.close()
     run(go())
