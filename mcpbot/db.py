@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -246,7 +246,14 @@ UPDATE daily_activity SET energy = MAX(energy, xp), xp = MAX(energy, xp);
 UPDATE ranks SET min_energy = MAX(min_energy, min_xp), min_xp = 0;
 """
 
-MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3}
+# v4: remember each voice stay's category and channel name, because temporary voice channels (VoiceMaster's
+# join-to-create) are deleted when everyone leaves, long before the 9 AM report.
+_SCHEMA_V4 = """
+ALTER TABLE voice_sessions ADD COLUMN category_id INTEGER;
+ALTER TABLE voice_sessions ADD COLUMN channel_name TEXT;
+"""
+
+MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -531,10 +538,12 @@ class Database:
         )
 
     # ---- voice stays (from Frostgate) -------------------------------------------------
-    async def open_voice(self, server_id: int, channel_id: int, user_id: int, at: str) -> int:
+    async def open_voice(self, server_id: int, channel_id: int, user_id: int, at: str,
+                         category_id: Optional[int] = None, channel_name: Optional[str] = None) -> int:
         return await self._run(
-            "INSERT INTO voice_sessions (server_id, channel_id, user_id, started_at, last_seen) VALUES (?, ?, ?, ?, ?)",
-            (server_id, channel_id, user_id, at, at),
+            "INSERT INTO voice_sessions (server_id, channel_id, user_id, started_at, last_seen, category_id, channel_name) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (server_id, channel_id, user_id, at, at, category_id, channel_name),
         )
 
     async def close_voice(self, server_id: int, user_id: int, at: str) -> int:

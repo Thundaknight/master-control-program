@@ -195,3 +195,29 @@ def test_post_is_once_a_day_and_test_goes_to_audit():
         assert len(report.sent) == 1
         await bot.db.close()
     run(go())
+
+
+def test_deleted_temp_voice_channel_still_counts_in_its_category():
+    """VoiceMaster's join-to-create channels are deleted when people leave, before the report runs."""
+    async def go():
+        bot = await make_bot()
+        g = gather_guild()
+        g.text_channels = []
+        category = Room(30, "Game grid", kind=discord.ChannelType.category, guild=g)
+        lobby = Room(31, "Join to create", kind=discord.ChannelType.voice, guild=g)
+        lobby.category_id = 30
+        g.add_channel(category)
+        g.add_channel(lobby)
+        await bot.db.add_watch(g.id, 30, "voice")
+        s = await bot.db.get_settings(g.id)
+        a, b = START + timedelta(hours=20), START + timedelta(hours=21)
+        for uid in (1, 2):
+            sid = await bot.db.open_voice(g.id, 999, uid, t.utc_iso(a), 30, "Thunder's room")   # 999 is deleted
+            await bot.db.end_voice_session(sid, t.utc_iso(b))
+        stats = await cog.gather(bot, g, s, START, START + timedelta(days=1))
+        assert stats.voice_seconds == 7200 and stats.voice_people == 2 and stats.voice_peak == 2
+        assert stats.voice_busiest is None                  # a deleted channel is never named
+        watch = stats.watches[0]
+        assert (watch.voice_seconds, watch.voice_people) == (7200, 2)
+        await bot.db.close()
+    run(go())

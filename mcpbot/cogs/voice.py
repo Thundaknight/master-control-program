@@ -59,7 +59,8 @@ class VoiceTracker(commands.Cog):
         try:
             await self.bot.db.close_voice(member.guild.id, member.id, at)
             if trackable(after.channel):
-                await self.bot.db.open_voice(member.guild.id, after.channel.id, member.id, at)
+                await self.bot.db.open_voice(member.guild.id, after.channel.id, member.id, at,
+                                             after.channel.category_id, after.channel.name)
         except Exception:
             log.exception("Voice time: couldn't log a voice change in %s", member.guild.id)
 
@@ -73,15 +74,16 @@ class VoiceTracker(commands.Cog):
 
     async def reconcile(self, guild: discord.Guild) -> None:
         """Match the open stays with who is actually in voice now (after a start or a reconnect)."""
-        present = {m.id: vc.id for vc in guild.voice_channels if trackable(vc) for m in vc.members if not m.bot}
+        present = {m.id: vc for vc in guild.voice_channels if trackable(vc) for m in vc.members if not m.bot}
         for stay in await self.bot.db.open_voice_sessions(guild.id):
-            if present.get(stay["user_id"]) == stay["channel_id"]:
+            here = present.get(stay["user_id"])
+            if here is not None and here.id == stay["channel_id"]:
                 present.pop(stay["user_id"])               # still there: the stay carries on
             else:
                 await self.bot.db.end_voice_session(stay["id"], stay["last_seen"])   # left while we weren't looking
         at = now_iso()
-        for user_id, channel_id in present.items():
-            await self.bot.db.open_voice(guild.id, channel_id, user_id, at)
+        for user_id, vc in present.items():
+            await self.bot.db.open_voice(guild.id, vc.id, user_id, at, vc.category_id, vc.name)
 
     @tasks.loop(minutes=HEARTBEAT_MINUTES)
     async def heartbeat(self) -> None:

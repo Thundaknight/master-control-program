@@ -6,6 +6,12 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-13, temporary voice channels:** voice in VoiceMaster's join-to-create channels now counts in
+  the Telemetry report and in sector watches on their category, even though those channels are deleted
+  before the report runs. MCP saves each voice stay's category and channel name (schema v4). Deleted
+  channels are counted but never named as the busiest. Stays logged before this update had no category,
+  so they can't be recovered.
+
 - **2026-12-13, Energy only:** XP and Energy are now one number, **Energy**. Images, Go Live and game
   wins add Energy too (so they also count toward weekly upkeep). Ranks 3 to 5 need 40, 100 and 250
   Energy. Existing totals were merged when the bot updated (schema v3): everyone keeps the higher of

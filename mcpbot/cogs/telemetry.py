@@ -243,36 +243,50 @@ async def add_rank_changes(bot, guild, stats: Stats, start: str, end: str) -> No
 
 
 async def add_voice_time(bot, guild, stats: Stats, start: datetime, end: datetime, excluded: set[int], roles) -> None:
+    """Voice totals from the logged stays. A temporary channel (VoiceMaster's join-to-create) is usually
+    deleted by report time; its stays still count through the category saved with them, but a deleted
+    channel is never named as the busiest."""
     now = datetime.now(timezone.utc)
     per_voice: dict[int, float] = {}
+    total = 0.0
     people: set[int] = set()
     spans: list[tuple[datetime, datetime]] = []
     watch_people: dict[int, set[int]] = {}
     for stay in await bot.db.voice_sessions_between(guild.id, utc_iso(start), utc_iso(end)):
         channel = guild.get_channel(stay["channel_id"])
-        if channel is None or not is_voice(channel) or is_hidden(channel):
-            continue
+        if channel is not None:
+            if not is_voice(channel) or is_hidden(channel):
+                continue
+            ids = room_ids(channel, None)
+            visibility = channel
+        else:
+            category = guild.get_channel(stay["category_id"]) if stay["category_id"] else None
+            if category is None or is_hidden(category):
+                continue            # gone, and no category to place it in
+            ids = {stay["channel_id"], category.id}
+            visibility = category
         began = max(datetime.fromisoformat(stay["started_at"]), start)
         ended = min(datetime.fromisoformat(stay["ended_at"]) if stay["ended_at"] else now, end)
         seconds = (ended - began).total_seconds()
         if seconds <= 0:
             continue
-        ids = room_ids(channel, None)
         for watch in stats.watches:
             if watch.target_id in ids:
                 watch.voice_seconds += int(seconds)
                 watch_people.setdefault(id(watch), set()).add(stay["user_id"])
-                if watch.kind == "voice":
+                if watch.kind == "voice" and channel is not None:
                     watch.per_channel[channel.id] = watch.per_channel.get(channel.id, 0) + int(seconds)
-        if ids & excluded or not is_public(channel, roles):
+        if ids & excluded or not is_public(visibility, roles):
             continue
-        per_voice[channel.id] = per_voice.get(channel.id, 0) + seconds
+        total += seconds
         people.add(stay["user_id"])
         spans.append((began, ended))
-        stats.channel_names[channel.id] = channel.name
+        if channel is not None:
+            per_voice[channel.id] = per_voice.get(channel.id, 0) + seconds
+            stats.channel_names[channel.id] = channel.name
     for watch in stats.watches:
         watch.voice_people = len(watch_people.get(id(watch), ()))
-    stats.voice_seconds = int(sum(per_voice.values()))
+    stats.voice_seconds = int(total)
     stats.voice_people = len(people)
     stats.voice_peak = peak_people(spans)
     if per_voice:
