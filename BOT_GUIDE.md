@@ -6,6 +6,9 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-15, shop post wording:** the Rewards shop post no longer says "Press a button below; only you see
+  your choices." or has the "Win Decrypt the Grid to earn more Ciphers." footer.
+
 - **2026-12-15, Mute is voice only:** the Mute reward is now a voice **server mute** instead of a timeout, so
   text chat isn't affected. The member must be in a voice channel when the mute is bought. MCP unmutes them
   when the time is up; if they left voice first, MCP unmutes them as soon as they join again (Discord can
