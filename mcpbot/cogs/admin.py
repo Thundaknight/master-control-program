@@ -58,7 +58,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
     xp = app_commands.Group(name="energy", description="Energy weights and channels that earn none")
     welcome = app_commands.Group(name="welcome", description="Welcome messages")
     config = app_commands.Group(name="config", description="Channels, admin role and rank rules")
-    report = app_commands.Group(name="report", description="The daily StormBurst Grid Telemetry report")
+    report = app_commands.Group(name="report", description="The daily Telemetry Report")
     game = app_commands.Group(name="game", description="Decrypt the Grid and Cipher Shards")
     renames = app_commands.Group(name="rename", description="Shard-paid renames and the name filter")
 

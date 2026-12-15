@@ -6,6 +6,9 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-14, report title:** the daily report's embed title is now "⚡ Telemetry Report" (was
+  "StormBurst Grid Telemetry").
+
 - **2026-12-15, Decrypt the Grid shows only the length:** the round's post no longer shows the scrambled
   letters. Its **Key** line is one blank per letter, and letters fill in only as the letter hints drop.
   A fourth hint at 10 hours shows the middle letters scrambled, between the first and last letter. The

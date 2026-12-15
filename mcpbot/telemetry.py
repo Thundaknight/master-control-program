@@ -30,7 +30,7 @@ from .grid import ZONE
 
 log = logging.getLogger("mcp")
 
-TITLE = "⚡ StormBurst Grid Telemetry"
+TITLE = "⚡ Telemetry Report"
 COLOUR = discord.Colour(0x00F0FF)
 DEFAULT_THRESHOLDS = (40, 100, 200, 350)
 CONDITIONS = ("DORMANT", "IDLE", "STABLE", "ENERGIZED", "POWER SURGE")
@@ -346,7 +346,7 @@ def facts_for_ai(lines: list[Line], stats: Stats, today: date,
 
 def prompt_for(lines: list[Line], stats: Stats, today: date, thresholds: tuple[int, ...] = DEFAULT_THRESHOLDS) -> str:
     return (
-        "You write the flavour text for 'StormBurst Grid Telemetry', a daily morning post in a friendly gaming "
+        "You write the flavour text for 'Telemetry Report', a daily morning post in a friendly gaming "
         "community's Discord called Stormburst Network. The server's theme is computer networks and the movie Tron: "
         "members are programs on the Grid, the bot is the Master Control Program. The post reports yesterday's "
         "activity as a Grid diagnostic. The bot lists every number itself.\n"

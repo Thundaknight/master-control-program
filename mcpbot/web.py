@@ -558,7 +558,7 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
          "text"),
     ],
     "telemetry": [
-        ("report_enabled", "Daily report", "Post StormBurst Grid Telemetry every day at 9:00 AM Pacific.", "bool"),
+        ("report_enabled", "Daily report", "Post the Telemetry Report every day at 9:00 AM Pacific.", "bool"),
         ("report_channel_id", "Report channel", "", "post"),
         ("report_ai", "Gemini quips", "Use Gemini for the opener, summary and sign-off. Built-in quips otherwise.", "bool"),
         ("report_thresholds", "Grid status thresholds", "Activity units where IDLE, STABLE, ENERGIZED and POWER SURGE "
