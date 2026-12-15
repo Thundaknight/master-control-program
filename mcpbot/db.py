@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -581,8 +581,21 @@ _SCHEMA_V12 = """
 ALTER TABLE settings ADD COLUMN surge_next_start TEXT;
 """
 
+# v13: Decrypt the Grid counts each member's guesses in a round, so the solve posts can say how many guesses the
+# winner made (Thunder, 2026-12-15). winner_guesses is copied onto the round when it's won; older rounds keep NULL.
+_SCHEMA_V13 = """
+CREATE TABLE word_guesses (
+    round_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    guesses  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (round_id, user_id)
+);
+ALTER TABLE word_rounds ADD COLUMN winner_guesses INTEGER;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
-              9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12}
+              9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
+              13: _SCHEMA_V13}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1095,15 +1108,31 @@ class Database:
         )
         return row["n"]
 
-    async def count_guess(self, round_id: int) -> None:
-        await self._run("UPDATE word_rounds SET guesses = guesses + 1 WHERE id = ?", (round_id,))
+    async def count_guess(self, round_id: int, user_id: Optional[int] = None) -> int:
+        """Count one guess on the round, and on the member's own tally if given. Returns the member's count."""
+        await self.conn.execute("UPDATE word_rounds SET guesses = guesses + 1 WHERE id = ?", (round_id,))
+        if user_id is None:
+            await self.conn.commit()
+            return 0
+        await self.conn.execute(
+            "INSERT INTO word_guesses (round_id, user_id, guesses) VALUES (?, ?, 1) "
+            "ON CONFLICT (round_id, user_id) DO UPDATE SET guesses = guesses + 1",
+            (round_id, user_id),
+        )
+        await self.conn.commit()
+        return await self.member_guesses(round_id, user_id)
 
-    async def claim_win(self, round_id: int, user_id: int, shards: int) -> bool:
-        """Record the winner, only if nobody won first. True if this call won."""
+    async def member_guesses(self, round_id: int, user_id: int) -> int:
+        row = await self._one("SELECT guesses FROM word_guesses WHERE round_id = ? AND user_id = ?", (round_id, user_id))
+        return row["guesses"] if row else 0
+
+    async def claim_win(self, round_id: int, user_id: int, shards: int, guesses: Optional[int] = None) -> bool:
+        """Record the winner, only if nobody won first. True if this call won. `guesses` is how many guesses the
+        winner made in the round, the winning one included."""
         cur = await self.conn.execute(
-            "UPDATE word_rounds SET winner_id = ?, solved_at = ?, shards_awarded = ?, closed = 1 "
+            "UPDATE word_rounds SET winner_id = ?, solved_at = ?, shards_awarded = ?, winner_guesses = ?, closed = 1 "
             "WHERE id = ? AND winner_id IS NULL AND closed = 0",
-            (user_id, now(), shards, round_id),
+            (user_id, now(), shards, guesses, round_id),
         )
         await self.conn.commit()
         return cur.rowcount == 1

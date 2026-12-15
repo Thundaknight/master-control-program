@@ -6,6 +6,11 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-15, Decrypt guess count:** when someone solves Decrypt the Grid, the "Grid decrypted" post,
+  the round's post and the winner's private note say how many guesses that member made in the round,
+  counting the winning one (for example "in **3** guesses" or "on the first guess"). Guesses blocked by the
+  30-second cooldown don't count. Rounds won before this update show no count. Schema v13.
+
 - **2026-12-15, random surge day:** Energy Surge's start day can be **Random**. Each surge still runs seven
   days and pays out when it closes. The next one starts on a random day in the week after, from the day the
   last one closes (so two can run back to back) to six days later, at the post hour. The day is drawn once
@@ -255,9 +260,10 @@ channel, in the layout of Frostgate's Weather Station:
   is its own embed in the game channel with the new reward and a link back to the round. The round's
   post shows when the next hint is due as a Discord timestamp. Hints are deleted
   when someone wins or the round closes.
-- When someone wins, the round's post shows the word and the winner, and its button is greyed out until
-  the next round posts. The channel gets a "Grid decrypted" embed with the winner and how many times
-  they've won (no ping). The winner privately sees the shards and Energy they won and their new total.
+- When someone wins, the round's post shows the word, the winner and how many guesses they made, and its
+  button is greyed out until the next round posts. The channel gets a "Grid decrypted" embed with the
+  winner, how many guesses it took them (the winning guess included) and how many times they've won (no
+  ping). The winner privately sees their guess count, the shards and Energy they won and their new total.
 - The first right guess wins a base of **4** Cipher Shards (3 after the first hint, 2 after the second,
   1 after the third or fourth) times the winner's rank multiplier: x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8
   and x5 from Rank 9 (with no hints: 4, 8, 12, 16 or 20 shards), plus **5** on a member's third win in

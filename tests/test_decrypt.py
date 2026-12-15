@@ -207,17 +207,21 @@ def test_wrong_then_right_guess_pays_shards_xp_and_promotes():
         await game.handle_guess(right, rnd["id"], " Cipher ")
         reply = right.response.sent[0]
         assert "Decrypted" in reply and "**3** Cipher Shards" in reply and "now have **3**" in reply
+        assert "cracked in **2** guesses" in reply
         row = await bot.db.get_member(guild.id, 7)
         assert row["cipher_shards"] == 3 and row["game_wins"] == 1 and row["xp"] == 20
         done = await bot.db.get_round(rnd["id"])
         assert done["winner_id"] == 7 and done["guesses"] == 2 and done["hint_message_ids"] is None
+        assert done["winner_guesses"] == 2
         assert channel.deleted == hint_ids                                 # hints removed on a win
         main = channel.messages[rnd["message_id"]]
         assert [b.disabled for b in main.view.children] == [True]
         assert "locked until the next transmission" in main.embed.description
+        assert "Cracked by <@7> in **2** guesses" in main.embed.description
         winner = channel.sent[-1]
         assert winner.title == "🏆 Grid decrypted" and "<@7>" in winner.description
         assert "first win" in winner.description
+        assert "decrypted **CIPHER** in **2** guesses!" in winner.description
 
         late = interaction(guild, guild.add_member(8))
         await game.handle_guess(late, rnd["id"], "cipher")
@@ -303,3 +307,21 @@ def test_bought_hints_are_private_in_order_and_keep_the_reward():
         assert win.base == 4                                # paid-for hints keep the full base
         await bot.db.close()
     run(go())
+
+
+def test_guess_counts_are_per_member_and_the_phrase_reads_well():
+    async def go():
+        bot, guild, channel, game = await setup_game()
+        await game.start_round(guild, today=date(2026, 12, 12))
+        rnd = (await bot.db.open_rounds())[0]
+        assert await bot.db.count_guess(rnd["id"], 7) == 1
+        assert await bot.db.count_guess(rnd["id"], 8) == 1
+        assert await bot.db.count_guess(rnd["id"], 7) == 2
+        assert (await bot.db.get_round(rnd["id"]))["guesses"] == 3
+        await bot.db.close()
+    run(go())
+    assert rules.guesses_phrase(None) == "" and rules.guesses_phrase(0) == ""
+    assert rules.guesses_phrase(1) == " on the first guess"
+    assert rules.guesses_phrase(4) == " in **4** guesses"
+    assert "decrypted **GRID** on the first guess!" in cog.winner_embed("<@1>", "GRID", 1, 1).description
+    assert "decrypted **GRID**!" in cog.winner_embed("<@1>", "GRID", 1).description

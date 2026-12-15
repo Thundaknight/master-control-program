@@ -66,7 +66,8 @@ def round_embed(rnd, now: Optional[datetime] = None, streak: Optional[str] = Non
         solved = rules.iso_to_dt(rnd["solved_at"])
         embed = discord.Embed(
             title="🔓 Decrypt the Grid: decrypted",
-            description=(f"The key was **{word}**.\nCracked by <@{rnd['winner_id']}> <t:{int(solved.timestamp())}:R>.\n"
+            description=(f"The key was **{word}**.\nCracked by <@{rnd['winner_id']}>"
+                         f"{rules.guesses_phrase(rnd['winner_guesses'])} <t:{int(solved.timestamp())}:R>.\n"
                          f"Guessing is locked until the next transmission <t:{int(next_round(rnd).timestamp())}:R>."),
             colour=SOLVED_COLOUR,
         )
@@ -115,11 +116,11 @@ def hint_embed(rnd, n: int, jump_url: Optional[str] = None) -> discord.Embed:
     return discord.Embed(title=f"📡 {rules.hint_title(n)}", description="\n".join(lines), colour=HINT_COLOUR)
 
 
-def winner_embed(member_mention: str, word: str, total_wins: int) -> discord.Embed:
-    """The public winner post: who won, the word, and how many times they've won."""
+def winner_embed(member_mention: str, word: str, total_wins: int, guesses: Optional[int] = None) -> discord.Embed:
+    """The public winner post: who won, the word, how many guesses it took them, and how many times they've won."""
     return discord.Embed(
         title="🏆 Grid decrypted",
-        description=f"{member_mention} decrypted **{word}**!\n{rules.wins_line(total_wins)}",
+        description=f"{member_mention} decrypted **{word}**{rules.guesses_phrase(guesses)}!\n{rules.wins_line(total_wins)}",
         colour=WIN_COLOUR,
     )
 
@@ -154,6 +155,7 @@ class Win:
     multiplier: int
     energy: int
     total_wins: int
+    guesses: int = 0
 
 
 class GuessModal(discord.ui.Modal, title="Transmit guess"):
@@ -449,14 +451,14 @@ class Decrypt(commands.Cog):
             await interaction.response.send_message("Too late: this transmission has closed.", ephemeral=True)
             return
         guess = rules.normalize(text)
-        await db.count_guess(round_id)
+        mine = await db.count_guess(round_id, user.id)
         if guess != rnd["word"]:
             await interaction.response.send_message(
                 f"❌ Decryption failed. `{guess or '?'}` isn't the key. {rules.letter_feedback(guess, rnd['word'])}",
                 ephemeral=True)
             self.refresh_soon(guild, round_id)
             return
-        win = await self.award(guild, user, rnd)
+        win = await self.award(guild, user, rnd, guesses=mine)
         if win is None:
             await interaction.response.send_message("So close: another program decrypted it first.", ephemeral=True)
             return
@@ -464,7 +466,7 @@ class Decrypt(commands.Cog):
         if win.bonus:
             how += f", plus a {win.bonus}-Cipher Shard streak bonus for your third win this week"
         await interaction.response.send_message(
-            f"🔓 Decrypted! **{rnd['word']}** was the key.\n"
+            f"🔓 Decrypted! **{rnd['word']}** was the key, cracked{rules.guesses_phrase(mine)}.\n"
             f"You won **{win.shards}** Cipher Shards ({how}) and {win.energy} Energy.\n"
             f"You now have **{win.balance}** Cipher Shards.", ephemeral=True)
         await self.refresh(guild, round_id)
@@ -472,7 +474,7 @@ class Decrypt(commands.Cog):
         channel = guild.get_channel(rnd["channel_id"])
         if channel is not None:
             try:
-                await channel.send(embed=winner_embed(user.mention, rnd["word"], win.total_wins),
+                await channel.send(embed=winner_embed(user.mention, rnd["word"], win.total_wins, win.guesses),
                                    allowed_mentions=NO_PINGS)
             except discord.HTTPException:
                 pass
@@ -481,8 +483,8 @@ class Decrypt(commands.Cog):
         except Exception:
             log.exception("Decrypt the Grid: Cipher Streak check failed for round %s", round_id)
 
-    async def award(self, guild: discord.Guild, member, rnd) -> Optional[Win]:
-        """Pay the winner. None if someone else won first."""
+    async def award(self, guild: discord.Guild, member, rnd, guesses: Optional[int] = None) -> Optional[Win]:
+        """Pay the winner. None if someone else won first. `guesses` is how many guesses they made this round."""
         db = self.bot.db
         row = await db.get_member(guild.id, member.id)
         rank = row["current_rank"] if row else 1
@@ -490,7 +492,7 @@ class Decrypt(commands.Cog):
         day = rules.iso_to_dt(rnd["started_at"]).astimezone(grid.ZONE).date()
         week = grid.week_start(day)
         # The win is recorded first, so the streak count includes it.
-        if not await db.claim_win(rnd["id"], member.id, base):
+        if not await db.claim_win(rnd["id"], member.id, base, guesses):
             return None
         wins = await db.wins_between(guild.id, member.id, week.isoformat(), rnd["day"])
         bonus = rules.streak_bonus(wins)
@@ -507,7 +509,7 @@ class Decrypt(commands.Cog):
         except Exception:
             log.exception("Decrypt the Grid: promotion check failed for %s", member.id)
         return Win(total, bonus, balance, rules.base_for(rnd["hints_revealed"]), rules.rank_multiplier(rank),
-                   energy, total_wins)
+                   energy, total_wins, guesses or 0)
 
 
 @app_commands.guild_only()
