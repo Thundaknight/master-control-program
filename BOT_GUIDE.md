@@ -6,6 +6,12 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-14, web page restyle and phones:** the admin page now has a dark metallic "Liquid Chrome"
+  look: graphite black with polished silver headings, buttons and rank band, in Sora and Manrope. It
+  replaces the Tron Legacy colours; the layout and top tabs stay the same. On phones the tab bar scrolls
+  sideways and opens with the current tab in view, the rank band becomes two rows of five, and wide tables
+  (Members, Ranks, rounds, words, audit log) turn into one card per row with each value labelled.
+
 - **2026-12-13, temporary voice channels:** voice in VoiceMaster's join-to-create channels now counts in
   the Telemetry report and in sector watches on their category, even though those channels are deleted
   before the report runs. MCP saves each voice stay's category and channel name (schema v4). Deleted
