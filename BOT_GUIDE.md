@@ -6,6 +6,12 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-15, dashboard:** the rank band shows each rank's Discord role name, and falls back to R1, R2
+  and so on where a band is too narrow for the name. Under the 7-day numbers, a second row shows the same
+  four for the day the next Telemetry report covers: yesterday before 9 AM Pacific, today so far after. It
+  counts all tracked activity, so it can run a little higher than the report, which leaves out excluded
+  channels.
+
 - **2026-12-15, logo:** the admin page header says **Master Control Program** and shows the MCP logo
   (the purple program in the gold circuit ring, with its background made transparent). The logo is also the
   browser tab icon. Both are served from `mcpbot/data/` at `/logo.png` and `/favicon.png`, no login needed.

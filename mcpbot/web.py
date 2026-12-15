@@ -26,6 +26,7 @@ import secrets
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from datetime import time as clock_time
 from typing import Any, Optional
 from urllib.parse import quote, urlencode
 
@@ -224,10 +225,15 @@ details{margin:0 0 20px} summary{cursor:pointer;min-height:44px;padding:10px 0}
 .spectrum div{min-width:0;overflow:hidden;border-radius:8px;display:flex;flex-direction:column;justify-content:space-between;padding:10px 8px;font-weight:600;font-size:13px;
 box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 -12px 18px rgba(0,0,0,.18)}
 .spectrum strong{font:600 26px/1 var(--hfont)}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:28px 0 0}
+.spectrum div{container-type:inline-size} .spectrum span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spectrum .short{display:none}
+@container (max-width:84px){.spectrum .full{display:none} .spectrum .short{display:block}}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:28px 0 0}
 .stats div{padding:20px 20px 20px 0}
 .stats strong{display:block;font:600 36px/1.1 var(--hfont);background:var(--metal);-webkit-background-clip:text;background-clip:text;color:transparent}
 .stats span{color:var(--sub);font-size:15px}
+.stats p.when{grid-column:1/-1;margin:16px 0 0;font-size:13px;font-weight:600;color:var(--muted)}
+.stats+.stats{margin-top:0;border-top:0}
 .split{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:40px;align-items:start}
 .module{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:12px 0;border-bottom:1px solid var(--rule)}
 .module b{flex:1;font-weight:500;color:#fff}
@@ -257,7 +263,7 @@ nav.tabs a{padding:0 4px;font-size:14px} nav.tabs a::before{display:none}
 nav.subtabs{width:auto;-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
 .spectrum{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));height:auto}
 .spectrum div{min-height:64px;padding:8px 6px;font-size:12px} .spectrum strong{font-size:20px}
-.stats div{padding:14px 12px 14px 0} .stats strong{font-size:28px}
+.stats{grid-template-columns:repeat(2,minmax(0,1fr))} .stats div{padding:14px 12px 14px 0} .stats strong{font-size:28px}
 .field{grid-template-columns:1fr;gap:8px} select,input.text,input.search{min-width:0;width:100%;max-width:none}
 form.settings,.panel{padding-left:16px;padding-right:16px}
 .discord{padding:14px;gap:10px} .discord .av{width:32px;height:32px} .embed{padding:10px 12px 12px}
@@ -882,8 +888,19 @@ class WebApp:
         rnd = await db.round_for_day(server.id, today.isoformat())
         active = await db.list_renames(server.id, active_only=True, limit=100)
         members = sum(counts.values())
-        stats = [("Messages", week["messages"]), ("In voice", f'{round(week["voice_minutes"] / 60, 1)} h'),
-                 ("Active programs", week["people"]), ("Active renames", len(active))]
+        # The day the next Telemetry report covers: yesterday before 9 AM, today (so far) after.
+        now = datetime.now(grid.ZONE)
+        before_report = now.time() < clock_time(9, 0)
+        report_day = today - timedelta(days=1) if before_report else today
+        day = await db.activity_totals(server.id, report_day.isoformat(), report_day.isoformat())
+        day_label = ("Yesterday, in today's 9 AM Telemetry report" if before_report
+                     else "Today so far, in tomorrow's 9 AM Telemetry report")
+
+        def stat_row(label: str, totals: dict) -> str:
+            cells = [("Messages", totals["messages"]), ("In voice", f'{round(totals["voice_minutes"] / 60, 1)} h'),
+                     ("Active programs", totals["people"]), ("Active renames", len(active))]
+            return (f'<div class="stats"><p class="when">{e(label)}</p>'
+                    + "".join(f"<div><strong>{e(str(v))}</strong><span>{e(t)}</span></div>" for t, v in cells) + "</div>")
         segments = []
         for r in ranks:
             n = r["rank_number"]
@@ -891,14 +908,14 @@ class WebApp:
             back, ink = RANK_RAMP[min(n, len(RANK_RAMP)) - 1]
             name = rank_role_name(server, r["role_id"], n)
             segments.append(f'<div style="flex:{max(count, 0.7)} 1 0;background:{back};color:{ink}" '
-                            f'title="{e(name)}: {count}"><strong>{count}</strong>R{n}</div>')
+                            f'title="{e(name)}: {count}"><strong>{count}</strong>'
+                            f'<span class="full">{e(name)}</span><span class="short">R{n}</span></div>')
         parts = [f'<p class="muted" style="margin:0 0 6px">Grid status for the last 7 days, Pacific time.</p>'
                  f'<h1>{members} programs on the Grid, {week["people"]} active this week</h1>'
                  f'<div class="spectrum" role="img" aria-label="Members per rank, from Rank 1 up">{"".join(segments)}</div>'
                  f'<p class="muted" style="margin:0">Each band is one rank, sized by how many members hold it. '
                  f'Rank {settings["demotion_floor"]} is the demotion floor.</p>'
-                 '<div class="stats">' + "".join(f"<div><strong>{e(str(v))}</strong><span>{e(label)}</span></div>"
-                                                 for label, v in stats) + "</div>"]
+                 + stat_row("Last 7 days", week) + stat_row(day_label, day)]
         rows = [[(f"Rank {r['rank_number']}", r["rank_number"]),
                  (e(rank_role_name(server, r["role_id"], r["rank_number"])), r["rank_number"]),
                  (str(counts.get(r["rank_number"], 0)), counts.get(r["rank_number"], 0))] for r in ranks]
