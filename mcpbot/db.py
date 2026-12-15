@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -553,8 +553,14 @@ CREATE INDEX idx_mutes_buyer ON mutes (server_id, buyer_id, started_at);
 CREATE INDEX idx_mutes_target ON mutes (server_id, target_id, started_at);
 """
 
+# v10: Mute became a voice server mute instead of a timeout (Thunder, 2026-12-15). MCP lifts it itself when
+# the time is up, or when the member next joins voice if they had left; lifted_at records that.
+_SCHEMA_V10 = """
+ALTER TABLE mutes ADD COLUMN lifted_at TEXT;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
-              9: _SCHEMA_V9}
+              9: _SCHEMA_V9, 10: _SCHEMA_V10}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1135,6 +1141,20 @@ class Database:
         return await self._one(
             "SELECT * FROM mutes WHERE server_id = ? AND target_id = ? ORDER BY id DESC LIMIT 1", (server_id, target_id)
         )
+
+    async def mutes_to_lift(self, at: str) -> list[aiosqlite.Row]:
+        """Mutes whose time is up that MCP hasn't lifted yet (every server)."""
+        return await self._all("SELECT * FROM mutes WHERE lifted_at IS NULL AND ends_at <= ? ORDER BY id", (at,))
+
+    async def active_mute(self, server_id: int, target_id: int) -> Optional[aiosqlite.Row]:
+        """The member's newest mute that MCP hasn't lifted yet, ended or not."""
+        return await self._one(
+            "SELECT * FROM mutes WHERE server_id = ? AND target_id = ? AND lifted_at IS NULL ORDER BY id DESC LIMIT 1",
+            (server_id, target_id),
+        )
+
+    async def lift_mute(self, mute_id: int) -> None:
+        await self._run("UPDATE mutes SET lifted_at = ? WHERE id = ? AND lifted_at IS NULL", (now(), mute_id))
 
     async def recent_mutes(self, server_id: int, limit: int = 20) -> list[aiosqlite.Row]:
         return await self._all("SELECT * FROM mutes WHERE server_id = ? ORDER BY id DESC LIMIT ?", (server_id, limit))

@@ -16,20 +16,21 @@ class MuteMember(Member):
     def __init__(self, *a, admin=False, **kw):
         super().__init__(*a, **kw)
         self.guild_permissions = SimpleNamespace(administrator=admin)
-        self.timeouts = []
+        self.voice = SimpleNamespace(channel=SimpleNamespace(id=80), mute=False)
+        self.mutes = []
 
-    async def timeout(self, length, reason=None):
-        self.timeouts.append(length)
-
-    def is_timed_out(self):
-        return bool(self.timeouts)
+    async def edit(self, nick=None, reason=None, mute=None):
+        if mute is None:
+            return await super().edit(nick=nick, reason=reason)
+        self.voice.mute = mute
+        self.mutes.append(mute)
 
 
 async def setup():
     bot, g, announce, rename = await rename_setup()
     for uid, m in list(g.members_by_id.items()):
         g.members_by_id[uid] = MuteMember(uid, g, nick=m.nick)
-    g.me.guild_permissions.moderate_members = True
+    g.me.guild_permissions.mute_members = True
     bot.get_cog = lambda name: rename if name == "Rename" else None
     await bot.db.set_setting(g.id, "mute_enabled", 1)
     await bot.db.set_setting(g.id, "shield_enabled", 1)
@@ -72,13 +73,13 @@ def test_mute_charges_times_out_and_protects():
         bot, g, announce, rename, cog = await setup()
         buyer, target = g.get_member(2), g.get_member(4)
         text = await cog.do_mute(g, buyer, target)
-        assert "muted until" in text and target.timeouts == [timedelta(minutes=5)]
+        assert "muted in voice until" in text and target.voice.mute and target.mutes == [True]
         assert (await bot.db.get_member(g.id, 2))["cipher_shards"] == 60
         assert "🔇" in announce.sent[-1]
         await bot.db.change_shards(g.id, 3, 100, "test")
-        with pytest.raises(BotError, match="already muted"):
+        with pytest.raises(BotError, match="already server muted"):
             await cog.do_mute(g, g.get_member(3), target)
-        target.timeouts.clear()
+        target.voice.mute = False
         with pytest.raises(BotError, match="muted recently"):
             await cog.do_mute(g, g.get_member(3), target)
         with pytest.raises(BotError, match="buy another mute"):
@@ -118,7 +119,7 @@ def test_shield_blocks_renames_and_mutes():
             await rename.do_rename(g, g.get_member(2), target, "Disco Byte")
         with pytest.raises(BotError, match="shield"):
             await cog.do_mute(g, g.get_member(2), target)
-        assert target.nick is None and target.timeouts == []
+        assert target.nick is None and target.mutes == []
         assert (await bot.db.get_member(g.id, 2))["cipher_shards"] == 100
         await bot.db.close()
     run(go())
@@ -136,5 +137,30 @@ def test_gift_moves_ciphers_up_to_the_daily_limit():
         with pytest.raises(BotError, match="yourself"):
             await cog.do_gift(g, friend, friend, 1)
         assert len(await bot.db.recent_gifts(g.id)) == 2
+        await bot.db.close()
+    run(go())
+
+
+def test_only_members_in_voice_can_be_muted_and_mcp_unmutes_them():
+    async def go():
+        bot, g, announce, rename, cog = await setup()
+        bot.get_guild = lambda gid: g
+        target = g.get_member(4)
+        target.voice = None
+        with pytest.raises(BotError, match="isn't in a voice channel"):
+            await cog.do_mute(g, g.get_member(2), target)
+        target.voice = SimpleNamespace(channel=SimpleNamespace(id=80), mute=False)
+        await cog.do_mute(g, g.get_member(2), target)
+        await cog.unmuter.coro(cog)
+        assert target.voice.mute                                   # not over yet
+        past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(timespec="seconds")
+        await bot.db._run("UPDATE mutes SET ends_at = ?", (past,))
+        target.voice = None                                        # left voice before it ended
+        await cog.unmuter.coro(cog)
+        assert await bot.db.active_mute(g.id, 4) is not None       # can't unmute someone who isn't connected
+        before = SimpleNamespace(channel=None, mute=False)
+        target.voice = SimpleNamespace(channel=SimpleNamespace(id=81), mute=True)   # Discord keeps the server mute
+        await cog.on_voice_state_update(target, before, target.voice)
+        assert target.voice.mute is False and await bot.db.active_mute(g.id, 4) is None
         await bot.db.close()
     run(go())

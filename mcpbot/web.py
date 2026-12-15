@@ -681,10 +681,10 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("rename_ai_check", "Gemini name check", "Also ask Gemini about each name after the word filter.", "bool"),
     ],
     "reward_mute": [
-        ("mute_enabled", "Mutes", "Sell mutes (a Discord timeout: no chat, no voice) in the shop. MCP needs the "
-         "Timeout Members permission.", "bool"),
+        ("mute_enabled", "Mutes", "Sell voice mutes in the shop: a server mute for a member who is in a voice "
+         "channel. Text chat isn't affected. MCP needs the Mute Members permission.", "bool"),
         ("mute_cost", "Mute cost", "Cipher Shards a mute costs.", "int:0:10000"),
-        ("mute_minutes", "Timeout length", "Minutes a mute lasts.", "int:1:1440"),
+        ("mute_minutes", "Mute length", "Minutes a mute lasts. MCP unmutes them when it's over.", "int:1:1440"),
         ("mute_buyer_hours", "Hours between buys", "How long a member waits before buying another mute. 0 means "
          "no wait.", "int:0:168"),
         ("mute_protect_hours", "Hours of protection", "How long before the same member can be muted again. 0 "
@@ -1467,8 +1467,8 @@ class WebApp:
         rows = [[(member_name(server, m["target_id"]), m["target_id"]), (member_name(server, m["buyer_id"]), m["buyer_id"]),
                  (f"{m['minutes']} min", m["minutes"]), (str(m["cost"]), m["cost"]), (pacific(m["started_at"]), m["started_at"])]
                 for m in await self.bot.db.recent_mutes(server.id, 20)]
-        warn = ("" if server.me.guild_permissions.moderate_members else
-                '<div class="box bad">MCP doesn\'t have the Timeout Members permission, so mutes will fail.</div>')
+        warn = ("" if server.me.guild_permissions.mute_members else
+                '<div class="box bad">MCP doesn\'t have the Mute Members permission, so mutes will fail.</div>')
         return (warn + self.settings_form(server, "reward_mute", settings, csrf)
                 + "<h2>Recent mutes</h2>" + table("mutes", [("Member", None), ("By", None), ("Length", None),
                                                            ("Ciphers", None), ("When (Pacific)", None)], rows,
