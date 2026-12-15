@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -259,7 +259,42 @@ _SCHEMA_V5 = """
 ALTER TABLE word_rounds ADD COLUMN hint_message_ids TEXT;
 """
 
-MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5}
+# v6: server stats for the Stats tab. Unlike daily_activity (Energy, with cooldowns), these count every message
+# and every minute in voice, per Pacific hour, member and channel. Media is split by kind; emoji are counted
+# by emoji (custom ones as <:name:id>). Only counts, never message text.
+_SCHEMA_V6 = """
+CREATE TABLE stats_hourly (
+    server_id      INTEGER NOT NULL,
+    day            TEXT    NOT NULL,
+    hour           INTEGER NOT NULL,
+    user_id        INTEGER NOT NULL,
+    channel_id     INTEGER NOT NULL,
+    messages       INTEGER NOT NULL DEFAULT 0,
+    images         INTEGER NOT NULL DEFAULT 0,
+    gifs           INTEGER NOT NULL DEFAULT 0,
+    videos         INTEGER NOT NULL DEFAULT 0,
+    files          INTEGER NOT NULL DEFAULT 0,
+    emoji          INTEGER NOT NULL DEFAULT 0,
+    reactions      INTEGER NOT NULL DEFAULT 0,
+    voice_minutes  INTEGER NOT NULL DEFAULT 0,
+    stream_minutes INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (server_id, day, hour, user_id, channel_id)
+);
+CREATE INDEX idx_stats_user ON stats_hourly (server_id, user_id, day);
+
+CREATE TABLE stats_emoji (
+    server_id  INTEGER NOT NULL,
+    day        TEXT    NOT NULL,
+    user_id    INTEGER NOT NULL,
+    channel_id INTEGER NOT NULL,
+    emoji      TEXT    NOT NULL,
+    kind       TEXT    NOT NULL,
+    count      INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (server_id, day, user_id, channel_id, emoji, kind)
+);
+"""
+
+MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -810,6 +845,90 @@ class Database:
             "SELECT current_rank, COUNT(*) AS n FROM members WHERE server_id = ? GROUP BY current_rank", (server_id,)
         )
         return {r["current_rank"]: r["n"] for r in rows}
+
+    # ---- server stats (Stats tab) ----------------------------------------------------------------
+    STAT_COLUMNS = ("messages", "images", "gifs", "videos", "files", "emoji", "reactions", "voice_minutes",
+                    "stream_minutes")
+    STAT_GROUPS = ("day", "hour", "user_id", "channel_id", "day, hour", "user_id, day", "channel_id, day")
+
+    async def add_stats(self, server_id: int, day: str, hour: int, user_id: int, channel_id: int,
+                        emojis: Optional[dict[str, int]] = None, emoji_kind: str = "message", **counts: int) -> None:
+        """Add to one hour's stats for a member in a channel, and count each emoji (kind message or reaction)."""
+        cols = [c for c in counts if counts[c]]
+        bad = set(cols) - set(self.STAT_COLUMNS)
+        if bad:
+            raise ValueError(f"unknown stats columns {bad}")
+        if cols:
+            names = ", ".join(cols)
+            await self.conn.execute(
+                f"INSERT INTO stats_hourly (server_id, day, hour, user_id, channel_id, {names}) "
+                f"VALUES (?, ?, ?, ?, ?, {', '.join('?' for _ in cols)}) "
+                f"ON CONFLICT(server_id, day, hour, user_id, channel_id) DO UPDATE SET "
+                + ", ".join(f"{c} = {c} + excluded.{c}" for c in cols),
+                (server_id, day, hour, user_id, channel_id, *(counts[c] for c in cols)),
+            )
+        for key, n in (emojis or {}).items():
+            await self.conn.execute(
+                "INSERT INTO stats_emoji (server_id, day, user_id, channel_id, emoji, kind, count) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(server_id, day, user_id, channel_id, emoji, kind) "
+                "DO UPDATE SET count = count + excluded.count",
+                (server_id, day, user_id, channel_id, key, emoji_kind, n),
+            )
+        await self.conn.commit()
+
+    async def stats_by(self, server_id: int, first_day: str, last_day: str, group: Optional[str] = None,
+                       user_id: Optional[int] = None) -> list[aiosqlite.Row]:
+        """Summed stats between two days (inclusive), grouped by one of STAT_GROUPS (or one total row).
+        Each row also has `people` (distinct members) and `channels` (distinct channels)."""
+        if group is not None and group not in self.STAT_GROUPS:
+            raise ValueError(f"unknown stats group {group}")
+        sums = ", ".join(f"COALESCE(SUM({c}),0) AS {c}" for c in self.STAT_COLUMNS)
+        where = "server_id = ? AND day >= ? AND day <= ?"
+        params: list[Any] = [server_id, first_day, last_day]
+        if user_id is not None:
+            where += " AND user_id = ?"
+            params.append(user_id)
+        lead = f"{group}, " if group else ""
+        tail = f" GROUP BY {group}" if group else ""
+        return await self._all(
+            f"SELECT {lead}{sums}, COUNT(DISTINCT user_id) AS people, "
+            f"COUNT(DISTINCT CASE WHEN messages > 0 THEN channel_id END) AS channels "
+            f"FROM stats_hourly WHERE {where}{tail}", params)
+
+    async def stats_member_channels(self, server_id: int, first_day: str, last_day: str,
+                                    user_id: int) -> list[aiosqlite.Row]:
+        return await self._all(
+            "SELECT channel_id, SUM(messages) AS messages, SUM(voice_minutes) AS voice_minutes FROM stats_hourly "
+            "WHERE server_id = ? AND day >= ? AND day <= ? AND user_id = ? GROUP BY channel_id",
+            (server_id, first_day, last_day, user_id))
+
+    async def stats_first_day(self, server_id: int) -> Optional[str]:
+        row = await self._one("SELECT MIN(day) AS day FROM stats_hourly WHERE server_id = ?", (server_id,))
+        return row["day"] if row else None
+
+    async def emoji_by(self, server_id: int, first_day: str, last_day: str, group: str) -> list[aiosqlite.Row]:
+        """Emoji counts between two days, grouped by `emoji`, `user_id, emoji` or `day`, split into
+        in_messages and reactions."""
+        if group not in ("emoji", "user_id, emoji", "day"):
+            raise ValueError(f"unknown emoji group {group}")
+        return await self._all(
+            f"SELECT {group}, COALESCE(SUM(CASE WHEN kind = 'message' THEN count END),0) AS in_messages, "
+            f"COALESCE(SUM(CASE WHEN kind = 'reaction' THEN count END),0) AS reactions "
+            f"FROM stats_emoji WHERE server_id = ? AND day >= ? AND day <= ? GROUP BY {group}",
+            (server_id, first_day, last_day))
+
+    async def voice_stays_between(self, server_id: int, start_iso: str, end_iso: str) -> list[aiosqlite.Row]:
+        """Voice stays that started between two UTC times; open stays end at their last heartbeat."""
+        return await self._all(
+            "SELECT user_id, channel_id, category_id, channel_name, started_at, COALESCE(ended_at, last_seen) AS ended_at "
+            "FROM voice_sessions WHERE server_id = ? AND started_at >= ? AND started_at < ?",
+            (server_id, start_iso, end_iso))
+
+    async def energy_by_member(self, server_id: int, first_day: str, last_day: str) -> dict[int, int]:
+        rows = await self._all(
+            "SELECT user_id, COALESCE(SUM(energy),0) AS energy FROM daily_activity "
+            "WHERE server_id = ? AND day >= ? AND day <= ? GROUP BY user_id", (server_id, first_day, last_day))
+        return {r["user_id"]: r["energy"] for r in rows}
 
     async def activity_totals(self, server_id: int, first_day: str, last_day: str) -> dict[str, int]:
         row = await self._one(
