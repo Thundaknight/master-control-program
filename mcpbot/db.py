@@ -329,6 +329,7 @@ ALTER TABLE settings ADD COLUMN recognizer_open_hours INTEGER NOT NULL DEFAULT 6
 ALTER TABLE settings ADD COLUMN recognizer_reward INTEGER NOT NULL DEFAULT 3;
 ALTER TABLE settings ADD COLUMN recognizer_first_bonus INTEGER NOT NULL DEFAULT 2;
 ALTER TABLE settings ADD COLUMN recognizer_min_age_days INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE settings ADD COLUMN streak_enabled INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE settings ADD COLUMN streak_reward INTEGER NOT NULL DEFAULT 10;
 ALTER TABLE channel_settings ADD COLUMN glitch_spawn INTEGER NOT NULL DEFAULT 0;
 
@@ -557,6 +558,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "recognizer_reward": 3,
     "recognizer_first_bonus": 2,
     "recognizer_min_age_days": 30,
+    "streak_enabled": 0,
     "streak_reward": 10,
     "trivia_enabled": 0,
     "trivia_channel_id": None,

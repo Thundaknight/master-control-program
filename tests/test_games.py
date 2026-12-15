@@ -315,6 +315,23 @@ def test_recognizer_quiz_guesses_and_reveal():
     run(go())
 
 
+def test_every_new_game_is_off_by_default():
+    async def go():
+        bot, guild, channel = await setup()
+        s = await bot.db.get_settings(guild.id)
+        assert [s[k] for k in ("glitch_enabled", "surge_enabled", "heist_enabled", "recognizer_enabled",
+                               "streak_enabled")] == [0, 0, 0, 0, 0]
+        await bot.db.set_setting(guild.id, "game_enabled", 1)
+        await bot.db.seed_words(guild.id, [("CIPHER", "x")])
+        game = decrypt_cog.Decrypt(bot)
+        await game.start_round(guild, today=date(2026, 12, 14))
+        rnd = await bot.db.round_for_day(guild.id, "2026-12-14")
+        post = channel.messages[rnd["message_id"]].embed
+        assert "Cipher Streak" not in [f.name for f in post.fields]
+        await bot.db.close()
+    run(go())
+
+
 def test_optout_is_kept():
     async def go():
         bot, guild, _ = await setup()
@@ -344,6 +361,7 @@ def test_solving_every_round_of_a_week_pays_rank_2_and_up():
         bot, guild, channel = await setup()
         db = bot.db
         await db.set_setting(guild.id, "game_enabled", 1)
+        await db.set_setting(guild.id, "streak_enabled", 1)
         await db.seed_words(guild.id, [("CIPHER", "x"), ("GRID", "y"), ("DISC", "z"), ("USER", "w")])
         game = decrypt_cog.Decrypt(bot)
         solver = guild.add_member(7)

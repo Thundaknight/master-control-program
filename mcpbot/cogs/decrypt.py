@@ -329,7 +329,7 @@ class Decrypt(commands.Cog):
     async def streak_text(self, guild_id: int, rnd) -> Optional[str]:
         """The Cipher Streak line for an open round, or None when the streak reward is off."""
         settings = await self.bot.db.get_settings(guild_id)
-        if not settings["streak_reward"] or rnd["winner_id"] or rnd["closed"]:
+        if not settings["streak_enabled"] or not settings["streak_reward"] or rnd["winner_id"] or rnd["closed"]:
             return None
         day = date.fromisoformat(rnd["day"])
         monday = grid.week_start(day)
@@ -342,7 +342,7 @@ class Decrypt(commands.Cog):
         db = self.bot.db
         settings = await db.get_settings(guild.id)
         reward = settings["streak_reward"]
-        if not reward:
+        if not settings["streak_enabled"] or not reward:
             return 0
         monday = grid.week_start(date.fromisoformat(rnd["day"]))
         solved = await db.solved_days(guild.id, monday.isoformat(), (monday + timedelta(days=6)).isoformat())
