@@ -76,9 +76,7 @@ def shop_text(settings) -> tuple[str, str, list[tuple[str, str]], str]:
     if not items:
         return ("⚡ Grid Rewards", "The shop is closed right now. Check back soon.", [], "")
     fields = [(f"{r.emoji} {r.title} · {ciphers(r.cost) if r.cost else 'free'}", r.blurb) for r in items]
-    return ("⚡ Grid Rewards",
-            "Spend the Cipher Shards you win in Grid games. Press a button below; only you see your choices.",
-            fields, "Win Decrypt the Grid to earn more Ciphers.")
+    return ("⚡ Grid Rewards", "Spend the Cipher Shards you win in Grid games.", fields, "")
 
 
 def mute_wait(now: datetime, last_bought: Optional[datetime], last_on_target: Optional[datetime],
