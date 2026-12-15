@@ -2,8 +2,9 @@
 
 Messages: one counted message per member per cooldown (30 s); excluded channels earn nothing.
 Voice: once a minute, everyone in a voice channel who is unmuted, undeafened, not in the AFK
-channel and with at least one other person there earns an eligible voice minute. Every 10 eligible
-minutes is 1 Energy; every 10 minutes streaming with Go Live is 1 extra Energy. (The `xp` column is kept
+channel and with at least one other person there earns an eligible voice minute. Every `voice_minutes`
+eligible minutes is `voice_points` Energy (default 1 per 10); Go Live adds `stream_points` every
+`stream_minutes` (default 1 per 10). A message with an image, GIF or file earns `media` instead of `message`. (The `xp` column is kept
 equal to `energy`.)
 """
 from __future__ import annotations
@@ -75,7 +76,7 @@ class Activity(commands.Cog):
         await self.bot.db.add_activity(
             guild_id, user_id, message.channel.id, grid.local_day().isoformat(),
             messages=1, media=int(media),
-            xp=w["message"] + (w["media_bonus"] if media else 0), energy=w["message"] + (w["media_bonus"] if media else 0),
+            xp=w["media"] if media else w["message"], energy=w["media"] if media else w["message"],
         )
         if isinstance(message.author, discord.Member):
             await self.bot.engine.check_promotion(message.author)
@@ -114,16 +115,16 @@ class Activity(commands.Cog):
                 row = await db.ensure_member(guild.id, member.id)
                 xp = energy = 0
                 voice_pending = row["voice_pending"] + 1
-                if voice_pending >= w["voice_minutes_per_xp"]:
-                    xp += 1
-                    energy += 1
-                    voice_pending -= w["voice_minutes_per_xp"]
+                if voice_pending >= w["voice_minutes"]:
+                    xp += w["voice_points"]
+                    energy += w["voice_points"]
+                    voice_pending -= w["voice_minutes"]
                 streaming = bool(member.voice.self_stream)
                 stream_pending = row["stream_pending"] + (1 if streaming else 0)
-                if stream_pending >= w["stream_minutes_per_xp"]:
-                    xp += 1
-                    energy += 1
-                    stream_pending -= w["stream_minutes_per_xp"]
+                if stream_pending >= w["stream_minutes"]:
+                    xp += w["stream_points"]
+                    energy += w["stream_points"]
+                    stream_pending -= w["stream_minutes"]
                 await db.add_activity(
                     guild.id, member.id, vc.id, day,
                     voice_minutes=1, stream_minutes=1 if streaming else 0, xp=xp, energy=energy,

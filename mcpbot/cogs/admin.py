@@ -25,8 +25,8 @@ log = logging.getLogger("mcp")
 
 AnyChannel = Union[discord.TextChannel, discord.VoiceChannel, discord.CategoryChannel, discord.ForumChannel,
                    discord.StageChannel, discord.Thread]
-WeightKey = Literal["message", "media_bonus", "message_cooldown", "voice_minutes_per_xp",
-                    "stream_minutes_per_xp", "game_win"]
+WeightKey = Literal["message", "media", "message_cooldown", "voice_points", "voice_minutes",
+                    "stream_points", "stream_minutes", "game_win"]
 
 BACKFILL_TARGET = 5
 
@@ -169,7 +169,9 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
     @xp.command(name="weight", description="Change one Energy weight")
     async def xp_weight(self, interaction: discord.Interaction, key: WeightKey,
                         value: app_commands.Range[int, 0, 10000]):
-        stored = await self.bot.db.get_xp_weights(interaction.guild_id)
+        if key in grid.MINUTE_KEYS and value < 1:
+            raise BotError("Minutes must be 1 or more.")
+        stored = grid.weights(await self.bot.db.get_xp_weights(interaction.guild_id))   # drops old key names
         stored[key] = value
         await self.bot.db.set_setting(interaction.guild_id, "xp_weights", json.dumps(stored))
         await audit(self.bot, interaction.guild, interaction.user, "Energy weight changed", key, str(value))

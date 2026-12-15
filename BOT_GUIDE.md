@@ -6,6 +6,12 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-15, Energy settings:** voice and Go Live each have a Points and a Minutes setting (for example
+  2 Energy every 10 minutes). An image, GIF or file message now earns its own Energy value (default 5)
+  instead of a bonus on top of the message Energy. On the web page the order is message, image, seconds
+  between counted messages, voice, Go Live, game win. Saved old settings carry over (old bonus + message
+  becomes the image value). New `/mcp energy weight` keys: `media`, `voice_points`, `voice_minutes`,
+  `stream_points`, `stream_minutes`.
 - **2026-12-14, report title:** the daily report's embed title is now "⚡ Telemetry Report" (was
   "StormBurst Grid Telemetry").
 
@@ -103,9 +109,9 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
   | Activity | Energy |
   | --- | --- |
   | Message (one per 30 seconds per member) | 3 |
-  | Image, GIF or attachment on that message | +2 |
-  | Every 10 voice minutes (unmuted, undeafened, not AFK, with someone else there) | 1 |
-  | Every 10 minutes streaming with Go Live | +1 |
+  | Message with an image, GIF or file (instead of the 3) | 5 |
+  | Every 10 voice minutes (unmuted, undeafened, not AFK, with someone else there); points and minutes are both settable | 1 |
+  | Every 10 minutes streaming with Go Live, on top of voice; points and minutes are both settable | +1 |
   | Winning Decrypt the Grid | 20 |
 
 - Default ranks (change with `/mcp rank set`):
@@ -266,7 +272,7 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 | --- | --- |
 | Bot won't start: `PrivilegedIntentsRequired` | Turn on both privileged intents in the developer portal. |
 | Ranks don't change | `/mcp rank list`: is the next rank's role mapped? Is the MCP role above the rank roles? The audit channel shows a warning when Discord refuses a role change. |
-| Images don't earn the media bonus | Message Content Intent is off. |
+| Images don't earn the image Energy | Message Content Intent is off. |
 | Voice time isn't counting | Voice Energy needs two people in the channel, unmuted and undeafened, not in the AFK channel or an excluded channel. |
 | No Telemetry post | `/mcp report test`. A day with no activity posts nothing. Is the channel set and can MCP post there? |
 | Decrypt the Grid button says "closed" or is greyed out | That round ended; the newest post has the live button. |

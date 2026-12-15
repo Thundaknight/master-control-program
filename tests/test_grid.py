@@ -13,10 +13,10 @@ def standing(rank=1, messages=0, xp=0, energy=0, wins=0, week=0):
 
 
 def test_weights_ignore_junk_and_keep_divisors_positive():
-    w = grid.weights({"message": 5, "media_bonus": "lots", "voice_minutes_per_xp": 0, "nope": 9, "game_win": True})
+    w = grid.weights({"message": 5, "media": "lots", "voice_minutes": 0, "nope": 9, "game_win": True})
     assert w["message"] == 5
-    assert w["media_bonus"] == 2
-    assert w["voice_minutes_per_xp"] == 10
+    assert w["media"] == 5
+    assert w["voice_minutes"] == 10
     assert w["game_win"] == 20
     assert "nope" not in w
 
@@ -99,3 +99,8 @@ def test_upkeep_pace():
 def test_describe_requirement():
     assert grid.describe_requirement(RANKS[7]) == "2,000 Energy, 3 game wins; upkeep 120 Energy a week"
     assert grid.describe_requirement(RANKS[0]) == "joins the server"
+
+
+def test_old_weight_keys_carry_over():
+    w = grid.weights({"message": 4, "media_bonus": 3, "voice_minutes_per_xp": 15, "stream_minutes_per_xp": 5})
+    assert (w["media"], w["voice_minutes"], w["stream_minutes"], w["voice_points"]) == (7, 15, 5, 1)

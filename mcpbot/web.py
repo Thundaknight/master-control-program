@@ -982,13 +982,23 @@ class WebApp:
 
     async def tab_activity(self, server, member, csrf, request) -> str:
         db = self.bot.db
-        weights = grid.weights(await db.get_xp_weights(server.id))
-        labels = {
-            "message": "Energy per message", "media_bonus": "Extra Energy for an image, GIF or file",
-            "message_cooldown": "Seconds between counted messages", "voice_minutes_per_xp": "Eligible voice minutes per point",
-            "stream_minutes_per_xp": "Go Live minutes per extra Energy", "game_win": "Energy for a Decrypt the Grid win",
-        }
-        rows = "".join(field(labels.get(k, k), "", number(k, v, 0, 10000)) for k, v in weights.items())
+        w = grid.weights(await db.get_xp_weights(server.id))
+
+        def every(points_key: str, minutes_key: str) -> str:
+            return (f'<span class="row" style="margin:0">{number(points_key, w[points_key], 0, 10000)} Energy every '
+                    f'{number(minutes_key, w[minutes_key], 1, 10000)} minutes</span>')
+
+        rows = "".join([
+            field("Energy per message", "A counted message with no image, GIF or file.", number("message", w["message"], 0, 10000)),
+            field("Energy per image, GIF or file", "A counted message with an image, GIF or file earns this instead "
+                  "of the message Energy.", number("media", w["media"], 0, 10000)),
+            field("Seconds between counted messages", "One message per member counts in this window.",
+                  number("message_cooldown", w["message_cooldown"], 0, 10000)),
+            field("Voice", "Eligible minutes: unmuted, undeafened, not AFK, with someone else there.",
+                  every("voice_points", "voice_minutes")),
+            field("Go Live", "Extra Energy while streaming, on top of voice.", every("stream_points", "stream_minutes")),
+            field("Energy for a Decrypt the Grid win", "", number("game_win", w["game_win"], 0, 10000)),
+        ])
         excluded = await db.channels_flagged(server.id, "excluded_from_xp")
         return (f'<p class="sub">Voice counts while unmuted, undeafened, outside the AFK channel and with someone else '
                 'in the channel.</p>'
@@ -1307,7 +1317,7 @@ class WebApp:
 
     async def save_weights(self, request: web.Request) -> web.StreamResponse:
         server, member, form = await self._post(request)
-        stored = await self.bot.db.get_xp_weights(server.id)
+        stored = grid.weights(await self.bot.db.get_xp_weights(server.id))   # drops old key names
         problems = []
         for key in grid.DEFAULT_WEIGHTS:
             try:
@@ -1316,9 +1326,9 @@ class WebApp:
                 problems.append(f"{key}: {exc}")
         if problems:
             raise self._back(server, "activity", " ".join(problems), bad=True)
-        for key in ("voice_minutes_per_xp", "stream_minutes_per_xp"):
+        for key in grid.MINUTE_KEYS:
             if stored[key] == 0:
-                raise self._back(server, "activity", "Minutes per point can't be 0.", bad=True)
+                raise self._back(server, "activity", "Minutes can't be 0.", bad=True)
         await self.bot.db.set_setting(server.id, "xp_weights", json.dumps(stored))
         await self.log(server, member, "Energy weights changed", details=json.dumps(stored))
         raise self._back(server, "activity", "Weights saved.")

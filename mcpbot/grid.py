@@ -16,12 +16,17 @@ ZONE = ZoneInfo("America/Vancouver")   # BC: fixed UTC-7 all year from tzdata 20
 
 DEFAULT_WEIGHTS: dict[str, int] = {
     "message": 3,              # Energy per counted message
-    "media_bonus": 2,          # extra Energy when a message carries an image, GIF or attachment
+    "media": 5,                # Energy per counted message with an image, GIF or file (instead of "message")
     "message_cooldown": 30,    # seconds between counted messages per member
-    "voice_minutes_per_xp": 10,    # 1 Energy per 10 eligible voice minutes
-    "stream_minutes_per_xp": 10,   # 1 extra Energy per 10 minutes streaming with Go Live
+    "voice_points": 1,         # Energy for every `voice_minutes` eligible voice minutes
+    "voice_minutes": 10,
+    "stream_points": 1,        # extra Energy for every `stream_minutes` streaming with Go Live (on top of voice)
+    "stream_minutes": 10,
     "game_win": 20,            # Energy for winning Decrypt the Grid
 }
+MINUTE_KEYS = ("voice_minutes", "stream_minutes")
+# Keys stored before 2026-12-15, read once into the new ones.
+OLD_KEYS = {"voice_minutes_per_xp": "voice_minutes", "stream_minutes_per_xp": "stream_minutes"}
 
 # Rank 1 on join, Rank 2 at 5 messages, Ranks 3-5 on lifetime Energy (permanent),
 # Ranks 6-10 on lifetime Energy with a weekly Energy upkeep.
@@ -43,11 +48,19 @@ GIF_HOSTS = ("tenor.com/", "giphy.com/")
 
 def weights(stored: Mapping[str, Any]) -> dict[str, int]:
     """Defaults overlaid with whatever an admin stored; junk values fall back to the default."""
+    def ok(value):
+        return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
     out = dict(DEFAULT_WEIGHTS)
+    for old, new in OLD_KEYS.items():
+        if ok(stored.get(old)) and new not in stored:
+            out[new] = stored[old]
+    if ok(stored.get("media_bonus")) and "media" not in stored:     # was a bonus on top of the message
+        out["media"] = (stored["message"] if ok(stored.get("message")) else out["message"]) + stored["media_bonus"]
     for key, value in stored.items():
-        if key in out and isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        if key in out and ok(value):
             out[key] = value
-    for key in ("voice_minutes_per_xp", "stream_minutes_per_xp"):
+    for key in MINUTE_KEYS:
         if out[key] < 1:
             out[key] = DEFAULT_WEIGHTS[key]
     return out
