@@ -1,8 +1,10 @@
 """Decrypt the Grid: the daily word game, posted at noon Pacific, and Cipher Shards.
 
-The round is one embed in the game channel with a "Transmit guess" button. The button opens a pop-up; wrong
-guesses get a private "Decryption failed" reply and the embed's guess count goes up. The first right guess wins
-Cipher Shards and Energy, the embed shows the winner, and the channel gets one line (with no pings).
+The round is one embed in the game channel with the rules and a "Transmit guess" button. The button opens a
+pop-up; every guess gets a reply only the guesser sees, and one member can guess once every 30 seconds. Hints are
+their own embeds in the same channel, deleted when the round is solved or closed. The first right guess wins
+Cipher Shards and Energy: the round's button is greyed out until the next round, the channel gets a winner embed
+(with the winner's total wins, no pings) and the winner gets a private note with their shards and balance.
 
 The button's custom_id is fixed, so it keeps working after a restart. Rules live in ../decrypt.py.
 """
@@ -12,7 +14,8 @@ import asyncio
 import logging
 import random
 import time as clock
-from datetime import datetime, time, timezone
+from dataclasses import dataclass
+from datetime import date, datetime, time, timezone
 from typing import Optional
 
 import discord
@@ -31,6 +34,8 @@ BUTTON_ID = "mcp:decrypt:guess"
 COLOUR = 0x00F0FF
 SOLVED_COLOUR = 0x00FF88
 CLOSED_COLOUR = 0x3A3F55
+HINT_COLOUR = 0xFFB000
+WIN_COLOUR = 0xFFD700
 EDIT_DELAY = 3          # seconds: guesses close together share one embed edit
 
 
@@ -47,7 +52,11 @@ def fallback_clue(word: str) -> str:
     return f"It has {vowels} vowel{'s' if vowels != 1 else ''}."
 
 
-def round_embed(rnd, winner_name: Optional[str] = None, now: Optional[datetime] = None) -> discord.Embed:
+def next_round(rnd) -> datetime:
+    return rules.next_round_at(date.fromisoformat(rnd["day"]), grid.ZONE)
+
+
+def round_embed(rnd, now: Optional[datetime] = None) -> discord.Embed:
     """The round's embed, for any state: open, solved or closed unsolved."""
     word = rnd["word"]
     started = rules.iso_to_dt(rnd["started_at"])
@@ -56,8 +65,8 @@ def round_embed(rnd, winner_name: Optional[str] = None, now: Optional[datetime] 
         solved = rules.iso_to_dt(rnd["solved_at"])
         embed = discord.Embed(
             title="🔓 Decrypt the Grid: decrypted",
-            description=(f"The key was **{word}**.\nCracked by <@{rnd['winner_id']}> <t:{int(solved.timestamp())}:R> "
-                         f"for **{rnd['shards_awarded']}** Cipher Shards."),
+            description=(f"The key was **{word}**.\nCracked by <@{rnd['winner_id']}> <t:{int(solved.timestamp())}:R>.\n"
+                         f"Guessing is locked until the next transmission <t:{int(next_round(rnd).timestamp())}:R>."),
             colour=SOLVED_COLOUR,
         )
     elif rnd["closed"]:
@@ -69,25 +78,67 @@ def round_embed(rnd, winner_name: Optional[str] = None, now: Optional[datetime] 
     else:
         embed = discord.Embed(
             title="🔐 Decrypt the Grid",
-            description=("An encrypted transmission was intercepted. Unscramble it and press **Transmit guess**.\n"
-                         "The first program to decrypt it wins Cipher Shards."),
+            description="An encrypted transmission was intercepted. Decrypt it before anyone else.",
             colour=COLOUR,
         )
         embed.add_field(name="Cipher", value=f"```{' '.join(rules.scramble(word, rnd['id']))}```", inline=False)
         embed.add_field(name="Length", value=f"{len(word)} letters")
         embed.add_field(name="Reward", value=f"{rules.base_for(revealed)} Cipher Shards × your rank multiplier (x1 to x{rules.MAX_MULTIPLIER})")
-        hints = []
-        if revealed >= 1:
-            hints.append(f"`{rules.pattern(word, revealed)}`")
-        if revealed >= 2 and rnd["clue"]:
-            hints.append(f"Clue: *{rnd['clue']}*")
+        embed.add_field(name="How to play", value=rules.how_to_play(next_round(rnd)), inline=False)
+        total = len(rules.HINT_HOURS)
         nxt = rules.next_hint_at(started, revealed)
-        if nxt is not None:
-            hints.append(f"Next hint <t:{int(nxt.timestamp())}:R>")
-        embed.add_field(name="Hints", value="\n".join(hints) or "None yet", inline=False)
+        if revealed == 0:
+            hints = f"The first hint posts <t:{int(nxt.timestamp())}:R>."
+        elif nxt is None:
+            hints = f"All {total} hints are posted below."
+        else:
+            hints = f"{revealed} of {total} posted below. The next one <t:{int(nxt.timestamp())}:R>."
+        embed.add_field(name="Hints", value=hints, inline=False)
     embed.set_footer(text=f"{rnd['guesses']} guess{'es' if rnd['guesses'] != 1 else ''} transmitted")
     embed.timestamp = started
     return embed
+
+
+def hint_embed(rnd, n: int, jump_url: Optional[str] = None) -> discord.Embed:
+    """Hint n (1-based) as its own post, with the reward from then on. (The next hint's time is on the round's
+    post only: here it would go stale once that hint posts.)"""
+    lines = [rules.hint_body(n, rnd["word"], rnd["clue"]), "",
+             f"The reward is now **{rules.base_for(n)}** Cipher Shards × your rank multiplier."]
+    if jump_url:
+        lines.append(f"[Back to the transmission]({jump_url}) to guess.")
+    return discord.Embed(title=f"📡 {rules.hint_title(n)}", description="\n".join(lines), colour=HINT_COLOUR)
+
+
+def winner_embed(member_mention: str, word: str, total_wins: int) -> discord.Embed:
+    """The public winner post: who won, the word, and how many times they've won."""
+    return discord.Embed(
+        title="🏆 Grid decrypted",
+        description=f"{member_mention} decrypted **{word}**!\n{rules.wins_line(total_wins)}",
+        colour=WIN_COLOUR,
+    )
+
+
+def locked_view(label: str) -> discord.ui.View:
+    """The round's button, greyed out (a disabled button needs no handler)."""
+    view = discord.ui.View(timeout=None)
+    view.add_item(discord.ui.Button(label=label, emoji="🔒", style=discord.ButtonStyle.secondary,
+                                    disabled=True, custom_id=BUTTON_ID))
+    return view
+
+
+def hint_ids(rnd) -> list[int]:
+    return [int(x) for x in (rnd["hint_message_ids"] or "").split()]
+
+
+@dataclass
+class Win:
+    shards: int
+    bonus: int
+    balance: int
+    base: int
+    multiplier: int
+    energy: int
+    total_wins: int
 
 
 class GuessModal(discord.ui.Modal, title="Transmit guess"):
@@ -176,6 +227,7 @@ class Decrypt(commands.Cog):
                 if old["server_id"] == guild.id:
                     await db.update_round(old["id"], closed=1)
                     await self.refresh(guild, old["id"])
+                    await self.clear_hints(guild, old["id"])
             words = await db.list_words(guild.id)
             if not words:
                 await db.seed_words(guild.id, rules.load_words())
@@ -196,29 +248,65 @@ class Decrypt(commands.Cog):
         return f"Round started in #{channel.name}."
 
     async def reveal_hints(self, guild: discord.Guild, rnd, now: Optional[datetime] = None) -> None:
+        """Post every hint that has come due since the last check, each as its own embed."""
         due = rules.hints_due(rules.iso_to_dt(rnd["started_at"]), now or utcnow())
         if due <= rnd["hints_revealed"]:
             return
-        fields = {"hints_revealed": due}
+        db = self.bot.db
         if due >= 2 and not rnd["clue"]:
             text = await gemini_text(rules.clue_prompt(rnd["word"]), temperature=0.9, json_reply=False,
                                      label="Decrypt clue")
-            fields["clue"] = rules.safe_clue(text, rnd["word"]) or fallback_clue(rnd["word"])
-        await self.bot.db.update_round(rnd["id"], **fields)
+            await db.update_round(rnd["id"], clue=rules.safe_clue(text, rnd["word"]) or fallback_clue(rnd["word"]))
+        await db.update_round(rnd["id"], hints_revealed=due)
+        rnd = await db.get_round(rnd["id"])
+        channel = guild.get_channel(rnd["channel_id"]) if rnd["channel_id"] else None
+        if channel is not None:
+            jump = (f"https://discord.com/channels/{guild.id}/{channel.id}/{rnd['message_id']}"
+                    if rnd["message_id"] else None)
+            ids = hint_ids(rnd)
+            for n in range(len(ids) + 1, due + 1):          # hints not posted yet (several if the bot was down)
+                try:
+                    message = await channel.send(embed=hint_embed(rnd, n, jump), allowed_mentions=NO_PINGS)
+                    ids.append(message.id)
+                except discord.HTTPException as exc:
+                    log.warning("Decrypt the Grid: couldn't post hint %s for round %s: %s", n, rnd["id"], exc)
+                    break
+            await db.update_round(rnd["id"], hint_message_ids=" ".join(map(str, ids)) or None)
         await self.refresh(guild, rnd["id"])
 
+    async def clear_hints(self, guild: discord.Guild, round_id: int) -> None:
+        """Delete the round's hint posts (the bot can always delete its own messages)."""
+        rnd = await self.bot.db.get_round(round_id)
+        if rnd is None or not rnd["hint_message_ids"]:
+            return
+        channel = guild.get_channel(rnd["channel_id"]) if rnd["channel_id"] else None
+        if channel is not None:
+            for message_id in hint_ids(rnd):
+                try:
+                    await channel.get_partial_message(message_id).delete()
+                except discord.NotFound:
+                    pass
+                except discord.HTTPException as exc:
+                    log.warning("Decrypt the Grid: couldn't delete hint %s: %s", message_id, exc)
+        await self.bot.db.update_round(round_id, hint_message_ids=None)
+
     async def refresh(self, guild: discord.Guild, round_id: int) -> None:
-        """Edit the round's embed to match the database. Closed and solved rounds lose the button."""
+        """Edit the round's embed to match the database. Solved and closed rounds get a greyed-out button."""
         rnd = await self.bot.db.get_round(round_id)
         if rnd is None or not rnd["message_id"]:
             return
         channel = guild.get_channel(rnd["channel_id"])
         if channel is None:
             return
+        if rnd["winner_id"]:
+            view = locked_view("Decrypted · back at the next round")
+        elif rnd["closed"]:
+            view = locked_view("Transmission closed")
+        else:
+            view = self.view
         try:
             message = channel.get_partial_message(rnd["message_id"])
-            done = bool(rnd["winner_id"] or rnd["closed"])
-            await message.edit(embed=round_embed(rnd), view=None if done else self.view)
+            await message.edit(embed=round_embed(rnd), view=view)
         except discord.HTTPException as exc:
             log.warning("Decrypt the Grid: couldn't edit round %s: %s", round_id, exc)
 
@@ -276,27 +364,29 @@ class Decrypt(commands.Cog):
                 ephemeral=True)
             self.refresh_soon(guild, round_id)
             return
-        result = await self.award(guild, user, rnd)
-        if result is None:
+        win = await self.award(guild, user, rnd)
+        if win is None:
             await interaction.response.send_message("So close: another program decrypted it first.", ephemeral=True)
             return
-        shards, bonus, balance, (base, multiplier) = result
-        extra = f" ({base} × your x{multiplier} rank multiplier"
-        extra += f", plus a {bonus}-shard streak bonus)" if bonus else ")"
+        how = f"{win.base} × your x{win.multiplier} rank multiplier"
+        if win.bonus:
+            how += f", plus a {win.bonus}-shard streak bonus for your third win this week"
         await interaction.response.send_message(
-            f"🔓 Decrypted! **{rnd['word']}** was the key. You earned **{shards}** Cipher Shards{extra}. "
-            f"Balance: **{balance}**.", ephemeral=True)
+            f"🔓 Decrypted! **{rnd['word']}** was the key.\n"
+            f"You won **{win.shards}** Cipher Shards ({how}) and {win.energy} Energy.\n"
+            f"You now have **{win.balance}** Cipher Shards.", ephemeral=True)
         await self.refresh(guild, round_id)
+        await self.clear_hints(guild, round_id)
         channel = guild.get_channel(rnd["channel_id"])
         if channel is not None:
             try:
-                await channel.send(f"🔓 {user.mention} decrypted **{rnd['word']}** and earned **{shards}** Cipher Shards.",
+                await channel.send(embed=winner_embed(user.mention, rnd["word"], win.total_wins),
                                    allowed_mentions=NO_PINGS)
             except discord.HTTPException:
                 pass
 
-    async def award(self, guild: discord.Guild, member, rnd) -> Optional[tuple[int, int, int]]:
-        """Pay the winner. None if someone else won first. Returns (shards, streak bonus, balance, (base, multiplier))."""
+    async def award(self, guild: discord.Guild, member, rnd) -> Optional[Win]:
+        """Pay the winner. None if someone else won first."""
         db = self.bot.db
         row = await db.get_member(guild.id, member.id)
         rank = row["current_rank"] if row else 1
@@ -312,14 +402,16 @@ class Decrypt(commands.Cog):
         if bonus:
             await db.update_round(rnd["id"], shards_awarded=total)
         balance = await db.change_shards(guild.id, member.id, total, f"Decrypt the Grid {rnd['day']}")
-        xp = grid.weights(await db.get_xp_weights(guild.id))["game_win"]
+        energy = grid.weights(await db.get_xp_weights(guild.id))["game_win"]
         await db.ensure_member(guild.id, member.id)
-        await db.add_game_win(guild.id, member.id, xp, grid.local_day().isoformat(), rnd["channel_id"] or 0)
+        await db.add_game_win(guild.id, member.id, energy, grid.local_day().isoformat(), rnd["channel_id"] or 0)
+        total_wins = (await db.get_member(guild.id, member.id))["game_wins"]
         try:
             await self.bot.engine.check_promotion(member)
         except Exception:
             log.exception("Decrypt the Grid: promotion check failed for %s", member.id)
-        return total, bonus, balance, (rules.base_for(rnd["hints_revealed"]), rules.rank_multiplier(rank))
+        return Win(total, bonus, balance, rules.base_for(rnd["hints_revealed"]), rules.rank_multiplier(rank),
+                   energy, total_wins)
 
 
 @app_commands.guild_only()
