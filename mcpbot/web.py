@@ -624,8 +624,9 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
     "surge": [
         ("surge_enabled", "Energy Surge", "Post a server goal every week, on the day and hour below.", "bool"),
         ("surge_channel_id", "Channel", "Empty means the game channel.", "post"),
-        ("surge_start_day", "Start day", "The surge week runs from this day to the day before it next week.",
-         "weekday"),
+        ("surge_start_day", "Start day", "The surge week runs from this day to the day before it next week. Random: "
+         "each surge still runs seven days, and the next one starts on a random day in the week after.",
+         "weekday_random"),
         ("surge_hour", "Post hour", "Pacific, 0 to 23. 9 means 9 AM. The surge posts then, and last week's closes "
          "and pays out.", "int:0:23"),
         ("surge_kind", "Goal", "alternate switches between messages and voice hours each week; both needs both goals "
@@ -727,6 +728,8 @@ WEEKDAY_OPTIONS = list(enumerate(surge_rules.DAY_NAMES))
 def control(guild, key: str, kind: str, value) -> str:
     if kind == "weekday":
         return select(key, WEEKDAY_OPTIONS, value)
+    if kind == "weekday_random":
+        return select(key, WEEKDAY_OPTIONS + [(surge_rules.RANDOM_DAY, "Random")], value)
     if kind == "post":
         return select(key, text_channels(guild), value, "none")
     if kind == "channel":
@@ -757,8 +760,8 @@ def parse_value(guild, kind: str, raw: Optional[str]) -> Any:
     raw = (raw or "").strip()
     if kind == "bool":
         return 1 if raw else 0
-    if kind == "weekday":
-        if not raw.isdigit() or not 0 <= int(raw) <= 6:
+    if kind in ("weekday", "weekday_random"):
+        if not raw.isdigit() or not 0 <= int(raw) <= (6 if kind == "weekday" else surge_rules.RANDOM_DAY):
             raise ValueError("Pick from the list.")
         return int(raw)
     if kind == "days":
@@ -1330,17 +1333,20 @@ class WebApp:
         monday = grid.week_start(today)
         when = surge_rules.schedule_text(settings["surge_start_day"], settings["surge_hour"])
         cog = self.bot.get_cog("EnergySurge")
-        start = surge_rules.current_start(datetime.now(timezone.utc), settings["surge_start_day"],
-                                          settings["surge_hour"], grid.ZONE)
-        current = await db.surge_for_week(server.id, start.isoformat())
+        running = await db.open_surges(server.id)
+        current = running[-1] if running else None
+        planned = settings["surge_next_start"]
+        if settings["surge_start_day"] == surge_rules.RANDOM_DAY and planned:
+            day = datetime.fromisoformat(planned)
+            when = f"{surge_rules.DAY_NAMES[day.weekday()]}, {day:%b} {day.day}, at {surge_rules.hour_text(settings['surge_hour'])} Pacific (drawn at random; members don't see this)"
         if current is not None and cog is not None:
             progress = await cog.progress(server.id, current)
             goals = surge_rules.goals_for(current["kind"], current["target"], current["voice_target"])
             parts = [f"{surge_rules.amount_text(u, progress.get(u, 0))} of {surge_rules.goal_text(u, t)} "
                      f"({surge_rules.percent(progress.get(u, 0), t)}%)" for u, t in goals.items()]
-            now_text = f"<p>This week: {e(', '.join(parts))}.</p>"
+            now_text = f"<p>This surge ({e(surge_rules.week_label(datetime.fromisoformat(current['week']).date()))}): {e(', '.join(parts))}.</p>"
         else:
-            now_text = f"<p class='muted'>No surge this week yet. It posts {e(when)}.</p>"
+            now_text = f"<p class='muted'>No surge running. The next one posts {e(when)}.</p>"
         first = monday - timedelta(days=28)
         totals = await db.activity_totals(server.id, first.isoformat(), (monday - timedelta(days=1)).isoformat())
         avg = (f"<p class='muted'>The last four full weeks averaged {totals['messages'] // 4:,} messages and "

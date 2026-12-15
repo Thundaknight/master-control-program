@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -575,8 +575,14 @@ ALTER TABLE settings ADD COLUMN heist_crack_day INTEGER NOT NULL DEFAULT 4;
 ALTER TABLE heists ADD COLUMN crack_at TEXT;
 """
 
+# v12: Energy Surge's start day can be Random (surge_start_day = 7). Each surge still runs seven days; the next one's
+# day is drawn when it's needed and kept in surge_next_start (a local date), so a restart doesn't redraw it.
+_SCHEMA_V12 = """
+ALTER TABLE settings ADD COLUMN surge_next_start TEXT;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
-              9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11}
+              9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -623,6 +629,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "surge_kind": "alternate",
     "surge_start_day": 0,
     "surge_hour": 9,
+    "surge_next_start": None,
     "surge_messages": 500,
     "surge_voice_hours": 40,
     "surge_payout": 10,

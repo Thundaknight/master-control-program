@@ -6,6 +6,12 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-15, random surge day:** Energy Surge's start day can be **Random**. Each surge still runs seven
+  days and pays out when it closes. The next one starts on a random day in the week after, from the day the
+  last one closes (so two can run back to back) to six days later, at the post hour. The day is drawn once
+  and saved, so a restart doesn't change it. Only the admin page shows it, so members can't tell when the next
+  surge comes. With **alternate**, the goal now switches from the last surge's type. Schema v12.
+
 - **2026-12-15, game days and times:** the new games get day and hour choices on their pages, like Grid
   Trivia. **Glitch Hunt** and **Recognizer Patrol** have Days checkboxes (every day by default). Glitch
   Hunt keeps its earliest and latest hour, so it has a random time window on the ticked days. **Energy
@@ -275,7 +281,9 @@ the game channel otherwise. Every number below is a setting on its page under **
   earns Energy, so cooldowns and no-Energy channels apply. The post updates every 10 minutes and the channel
   hears when the goal is hit. At the next surge's post, if the goal was hit, everyone who earned at least 20
   Energy that week gets 10 Cipher Shards. The page shows the last four weeks' averages to help pick goals. Moving the
-  start day lets the running surge finish its seven days, and the new schedule starts after it.
+  start day lets the running surge finish its seven days, and the new schedule starts after it. With a
+  **Random** start day, each surge runs seven days and the next starts on a random day up to six days
+  after it closes (shown only on the admin page).
 - **Data Heist:** every week on its opening day and hour (Monday at 9 AM Pacific by default) a vault opens
   with 10 Cipher Shards from MCP. Members press **Add Ciphers** to stake up to 50 of their own each week
   (taken straight away). On the crack day and hour (Friday at 6 PM by default; a vault keeps the crack time

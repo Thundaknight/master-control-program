@@ -518,3 +518,46 @@ def test_glitch_and_quiz_only_on_their_days():
         assert len(started) == 1
         await db.close()
     run(go())
+
+
+def test_random_start_day_rules():
+    now = local(2026, 12, 15, 12)                                      # Tuesday noon
+    starts = {surge.random_next_start(now, 9, grid.ZONE, rng=random.Random(i)) for i in range(200)}
+    assert starts == {date(2026, 12, 16) + timedelta(days=i) for i in range(7)}       # 9 AM passed: from tomorrow
+    early = {surge.random_next_start(local(2026, 12, 15, 8), 9, grid.ZONE, rng=random.Random(i)) for i in range(200)}
+    assert min(early) == date(2026, 12, 15)
+    after = {surge.random_next_start(now, 9, grid.ZONE, previous=date(2026, 12, 14), rng=random.Random(i))
+             for i in range(200)}
+    assert min(after) == date(2026, 12, 21) and max(after) == date(2026, 12, 27)
+    closing = local(2026, 12, 21, 9, 5)                               # the tick right after the last one closed
+    assert surge.random_next_start(closing, 9, grid.ZONE, previous=date(2026, 12, 14),
+                                   rng=SimpleNamespace(randint=lambda lo, hi: 0)) == date(2026, 12, 21)
+    assert surge.schedule_text(surge.RANDOM_DAY, 9) == "a random day at 9 AM Pacific"
+    assert surge.next_kind("alternate", date(2026, 12, 14), "voice") == "messages"
+    assert surge.next_kind("both", date(2026, 12, 14), "voice") == "both"
+
+
+def test_random_start_day_surges_run_a_week_then_redraw():
+    async def go():
+        bot, guild, channel = await setup()
+        db = bot.db
+        await db.set_setting(guild.id, "surge_enabled", 1)
+        await db.set_setting(guild.id, "surge_start_day", surge.RANDOM_DAY)
+        cog = surge_cog.EnergySurge(bot)
+        always_two = SimpleNamespace(randint=lambda lo, hi: 2)
+        await cog.tick(guild, now=local(2026, 12, 15, 12).astimezone(timezone.utc), rng=always_two)
+        s = await db.get_settings(guild.id)
+        assert s["surge_next_start"] == "2026-12-18" and not channel.messages     # Wednesday + 2 days
+        await cog.tick(guild, now=local(2026, 12, 18, 9, 5).astimezone(timezone.utc), rng=always_two)
+        first = await db.surge_for_week(guild.id, "2026-12-18")
+        assert first is not None and (await db.get_settings(guild.id))["surge_next_start"] is None
+        await cog.tick(guild, now=local(2026, 12, 24, 12).astimezone(timezone.utc), rng=always_two)
+        assert (await db.get_surge(first["id"]))["closed"] == 0                  # still within its seven days
+        await cog.tick(guild, now=local(2026, 12, 25, 9, 5).astimezone(timezone.utc), rng=always_two)
+        assert (await db.get_surge(first["id"]))["closed"] == 1
+        assert (await db.get_settings(guild.id))["surge_next_start"] == "2026-12-27"   # Dec 25 + 2
+        await cog.tick(guild, now=local(2026, 12, 27, 9, 5).astimezone(timezone.utc), rng=always_two)
+        second = await db.surge_for_week(guild.id, "2026-12-27")
+        assert second is not None and second["kind"] != first["kind"]            # alternate still alternates
+        await db.close()
+    run(go())
