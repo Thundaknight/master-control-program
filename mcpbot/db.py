@@ -636,13 +636,6 @@ class Database:
         row = await self.get_member(server_id, user_id)
         return row["cipher_shards"]
 
-    async def shard_leaders(self, server_id: int, limit: int = 10) -> list[aiosqlite.Row]:
-        return await self._all(
-            "SELECT user_id, cipher_shards FROM members WHERE server_id = ? AND cipher_shards > 0 "
-            "ORDER BY cipher_shards DESC, user_id LIMIT ?",
-            (server_id, limit),
-        )
-
     async def shard_history(self, server_id: int, user_id: Optional[int] = None, limit: int = 50) -> list[aiosqlite.Row]:
         if user_id is None:
             return await self._all(

@@ -60,7 +60,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
     config = app_commands.Group(name="config", description="Channels, admin role and rank rules")
     report = app_commands.Group(name="report", description="The daily Telemetry Report")
     game = app_commands.Group(name="game", description="Decrypt the Grid and Cipher Shards")
-    renames = app_commands.Group(name="rename", description="Shard-paid renames and the name filter")
+    renames = app_commands.Group(name="rename", description="Cipher Shard renames and the name filter")
 
     def __init__(self, bot):
         self.bot = bot
@@ -448,12 +448,12 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
             if not (r["winner_id"] or r["closed"]):
                 lines.append(f"{r['day']}: in progress, {r['guesses']} guesses")
             elif r["winner_id"]:
-                lines.append(f"{r['day']}: **{r['word']}** by <@{r['winner_id']}> ({r['shards_awarded']} shards)")
+                lines.append(f"{r['day']}: **{r['word']}** by <@{r['winner_id']}> ({r['shards_awarded']} Cipher Shards)")
             else:
                 lines.append(f"{r['day']}: **{r['word']}**, unsolved")
         await interaction.response.send_message("\n".join(lines), ephemeral=True, allowed_mentions=NO_PINGS)
 
-    @game.command(name="shards", description="Give (or with a negative amount, take) Cipher Shards")
+    @game.command(name="ciphers", description="Give (or with a negative amount, take) Cipher Shards")
     async def game_shards(self, interaction: discord.Interaction, member: discord.Member,
                           amount: app_commands.Range[int, -10000, 10000], reason: Optional[str] = None):
         if amount == 0 or member.bot:
@@ -461,7 +461,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
         balance = await self.bot.db.change_shards(interaction.guild_id, member.id, amount,
                                                   f"admin: {reason or 'adjustment'}")
         if balance < 0:
-            raise BotError(f"{member.mention} doesn't have that many shards.")
+            raise BotError(f"{member.mention} doesn't have that many Cipher Shards.")
         await audit(self.bot, interaction.guild, interaction.user, "Cipher Shards adjusted", member.mention,
                     f"{amount:+} ({reason or 'no reason'}), balance {balance}")
         await interaction.response.send_message(f"{member.mention} now has **{balance}** Cipher Shards.",
@@ -483,7 +483,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
             warn = "\n⚠️ I don't have Manage Nicknames yet, so renames will fail until I do."
         await interaction.response.send_message(f"Renames are {'on' if enabled else 'off'}.{warn}", ephemeral=True)
 
-    @renames.command(name="prices", description="Shards a rename costs, shards to undo one, and days it lasts")
+    @renames.command(name="prices", description="Cipher Shards a rename costs, Cipher Shards to undo one, and days it lasts")
     async def rename_prices(self, interaction: discord.Interaction,
                             cost: Optional[app_commands.Range[int, 0, 10000]] = None,
                             undo_cost: Optional[app_commands.Range[int, 0, 10000]] = None,
@@ -493,7 +493,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
             if value is not None:
                 await self.bot.db.set_setting(gid, key, value)
         s = await self.bot.db.get_settings(gid)
-        text = f"Rename {s['rename_cost']} shards, undo {s['rename_undo_cost']} shards, lasts {s['rename_days']} days."
+        text = f"Rename {s['rename_cost']} Cipher Shards, undo {s['rename_undo_cost']} Cipher Shards, lasts {s['rename_days']} days."
         await audit(self.bot, interaction.guild, interaction.user, "Rename prices", details=text)
         await interaction.response.send_message(text, ephemeral=True)
 

@@ -970,14 +970,14 @@ class WebApp:
                  f'{self.hidden(csrf)}'
                  + field("Member", "", select("user_id", sorted(((x.id, x.display_name) for x in server.members if not x.bot),
                                                                  key=lambda p: p[1].lower()), None, "pick a member"))
-                 + field("What", "Hold skips the weekly upkeep check for that many days (0 clears it). Shards adds, "
+                 + field("What", "Hold skips the weekly upkeep check for that many days (0 clears it). Cipher Shards adds, "
                                  "or with a negative number takes, Cipher Shards.",
                          select("action", [("hold", "Upkeep hold (days)"), ("shards", "Cipher Shards (+/-)")], "hold"))
                  + field("Amount", "", '<input type="number" name="value" value="0" min="-10000" max="10000">')
                  + "<button>Apply</button></form>")
         return (table("members", [("Member", "text"), ("Rank", "num"), ("Energy", "num"),
                                   ("Energy, 7 days", "num"), ("Messages", "num"), ("Voice hours", "num"),
-                                  ("Wins", "num"), ("Shards", "num"), ("Hold until", "text")], rows,
+                                  ("Wins", "num"), ("Ciphers", "num"), ("Hold until", "text")], rows,
                       "Nobody yet. Run /mcp sync in Discord first.") + tools)
 
     async def tab_activity(self, server, member, csrf, request) -> str:
@@ -1080,7 +1080,7 @@ class WebApp:
         if plays:
             return (views + "<h2 style=\"margin-top:8px\">Recent rounds</h2>"
                     + table("rounds", [("Day", "text"), ("Word", "text"), ("Winner", None), ("Guesses", "num"),
-                                       ("Shards", "num")], rounds, "No rounds yet.", search=False)
+                                       ("Ciphers", "num")], rounds, "No rounds yet.", search=False)
                     + f"<h2>Word list ({len(words)})</h2><p class='muted'>Words aren't reused for 90 days.</p>" + add
                     + table("words", [("Word", "text"), ("Clue", "text"), ("Last used", "text"), ("", None)], word_rows,
                             "The list is empty; the built-in words load with the first round."))
@@ -1313,7 +1313,7 @@ class WebApp:
                 raise self._back(server, "members", "Enter an amount from -10000 to 10000, not 0.", bad=True)
             balance = await db.change_shards(server.id, uid, value, "admin: web page")
             if balance < 0:
-                raise self._back(server, "members", f"{target.display_name} doesn't have that many shards.", bad=True)
+                raise self._back(server, "members", f"{target.display_name} doesn't have that many Cipher Shards.", bad=True)
             await self.log(server, member, "Cipher Shards adjusted", target.mention, f"{value:+}, balance {balance}")
             raise self._back(server, "members", f"{target.display_name} now has {balance} Cipher Shards.")
         raise web.HTTPBadRequest()

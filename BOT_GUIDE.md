@@ -6,6 +6,10 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-15, /ciphers:** `/shards balance` and `/shards top` are replaced by one command, `/ciphers`, which
+  shows your own Cipher Shards. The web page's Members and Game tables say "Ciphers", and bot replies say
+  "Cipher Shards" instead of "shards". The admin command `/mcp game shards` is now `/mcp game ciphers`. The old
+  `/shards` command disappears from Discord on the next start.
 - **2026-12-15, separate cooldowns:** messages and image, GIF or file messages each have their own seconds
   setting and their own timer, shown on the same line as their Energy ("3 Energy, once every 30 seconds").
   New `/mcp energy weight` key `media_cooldown`; it starts from the old shared value.
@@ -95,7 +99,7 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
   without pinging anyone.
 
 - **2026-12-13, phases 2 to 5:** the StormBurst Grid Telemetry report (`/mcp report`), Go Live
-  tracking, Decrypt the Grid with Cipher Shards (`/shards`, `/mcp game`), renames with the SFW name
+  tracking, Decrypt the Grid with Cipher Shards (`/ciphers`, `/mcp game`), renames with the SFW name
   filter (`/rename`, `/unrename`, `/mcp rename`), and the admin web page. New setup: Gemini and web
   variables in `.env`, an OAuth redirect, the compose port, and a Nginx Proxy Manager host (see
   "Setup").

@@ -373,7 +373,7 @@ class Decrypt(commands.Cog):
             return
         how = f"{win.base} × your x{win.multiplier} rank multiplier"
         if win.bonus:
-            how += f", plus a {win.bonus}-shard streak bonus for your third win this week"
+            how += f", plus a {win.bonus}-Cipher Shard streak bonus for your third win this week"
         await interaction.response.send_message(
             f"🔓 Decrypted! **{rnd['word']}** was the key.\n"
             f"You won **{win.shards}** Cipher Shards ({how}) and {win.energy} Energy.\n"
@@ -418,31 +418,21 @@ class Decrypt(commands.Cog):
 
 
 @app_commands.guild_only()
-class Shards(commands.GroupCog, group_name="shards", group_description="Cipher Shards from Decrypt the Grid"):
+class Ciphers(commands.Cog):
+    """/ciphers: a member's own Cipher Shard balance."""
+
     def __init__(self, bot):
         self.bot = bot
 
-    @app_commands.command(name="balance", description="How many Cipher Shards you (or someone) have")
-    async def balance(self, interaction: discord.Interaction, member: Optional[discord.Member] = None):
-        who = member or interaction.user
-        row = await self.bot.db.get_member(interaction.guild_id, who.id)
+    @app_commands.command(name="ciphers", description="How many Cipher Shards you have")
+    @app_commands.guild_only()
+    async def ciphers(self, interaction: discord.Interaction):
+        row = await self.bot.db.get_member(interaction.guild_id, interaction.user.id)
         n = row["cipher_shards"] if row else 0
-        name = "You have" if who.id == interaction.user.id else f"{who.mention} has"
-        await interaction.response.send_message(f"💠 {name} **{n}** Cipher Shard{'s' if n != 1 else ''}.",
-                                                ephemeral=True, allowed_mentions=NO_PINGS)
-
-    @app_commands.command(name="top", description="The programs holding the most Cipher Shards")
-    async def top(self, interaction: discord.Interaction):
-        rows = await self.bot.db.shard_leaders(interaction.guild_id, 10)
-        if not rows:
-            raise BotError("Nobody holds any Cipher Shards yet. Win a round of Decrypt the Grid!")
-        medals = ["🥇", "🥈", "🥉"]
-        lines = [f"{medals[i] if i < 3 else f'`{i + 1}.`'} <@{r['user_id']}>: **{r['cipher_shards']}**"
-                 for i, r in enumerate(rows)]
-        embed = discord.Embed(title="💠 Cipher Shard leaders", description="\n".join(lines), colour=COLOUR)
-        await interaction.response.send_message(embed=embed, ephemeral=True, allowed_mentions=NO_PINGS)
+        await interaction.response.send_message(f"💠 You have **{n}** Cipher Shard{'s' if n != 1 else ''}.",
+                                                ephemeral=True)
 
 
 async def setup(bot):
     await bot.add_cog(Decrypt(bot))
-    await bot.add_cog(Shards(bot))
+    await bot.add_cog(Ciphers(bot))

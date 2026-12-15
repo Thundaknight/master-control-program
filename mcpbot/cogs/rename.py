@@ -93,7 +93,7 @@ class Rename(commands.Cog):
 
     def target_problem(self, guild: discord.Guild, renamer, target, settings) -> Optional[str]:
         if target.id == renamer.id:
-            return "You can't rename yourself. Spend your shards on someone else!"
+            return "You can't rename yourself. Spend your Cipher Shards on someone else!"
         if target.bot:
             return "Programs that run the Grid can't be renamed."
         if target.id == guild.owner_id:
@@ -162,7 +162,7 @@ class Rename(commands.Cog):
         except discord.HTTPException as exc:
             await db.change_shards(guild.id, renamer.id, cost, "rename refund")
             log.warning("Rename failed for %s: %s", target.id, exc)
-            raise BotError("Discord wouldn't let me change that nickname. Your shards were refunded.") from None
+            raise BotError("Discord wouldn't let me change that nickname. Your Cipher Shards were refunded.") from None
         if current:
             await db.end_rename(current["id"], "overwritten")
         expires = iso(now + timedelta(days=settings["rename_days"]))
@@ -186,7 +186,7 @@ class Rename(commands.Cog):
             await self.set_nick(member, current["original_nick"], "Rename undone with Cipher Shards")
         except discord.HTTPException:
             await db.change_shards(guild.id, member.id, cost, "undo refund")
-            raise BotError("Discord wouldn't let me change your nickname. Your shards were refunded.") from None
+            raise BotError("Discord wouldn't let me change your nickname. Your Cipher Shards were refunded.") from None
         await db.end_rename(current["id"], "undone")
         await audit(self.bot, guild, member, "Rename undone", member.mention, f"paid {cost}")
         await self.announce(guild, settings, f"↩️ {member.mention} paid **{cost}** Cipher Shards to restore their name.")
