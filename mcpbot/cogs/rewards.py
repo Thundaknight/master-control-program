@@ -5,7 +5,9 @@ Buttons have fixed custom_ids, so the post keeps working after a restart. Pressi
 the Rename cog's rules, so they match /rename and /unrename exactly. Rules and the shop text are in
 ../rewards.py.
 
-Mute is a Discord timeout (no chat, no voice), so MCP needs the Timeout Members permission. A member can buy one
+Mute is a voice server mute (text chat isn't affected), so MCP needs the Mute Members permission and the target
+must be in a voice channel. The expiry loop lifts it when the time is up; if the member left voice first, it's
+lifted when they next join (Discord can only unmute someone who is connected). A member can buy one
 mute every mute_buyer_hours; a muted member can't be muted again for mute_protect_hours. The immune role covers
 mutes too. Shield blocks new renames and mutes on its owner for shield_days. Gift moves Cipher Shards to another
 member, up to gift_daily_max a day per giver. Decrypt hint sells the next hint of today's round early, privately
@@ -18,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import discord
-from discord.ext import commands
+from discord.ext import commands, tasks
 
 from .. import rewards
 from ..common import NO_PINGS, BotError, audit
@@ -211,9 +213,11 @@ class Rewards(commands.Cog):
 
     async def cog_load(self) -> None:
         self.bot.add_view(self.view)
+        self.unmuter.start()
 
     async def cog_unload(self) -> None:
         self.view.stop()
+        self.unmuter.cancel()
 
     def rename_cog(self):
         cog = self.bot.get_cog("Rename")
@@ -394,12 +398,14 @@ class Rewards(commands.Cog):
         if immune and any(r.id == immune for r in target.roles):
             return f"{target.mention} is immune to rewards."
         me = guild.me
-        if not me.guild_permissions.moderate_members:
-            return "I need the Timeout Members permission to mute anyone."
+        if not me.guild_permissions.mute_members:
+            return "I need the Mute Members permission to mute anyone."
         if target.top_role >= me.top_role:
             return f"{target.mention}'s roles are above mine, so I can't mute them."
-        if target.is_timed_out():
-            return f"{target.mention} is already muted."
+        if target.voice is None or target.voice.channel is None:
+            return f"{target.mention} isn't in a voice channel right now. Mutes only work on members in voice."
+        if target.voice.mute:
+            return f"{target.mention} is already server muted."
         return None
 
     async def mute_checks(self, guild: discord.Guild, buyer, target, settings) -> None:
@@ -442,7 +448,7 @@ class Rewards(commands.Cog):
         now = utcnow()
         until = now + timedelta(minutes=minutes)
         try:
-            await target.timeout(timedelta(minutes=minutes), reason=f"Muted by {buyer} for {cost} Cipher Shards")
+            await target.edit(mute=True, reason=f"Muted by {buyer} for {cost} Cipher Shards")
         except discord.HTTPException as exc:
             await db.change_shards(guild.id, buyer.id, cost, "mute refund")
             log.warning("Mute failed for %s: %s", target.id, exc)
@@ -450,8 +456,49 @@ class Rewards(commands.Cog):
         await db.start_mute(guild.id, buyer.id, target.id, cost, minutes, iso(now), iso(until))
         await audit(self.bot, guild, buyer, "Mute", target.mention, f"{minutes} min for {cost} Cipher Shards")
         await self.announce(guild, settings, f"🔇 {buyer.mention} spent **{cost}** Cipher Shards to mute "
-                                             f"{target.mention} until {ts(until, 't')}.")
-        return f"Done. {target.mention} is muted until {ts(until, 't')}."
+                                             f"{target.mention} in voice until {ts(until, 't')}.")
+        return f"Done. {target.mention} is muted in voice until {ts(until, 't')}."
+
+    async def lift(self, guild: discord.Guild, mute) -> None:
+        """Unmute a member whose mute is over. If they're not in voice, wait until they join (Discord can't
+        unmute someone who isn't connected)."""
+        member = guild.get_member(mute["target_id"])
+        if member is None:
+            await self.bot.db.lift_mute(mute["id"])          # they left the server
+            return
+        if member.voice is None or member.voice.channel is None:
+            return
+        if member.voice.mute:
+            try:
+                await member.edit(mute=False, reason="Cipher Shard mute is over")
+            except discord.HTTPException as exc:
+                log.warning("Couldn't unmute %s: %s", member.id, exc)
+                return
+        await self.bot.db.lift_mute(mute["id"])
+
+    @tasks.loop(minutes=1)
+    async def unmuter(self) -> None:
+        for mute in await self.bot.db.mutes_to_lift(iso(utcnow())):
+            guild = self.bot.get_guild(mute["server_id"])
+            if guild is None:
+                continue
+            try:
+                await self.lift(guild, mute)
+            except Exception:
+                log.exception("Couldn't lift mute %s", mute["id"])
+
+    @unmuter.before_loop
+    async def _wait_ready(self) -> None:
+        await self.bot.wait_until_ready()
+
+    @commands.Cog.listener()
+    async def on_voice_state_update(self, member: discord.Member, before, after) -> None:
+        """A member whose mute ended while they were out of voice gets unmuted as they join."""
+        if after.channel is None or not after.mute or (before.channel is not None and before.mute):
+            return
+        mute = await self.bot.db.active_mute(member.guild.id, member.id)
+        if mute is not None and mute["ends_at"] <= iso(utcnow()):
+            await self.lift(member.guild, mute)
 
     async def announce(self, guild: discord.Guild, settings, text: str) -> None:
         channel = guild.get_channel(settings["rename_channel_id"]) if settings["rename_channel_id"] else None

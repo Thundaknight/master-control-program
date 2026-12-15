@@ -592,7 +592,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
         await audit(self.bot, interaction.guild, interaction.user, "Rewards shop posted", details=result)
         await interaction.followup.send(result, ephemeral=True)
 
-    @rewards.command(name="mute", description="Turn the mute reward on or off, and set its price and times")
+    @rewards.command(name="mute", description="Turn the voice mute reward on or off, and set its price and times")
     @app_commands.describe(cost="Cipher Shards a mute costs", minutes="How long a mute lasts",
                            protect_hours="Hours before the same member can be muted again",
                            buyer_hours="Hours a member waits between mutes they buy")
@@ -611,8 +611,8 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
         text = (f"Mutes are {'on' if enabled else 'off'}: {s['mute_cost']} Cipher Shards for {s['mute_minutes']} "
                 f"minutes, one per member every {s['mute_buyer_hours']} hours, and the same member can be muted "
                 f"again after {s['mute_protect_hours']} hours.")
-        if enabled and not interaction.guild.me.guild_permissions.moderate_members:
-            text += "\n⚠️ I don't have Timeout Members yet, so mutes will fail until I do."
+        if enabled and not interaction.guild.me.guild_permissions.mute_members:
+            text += "\n⚠️ I don't have Mute Members yet, so mutes will fail until I do."
         await audit(self.bot, interaction.guild, interaction.user, "Mute reward", details=text)
         await self.refresh_shop(interaction.guild)
         await interaction.response.send_message(text, ephemeral=True)

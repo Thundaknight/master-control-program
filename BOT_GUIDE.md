@@ -6,6 +6,12 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-15, Mute is voice only:** the Mute reward is now a voice **server mute** instead of a timeout, so
+  text chat isn't affected. The member must be in a voice channel when the mute is bought. MCP unmutes them
+  when the time is up; if they left voice first, MCP unmutes them as soon as they join again (Discord can
+  only unmute someone who is connected). MCP needs **Mute Members** (Timeout Members is no longer needed).
+  Schema v10 adds `mutes.lifted_at`.
+
 - **2026-12-15, Rewards shop:** a new **Rewards** sub tab under Settings replaces the Renames tab (the old
   address redirects). It has its own sub tabs: **Shop** (shop channel, announcement channel, immune role,
   **Post shop** and a preview), **Rename** (prices, Gemini check, active renames, name filter), **Mute**,
@@ -310,10 +316,11 @@ the game channel otherwise. Every number below is a setting on its page under **
   settings updates the post by itself.
 - Buttons keep working after restarts. Every step after the button is private to the member who pressed it.
 - **Rename / Undo rename:** the same rules as `/rename` and `/unrename` (pick a member, then type the name).
-- **Mute:** pick a member, then confirm. MCP puts them in a Discord timeout (no chat, no voice) for the
-  set minutes. Owners, admins, bots, the immune role, shielded members and anyone above MCP's role can't
-  be muted. A buyer waits the set hours between mutes, and the same member can't be muted again for the
-  set protection hours. Admins can end a timeout early in Discord (no refund).
+- **Mute:** pick a member who is in a voice channel, then confirm. MCP server mutes them in voice for the set
+  minutes (text chat isn't affected), then unmutes them; if they left voice before it ended, they're
+  unmuted when they next join. Owners, admins, bots, the immune role, shielded members and anyone above
+  MCP's role can't be muted. A buyer waits the set hours between mutes, and the same member can't be muted
+  again for the set protection hours. Admins can unmute early in Discord (no refund).
 - **Shield:** blocks new renames and mutes on the buyer for the set days. A rename already running keeps
   running.
 - **Decrypt hint:** shows the member, privately, the next hint of today's round they haven't seen yet (posted
@@ -351,9 +358,9 @@ the voice stays the Telemetry report already logs. Export CSV downloads every ta
 2. Under **Bot → Privileged Gateway Intents**, turn on **Server Members Intent** and **Message Content
    Intent**.
 3. Invite the bot with the `bot` and `applications.commands` scopes and the permissions **Manage
-   Roles**, **Manage Nicknames**, **Timeout Members** (for the Mute reward), **View Channels**, **Send
+   Roles**, **Manage Nicknames**, **Mute Members** (for the Mute reward), **View Channels**, **Send
    Messages**, **Embed Links** and **Read Message History**. A bot invited before the Rewards shop needs
-   Timeout Members added to its role in Server Settings, Roles.
+   Mute Members added to its role in Server Settings, Roles.
 4. In Server Settings → Roles, drag the MCP role **above every rank role**.
 
 ### Admin web page and Gemini
@@ -420,7 +427,8 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 | Recognizer Patrol says no message was found | It needs channels the member role can see with messages at least 30 days old, and MCP needs Read Message History there. Lower the age on its page if the server is new. |
 | A Data Heist vault didn't open | Vaults open Monday 9 AM to the Friday crack. Turned on after Friday's crack, the next vault opens the following Monday. |
 | `/rename` says it can't change the nickname | MCP needs Manage Nicknames and its role above the member's roles. |
-| Mute says it needs Timeout Members | Give MCP's role Timeout Members in Server Settings, Roles. Admins and members above MCP's role can never be muted. |
+| Mute says it needs Mute Members | Give MCP's role Mute Members in Server Settings, Roles. Admins and members above MCP's role can never be muted. |
+| A member is still server muted after their mute ended | They left voice before it ended. MCP unmutes them when they next join voice, or an admin can unmute them by hand. |
 | Shop buttons say "This interaction failed" | The bot was offline when pressed, or the post is from an old version: press Post shop again. |
 | Web page "Login failed" | The redirect in the developer portal must be exactly `WEB_BASE_URL/callback`. |
 | `Conflict. The container name "/master-control-program" is already in use` | A container from another compose project has the name. Run `docker rm -f master-control-program` once, then `docker compose up -d --build`. |

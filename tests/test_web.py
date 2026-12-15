@@ -44,7 +44,7 @@ def web_guild(guild):
         r.position, r.is_default = r.id - 1000, (lambda: False)
     guild.text_channels = [guild.add_channel(Chan(50, "general")), guild.add_channel(Chan(51, "audit"))]
     guild.me.guild_permissions.manage_nicknames = True
-    guild.me.guild_permissions.moderate_members = True
+    guild.me.guild_permissions.mute_members = True
     guild.me.top_role = SimpleNamespace(position=100)
     for m in guild.members:
         m.name = m.display_name

@@ -111,7 +111,7 @@ Shield, Decrypt hint, Gift Ciphers, My Ciphers). Only the rewards an admin has s
 | Command | What it does |
 | --- | --- |
 | `/mcp rewards shop [channel]` | Post the Rewards shop in that channel (or the shop channel already set), or update the post that is already there. |
-| `/mcp rewards mute <enabled> [cost] [minutes] [protect_hours] [buyer_hours]` | Mute reward (a Discord timeout). Defaults: 40 Cipher Shards, 5 minutes, the same member can't be muted again for 24 hours, one mute per buyer every 24 hours. |
+| `/mcp rewards mute <enabled> [cost] [minutes] [protect_hours] [buyer_hours]` | Mute reward (a voice server mute for a member in a voice channel; text chat isn't affected). Defaults: 40 Cipher Shards, 5 minutes, the same member can't be muted again for 24 hours, one mute per buyer every 24 hours. |
 | `/mcp rewards shield <enabled> [cost] [days]` | Shield reward: blocks new renames and mutes on the buyer. Defaults: 30 Cipher Shards, 3 days. |
 | `/mcp rewards hint <enabled> [cost]` | Let members buy today's next Decrypt the Grid hint early, privately (default 5 Cipher Shards each). Bought hints don't lower the winner's reward. |
 | `/mcp rewards gift <enabled> [daily_max]` | Let members gift Cipher Shards to each other, up to `daily_max` (default 50) per member per 24 hours. |

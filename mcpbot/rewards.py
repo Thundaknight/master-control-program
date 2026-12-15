@@ -50,8 +50,8 @@ def on_sale(settings) -> list[Reward]:
         if settings["mute_protect_hours"]:
             rule.append(f"nobody can be muted twice within {hours_text(settings['mute_protect_hours'])}")
         items.append(Reward("mute", "🔇", "Mute", "Mute",
-                            f"Time out another member for {plural(settings['mute_minutes'], 'minute')}: no chat, "
-                            "no voice." + (f" {'; '.join(rule).capitalize()}." if rule else ""), settings["mute_cost"]))
+                            f"Server mute another member in voice for {plural(settings['mute_minutes'], 'minute')}. "
+                            "They must be in a voice channel; text chat isn't affected." + (f" {'; '.join(rule).capitalize()}." if rule else ""), settings["mute_cost"]))
     if settings["shield_enabled"]:
         guards = "renames" + (" and mutes" if settings["mute_enabled"] else "")
         items.append(Reward("shield", "🛡️", "Shield", "Shield",
