@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -444,7 +444,59 @@ CREATE TABLE cipher_streaks (
 );
 """
 
-MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7}
+# v8: Grid Trivia (2026-12-15). On the days picked on the admin page, a set of multiple-choice questions posts at the
+# trivia hour; members answer privately, one timed question at a time, and scores are paid at the end of the day.
+# questions holds the set as JSON (question, choices, answer index). Only answers are stored per member.
+_SCHEMA_V8 = """
+ALTER TABLE settings ADD COLUMN trivia_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN trivia_channel_id INTEGER;
+ALTER TABLE settings ADD COLUMN trivia_days TEXT NOT NULL DEFAULT '0,1,2,3,4,5,6';
+ALTER TABLE settings ADD COLUMN trivia_hour INTEGER NOT NULL DEFAULT 15;
+ALTER TABLE settings ADD COLUMN trivia_questions INTEGER NOT NULL DEFAULT 5;
+ALTER TABLE settings ADD COLUMN trivia_seconds INTEGER NOT NULL DEFAULT 20;
+ALTER TABLE settings ADD COLUMN trivia_reward INTEGER NOT NULL DEFAULT 2;
+ALTER TABLE settings ADD COLUMN trivia_perfect_bonus INTEGER NOT NULL DEFAULT 5;
+
+CREATE TABLE trivia_rounds (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id          INTEGER NOT NULL,
+    day                TEXT    NOT NULL,
+    questions          TEXT    NOT NULL,
+    source             TEXT    NOT NULL,
+    seconds            INTEGER NOT NULL,
+    reward             INTEGER NOT NULL,
+    perfect_bonus      INTEGER NOT NULL,
+    channel_id         INTEGER,
+    message_id         INTEGER,
+    started_at         TEXT    NOT NULL,
+    closes_at          TEXT    NOT NULL,
+    closed             INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (server_id, day)
+);
+
+-- One row per question shown to a member. choice is NULL until they answer (-1 when time ran out).
+CREATE TABLE trivia_answers (
+    round_id    INTEGER NOT NULL,
+    user_id     INTEGER NOT NULL,
+    question    INTEGER NOT NULL,
+    shown_at    TEXT    NOT NULL,
+    choice      INTEGER,
+    correct     INTEGER NOT NULL DEFAULT 0,
+    answered_at TEXT,
+    PRIMARY KEY (round_id, user_id, question)
+);
+
+-- Each player's result, written when the round closes.
+CREATE TABLE trivia_results (
+    round_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    correct  INTEGER NOT NULL,
+    shards   INTEGER NOT NULL,
+    PRIMARY KEY (round_id, user_id)
+);
+"""
+
+MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -506,6 +558,14 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "recognizer_first_bonus": 2,
     "recognizer_min_age_days": 30,
     "streak_reward": 10,
+    "trivia_enabled": 0,
+    "trivia_channel_id": None,
+    "trivia_days": "0,1,2,3,4,5,6",
+    "trivia_hour": 15,
+    "trivia_questions": 5,
+    "trivia_seconds": 20,
+    "trivia_reward": 2,
+    "trivia_perfect_bonus": 5,
 }
 SETTINGS_EDITABLE = set(SETTINGS_DEFAULTS)
 
@@ -1386,6 +1446,76 @@ class Database:
             "SELECT DISTINCT user_id FROM daily_activity WHERE server_id = ? AND day >= ? AND day <= ? ORDER BY user_id",
             (server_id, first_day, last_day))
         return [r["user_id"] for r in rows]
+
+    # ---- Grid Trivia ------------------------------------------------------------------------------------
+    async def create_trivia(self, server_id: int, day: str, questions: str, source: str, seconds: int, reward: int,
+                            perfect_bonus: int, started_at: str, closes_at: str) -> Optional[int]:
+        cur = await self.conn.execute(
+            "INSERT INTO trivia_rounds (server_id, day, questions, source, seconds, reward, perfect_bonus, started_at, "
+            "closes_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            (server_id, day, questions, source, seconds, reward, perfect_bonus, started_at, closes_at))
+        await self.conn.commit()
+        return cur.lastrowid if cur.rowcount else None
+
+    async def get_trivia(self, round_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM trivia_rounds WHERE id = ?", (round_id,))
+
+    async def trivia_for_day(self, server_id: int, day: str) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM trivia_rounds WHERE server_id = ? AND day = ?", (server_id, day))
+
+    async def trivia_by_message(self, message_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM trivia_rounds WHERE message_id = ?", (message_id,))
+
+    async def open_trivia(self) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM trivia_rounds WHERE closed = 0 ORDER BY id")
+
+    async def recent_trivia(self, server_id: int, limit: int = 14) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM trivia_rounds WHERE server_id = ? ORDER BY day DESC LIMIT ?",
+                               (server_id, limit))
+
+    async def update_trivia(self, round_id: int, **fields: Any) -> None:
+        allowed = {"channel_id", "message_id"}
+        if not fields or set(fields) - allowed:
+            raise ValueError(f"unknown trivia fields {set(fields) - allowed}")
+        cols = ", ".join(f"{k} = ?" for k in fields)
+        await self._run(f"UPDATE trivia_rounds SET {cols} WHERE id = ?", (*fields.values(), round_id))
+
+    async def close_trivia(self, round_id: int) -> bool:
+        """Mark the round closed. False if it already was (so results are paid once)."""
+        return await self._count("UPDATE trivia_rounds SET closed = 1 WHERE id = ? AND closed = 0", (round_id,)) == 1
+
+    async def trivia_answers(self, round_id: int, user_id: Optional[int] = None) -> list[aiosqlite.Row]:
+        if user_id is None:
+            return await self._all("SELECT * FROM trivia_answers WHERE round_id = ? ORDER BY user_id, question",
+                                   (round_id,))
+        return await self._all("SELECT * FROM trivia_answers WHERE round_id = ? AND user_id = ? ORDER BY question",
+                               (round_id, user_id))
+
+    async def show_trivia_question(self, round_id: int, user_id: int, question: int, at: str) -> None:
+        """Note when a member first saw a question (showing it again keeps the first time, so the timer holds)."""
+        await self._run("INSERT INTO trivia_answers (round_id, user_id, question, shown_at) VALUES (?, ?, ?, ?) "
+                        "ON CONFLICT DO NOTHING", (round_id, user_id, question, at))
+
+    async def answer_trivia(self, round_id: int, user_id: int, question: int, choice: int, correct: bool,
+                            at: str) -> bool:
+        """Record an answer. False if that question was never shown or was already answered."""
+        return await self._count(
+            "UPDATE trivia_answers SET choice = ?, correct = ?, answered_at = ? "
+            "WHERE round_id = ? AND user_id = ? AND question = ? AND choice IS NULL",
+            (choice, int(correct), at, round_id, user_id, question)) == 1
+
+    async def trivia_players(self, round_id: int) -> int:
+        row = await self._one("SELECT COUNT(DISTINCT user_id) AS n FROM trivia_answers WHERE round_id = ?", (round_id,))
+        return row["n"]
+
+    async def add_trivia_result(self, round_id: int, user_id: int, correct: int, shards: int) -> None:
+        await self._run("INSERT OR REPLACE INTO trivia_results (round_id, user_id, correct, shards) VALUES (?, ?, ?, ?)",
+                        (round_id, user_id, correct, shards))
+
+    async def trivia_results(self, round_id: int) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM trivia_results WHERE round_id = ? ORDER BY correct DESC, user_id",
+                               (round_id,))
+
 
 
 def _hours_ago(hours: int) -> str:

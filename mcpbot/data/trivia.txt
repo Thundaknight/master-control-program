@@ -1,0 +1,66 @@
+# Grid Trivia's built-in questions, used when Gemini can't write a round (or to top one up).
+# One per line: question|correct answer|wrong|wrong|wrong. Choices are shuffled when asked.
+What is the largest planet in our solar system?|Jupiter|Saturn|Neptune|Earth
+Which planet is known as the Red Planet?|Mars|Venus|Mercury|Jupiter
+What is the chemical symbol for gold?|Au|Ag|Gd|Go
+How many legs does a spider have?|8|6|10|12
+What gas do plants absorb from the air for photosynthesis?|Carbon dioxide|Oxygen|Nitrogen|Helium
+What is the hardest natural substance?|Diamond|Quartz|Granite|Iron
+What is the boiling point of water at sea level in Celsius?|100 degrees|90 degrees|110 degrees|212 degrees
+Which organ pumps blood around the human body?|The heart|The liver|The lungs|The kidneys
+How many bones are in the adult human body?|206|186|226|256
+What is the largest ocean on Earth?|Pacific Ocean|Atlantic Ocean|Indian Ocean|Arctic Ocean
+What is the capital of Australia?|Canberra|Sydney|Melbourne|Perth
+Which country has the city of Kyoto?|Japan|China|South Korea|Thailand
+What is the longest river in South America?|Amazon|Paraná|Orinoco|Magdalena
+What is the capital of Canada?|Ottawa|Toronto|Vancouver|Montreal
+Mount Kilimanjaro is in which country?|Tanzania|Kenya|Uganda|Ethiopia
+Which desert is the largest hot desert in the world?|Sahara|Gobi|Kalahari|Mojave
+Which ancient wonder stood in Alexandria?|The Lighthouse|The Colossus|The Hanging Gardens|The Mausoleum
+In which year did the Titanic sink?|1912|1905|1920|1898
+Who painted the Mona Lisa?|Leonardo da Vinci|Michelangelo|Raphael|Vincent van Gogh
+Which civilization built Machu Picchu?|The Inca|The Maya|The Aztecs|The Olmecs
+What was the first artificial satellite launched into space?|Sputnik 1|Explorer 1|Vostok 1|Telstar
+Who was the first person to walk on the Moon?|Neil Armstrong|Buzz Aldrin|Yuri Gagarin|Michael Collins
+Which animal is the largest mammal on Earth?|Blue whale|African elephant|Sperm whale|Giraffe
+What is a group of crows called?|A murder|A flock|A parliament|A gaggle
+How many hearts does an octopus have?|3|1|2|4
+Which bird is known for being unable to fly and living in Antarctica?|Emperor penguin|Ostrich|Kiwi|Puffin
+What is the fastest land animal?|Cheetah|Lion|Pronghorn|Greyhound
+Which plumber is Nintendo's best-known mascot?|Mario|Luigi|Wario|Toad
+In Minecraft, which mob explodes when it gets close to you?|Creeper|Zombie|Enderman|Skeleton
+What colour is Pac-Man?|Yellow|Red|Blue|Green
+What is the name of the princess in The Legend of Zelda series?|Zelda|Peach|Daisy|Rosalina
+Which company makes the PlayStation consoles?|Sony|Microsoft|Nintendo|Sega
+In the 1982 film Tron, what is the name of the villainous AI?|Master Control Program|Skynet|HAL 9000|The Architect
+What does CPU stand for?|Central Processing Unit|Computer Power Unit|Core Program Utility|Central Peripheral Unit
+What does "HTTP" stand for?|HyperText Transfer Protocol|High Transfer Text Process|Hyperlink Text Tool Protocol|Home Terminal Transfer Program
+How many bits are in a byte?|8|4|16|10
+Which programming language is named after a British comedy group?|Python|Ruby|Java|Perl
+Which instrument has 88 keys?|Piano|Organ|Accordion|Harpsichord
+How many strings does a standard guitar have?|6|4|5|7
+Which band released the album Abbey Road?|The Beatles|The Rolling Stones|Queen|Pink Floyd
+Which film features a ring that must be destroyed in Mount Doom?|The Lord of the Rings|Harry Potter|The Hobbit: An Unexpected Journey|Willow
+What kind of animal is Simba in The Lion King?|Lion|Tiger|Cheetah|Leopard
+Which fruit is used to make guacamole?|Avocado|Lime|Tomato|Green apple
+What is the main ingredient in hummus?|Chickpeas|Lentils|Black beans|Peas
+How many players are on a soccer team on the field?|11|9|10|12
+In which sport is the term "love" used for a score of zero?|Tennis|Badminton|Golf|Cricket
+How many rings are on the Olympic flag?|5|4|6|7
+How many squares are on a chess board?|64|81|100|49
+In chess, which piece can only move diagonally?|Bishop|Rook|Knight|Queen
+Who invented the telephone, according to the first US patent?|Alexander Graham Bell|Thomas Edison|Nikola Tesla|Guglielmo Marconi
+Which Greek god is the king of the gods?|Zeus|Poseidon|Hades|Apollo
+In Norse mythology, what is the name of Thor's hammer?|Mjölnir|Gungnir|Excalibur|Draupnir
+Which artist cut off part of his own ear?|Vincent van Gogh|Pablo Picasso|Claude Monet|Salvador Dalí
+What is the largest coral reef system in the world?|Great Barrier Reef|Belize Barrier Reef|Red Sea Coral Reef|Florida Reef
+What scale measures the strength of hurricanes in the Atlantic?|Saffir-Simpson|Richter|Beaufort|Fujita
+Where is the Eiffel Tower?|Paris|Lyon|Brussels|Rome
+Which famous clock tower's bell is called Big Ben?|Elizabeth Tower in London|Spasskaya Tower in Moscow|Zytglogge in Bern|Peace Tower in Ottawa
+What is the smallest planet in our solar system?|Mercury|Mars|Venus|Pluto
+What is the closest star to Earth?|The Sun|Proxima Centauri|Sirius|Alpha Centauri A
+What is frozen water called?|Ice|Steam|Dew|Fog
+Who created the puzzle game Tetris?|Alexey Pajitnov|Shigeru Miyamoto|Hideo Kojima|Satoru Iwata
+Which country is famous for the pastry called a croissant?|France|Italy|Spain|Greece
+What is the largest country in the world by area?|Russia|Canada|China|United States
+What do bees make?|Honey|Wax paper|Silk|Maple syrup

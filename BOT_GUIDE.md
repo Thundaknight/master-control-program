@@ -6,6 +6,14 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-15, Grid Trivia:** a new game with its own page under **Games** (off until turned on there).
+  On the weekdays ticked on that page (every day by default), at 3 PM Pacific, a set of 5 multiple-choice
+  questions posts. Members press **Start trivia** and answer privately, 20 seconds a question. Scores and
+  answers post at midnight Pacific: 2 Cipher Shards per right answer and 5 more for a perfect score.
+  Gemini writes each round's questions (the built-in list in `mcpbot/data/trivia.txt` fills in when it
+  can't). Schema v8 adds the settings and the tables `trivia_rounds`, `trivia_answers` and
+  `trivia_results`. See "More games" below.
+
 - **2026-12-15, five more games:** Glitch Hunt, Energy Surge, Data Heist, Recognizer Patrol and the Cipher
   Streak, all paid in Cipher Shards, each with its own page under **Games** on the admin page (all off
   until turned on there, except the Cipher Streak, which is on with Decrypt the Grid). Schema v7 adds
@@ -252,6 +260,16 @@ the game channel otherwise. Every number below is a setting on its page under **
   everyone at Rank 2 and up who's still in the server gets 10 Cipher Shards, paid the moment Sunday's
   round is solved. The round's post shows the streak so far. Set the reward to 0 on the Decrypt the Grid
   page to turn it off.
+- **Grid Trivia:** on the days ticked on its page (every day by default), at 3 PM Pacific, a set of 5
+  multiple-choice questions posts with a **Start trivia** button. Each member gets one private run, one
+  question at a time with A to D buttons and 20 seconds per question (0 turns the timer off). An answer
+  can't be changed, and nobody is told what they got right until the round closes at midnight Pacific.
+  Leaving and pressing **Start trivia** again picks up where they left off, but the timer keeps running,
+  so a question left too long counts as wrong. At midnight the round's post shows the answers and a
+  results post lists every player's score: 2 Cipher Shards per right answer and 5 more for getting them
+  all. Gemini writes a new set for each round from random categories (it never gets anything about
+  members); without a Gemini key, or if its answer isn't usable, the built-in list fills in. Questions
+  from the last 60 rounds aren't repeated. **Post today's trivia now** on the page posts one straight away.
 
 ## Renames
 
@@ -342,7 +360,7 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 | `DISCORD_TOKEN` | (required) | The bot token. |
 | `DB_PATH` | `/data/mcp.db` | Database file inside the container. |
 | `LOG_LEVEL` | `INFO` | Logging detail. |
-| `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, clues for words without one, the rename check. |
+| `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, clues for words without one, the rename check, Grid Trivia questions. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model. |
 | `WEB_BASE_URL` | (empty) | `https://mcp.stormburst.net`. The page starts only when all four web variables are set. |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | (empty) | The application's OAuth2 client. |
@@ -359,6 +377,7 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 | Voice time isn't counting | Voice Energy needs two people in the channel, unmuted and undeafened, not in the AFK channel or an excluded channel. |
 | Stats tab is empty or starts recently | Stats are counted from the day the Stats version was installed; nothing earlier exists. |
 | Emoji or reactions don't show up on Stats | Message Content Intent must be on for emoji in messages; reactions need nothing extra. Excluded channels are left out. |
+| Grid Trivia questions always come from the built-in list | The page's Recent rounds table says where each round's questions came from. "Built-in" means Gemini wasn't reached or its answer wasn't usable: check `GEMINI_API_KEY` and the log for `Grid Trivia:` lines. |
 | No Telemetry post | `/mcp report test`. A day with no activity posts nothing. Is the channel set and can MCP post there? |
 | Decrypt the Grid button says "closed" or is greyed out | That round ended; the newest post has the live button. |
 | Old Decrypt hints didn't disappear | MCP deletes only the hints it saved. If a hint was posted but couldn't be saved (rare), delete it by hand. |

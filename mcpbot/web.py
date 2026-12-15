@@ -38,6 +38,7 @@ from . import decrypt as rules
 from . import glitch as glitch_rules
 from . import heist as heist_rules
 from . import surge as surge_rules
+from . import trivia as trivia_rules
 from . import grid, namefilter, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, audit, hierarchy_warnings, is_admin,
                      rank_role_name, render_welcome)
@@ -66,13 +67,13 @@ TABS = (("dashboard", "Dashboard"), ("stats", "Overview"), ("stats_messages", "M
         ("stats_media", "Media"), ("stats_emoji", "Emoji"), ("stats_channels", "Channels"), ("stats_members", "Members"),
         ("ranks", "Ranks"), ("members", "Members"), ("activity", "Energy"),
         ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("glitch", "Glitch Hunt"), ("surge", "Energy Surge"),
-        ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("welcome", "Welcome"), ("renames", "Renames"),
+        ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("welcome", "Welcome"), ("renames", "Renames"),
         ("settings", "General"), ("audit", "Audit log"))
 # The top bar: (key, label, pages under it). A group's link opens its first page, which shows a sub tab bar.
 NAV = (("dashboard", "Dashboard", ()),
        ("stats", "Stats", ("stats", "stats_messages", "stats_voice", "stats_media", "stats_emoji", "stats_channels",
                            "stats_members")),
-       ("members", "Members", ()), ("games", "Games", ("game", "glitch", "surge", "heist", "recognizer")),
+       ("members", "Members", ()), ("games", "Games", ("game", "glitch", "surge", "heist", "recognizer", "trivia")),
        ("config", "Settings", ("ranks", "activity", "telemetry", "welcome", "renames", "settings")),
        ("audit", "Audit log", ()))
 
@@ -220,6 +221,7 @@ select:focus,input:focus,textarea:focus{border-color:var(--accent);outline:none;
 input[type=number]{width:110px} select,input.text{min-width:240px} .field select,.field input.text{min-width:0;width:100%;max-width:420px} input.search{width:100%;max-width:320px;margin:4px 0 8px}
 textarea{width:100%;min-height:220px;padding:12px;line-height:1.5;resize:vertical}
 input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent)}
+.days{display:flex;flex-wrap:wrap;gap:6px 16px}.days label{display:inline-flex;align-items:center;gap:6px}
 form.settings{padding:4px 24px 22px;margin-bottom:24px}
 .field{display:grid;grid-template-columns:minmax(200px,380px) minmax(0,1fr);gap:12px;align-items:center;padding:14px 0;border-top:1px solid var(--rule)}
 .field:first-child,form.settings>input[type=hidden]+.field{border-top:0}
@@ -646,6 +648,18 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("recognizer_min_age_days", "Oldest-message age (days)", "Only messages at least this old are quoted.",
          "int:1:3650"),
     ],
+    "trivia": [
+        ("trivia_enabled", "Grid Trivia", "Post a set of trivia questions on the days below.", "bool"),
+        ("trivia_channel_id", "Channel", "Empty means the game channel.", "post"),
+        ("trivia_days", "Days", "Pacific days the trivia posts on.", "days"),
+        ("trivia_hour", "Post hour", "Pacific, 0 to 23. 15 means 3 PM. Trivia closes and pays at midnight.",
+         "int:0:23"),
+        ("trivia_questions", "Questions", "How many questions each round has.", f"int:1:{trivia_rules.MAX_QUESTIONS}"),
+        ("trivia_seconds", "Seconds per question", "0 turns the timer off.", "int:0:300"),
+        ("trivia_reward", "Reward per right answer", "Cipher Shards.", "int:0:1000"),
+        ("trivia_perfect_bonus", "Perfect score bonus", "Extra Cipher Shards for getting every question right.",
+         "int:0:1000"),
+    ],
     "renames": [
         ("rename_enabled", "Renames", "Let members spend Cipher Shards on /rename.", "bool"),
         ("rename_channel_id", "Announcement channel", "Where renames and undos are announced. Empty means none.", "post"),
@@ -667,6 +681,10 @@ def control(guild, key: str, kind: str, value) -> str:
         return select(key, roles(guild), value, "none")
     if kind == "bool":
         return checkbox(key, value, "On")
+    if kind == "days":
+        picked = trivia_rules.parse_days(value)
+        return ('<span class="days">' + " ".join(checkbox(f"{key}_{i}", i in picked, name)
+                                                  for i, name in enumerate(trivia_rules.DAY_NAMES)) + "</span>")
     if kind.startswith("int:"):
         _, low, high = kind.split(":")
         return number(key, value, int(low), int(high))
@@ -685,6 +703,8 @@ def parse_value(guild, kind: str, raw: Optional[str]) -> Any:
     raw = (raw or "").strip()
     if kind == "bool":
         return 1 if raw else 0
+    if kind == "days":
+        return trivia_rules.store_days(trivia_rules.parse_days(raw))
     if kind in ("post", "channel", "role"):
         if not raw:
             return None
@@ -1326,6 +1346,38 @@ class WebApp:
                 + table("quizzes", [("Day", "text"), ("Author", None), ("Right", "num"), ("Source", None), ("", None)],
                         rows, "No quizzes yet.", search=False))
 
+    async def tab_trivia(self, server, member, csrf, request) -> str:
+        db = self.bot.db
+        settings = await db.get_settings(server.id)
+        days = trivia_rules.parse_days(settings["trivia_days"])
+        today = grid.local_day()
+        nxt = today if trivia_rules.is_trivia_day(today, days) else trivia_rules.next_trivia_day(today, days)
+        when = (f"Days: {e(trivia_rules.days_text(days))}, at {settings['trivia_hour']}:00 Pacific."
+                + (f" Next: {e(trivia_rules.DAY_FULL[nxt.weekday()])} {e(nxt.isoformat())}." if nxt else ""))
+        sources = {"gemini": "Gemini", "builtin": "Built-in", "mixed": "Gemini + built-in"}
+        rows = []
+        for r in await db.recent_trivia(server.id):
+            total = len(trivia_rules.load(r["questions"]))
+            if r["closed"]:
+                results = await db.trivia_results(r["id"])
+                players = len(results)
+                perfect = sum(1 for x in results if x["correct"] == total)
+                paid = sum(x["shards"] for x in results)
+                state = "closed"
+            else:
+                players, perfect, paid, state = await db.trivia_players(r["id"]), 0, 0, "open"
+            rows.append([(e(r["day"]), r["day"]), (e(sources.get(r["source"], r["source"])), r["source"]),
+                         (str(players), players), (str(perfect), perfect), (str(paid), paid), (state, state)])
+        return (self.settings_form(server, "trivia", settings, csrf)
+                + self.run_button(server, csrf, "trivia_start", "Post today's trivia now")
+                + f"<p class='muted'>{when} Gemini writes a fresh set of questions for each round; if it can't, MCP "
+                  "uses its built-in list. Questions from the last 60 rounds aren't asked again. Members answer "
+                  "privately and only learn their score when the results post at midnight Pacific. Changes apply "
+                  "from the next round.</p><h2>Recent rounds</h2>"
+                + table("trivia", [("Day", "text"), ("Questions from", "text"), ("Players", "num"),
+                                   ("Perfect", "num"), ("Ciphers paid", "num"), ("", None)],
+                        rows, "No rounds yet.", search=False))
+
     async def tab_welcome(self, server, member, csrf, request) -> str:
         settings = await self.bot.db.get_settings(server.id)
         rows = "".join(f"<tr><td><code>{e(p)}</code></td><td>{e(what)}</td></tr>"
@@ -1426,8 +1478,11 @@ class WebApp:
         for key, label, _, kind in SECTIONS[section]:
             if key == "admin_role_id" and not member.guild_permissions.administrator:
                 continue
+            raw = form.get(key)
+            if kind == "days":       # one checkbox per weekday, named key_0 (Monday) to key_6
+                raw = ",".join(str(i) for i in range(7) if form.get(f"{key}_{i}"))
             try:
-                value = parse_value(server, kind, form.get(key))
+                value = parse_value(server, kind, raw)
             except ValueError as exc:
                 problems.append(f"{label}: {exc}")
                 continue
@@ -1443,6 +1498,7 @@ class WebApp:
         for on, where, what in (("surge_enabled", "surge_channel_id", "the surge"),
                                 ("heist_enabled", "heist_channel_id", "the vault"),
                                 ("recognizer_enabled", "recognizer_channel_id", "the quiz"),
+                                ("trivia_enabled", "trivia_channel_id", "the trivia"),
                                 ("glitch_enabled", None, "glitches")):
             if after[on] and not (where and after[where]) and not after["game_channel_id"] \
                     and any(k == on for k, *_ in SECTIONS[section]):
@@ -1453,6 +1509,8 @@ class WebApp:
                 problems.append("The latest hour must be after the earliest hour.")
             if after["glitch_max_reward"] < after["glitch_min_reward"]:
                 problems.append("The biggest reward is smaller than the smallest, so they're used the other way round.")
+        if section == "trivia" and after["trivia_enabled"] and not trivia_rules.parse_days(after["trivia_days"]):
+            problems.append("No days are picked, so Grid Trivia won't post.")
         if section == "heist" and after["heist_max_chance"] < after["heist_base_chance"]:
             problems.append("The highest chance is below the base chance, so every crack uses the highest chance.")
         if changed:
@@ -1692,7 +1750,8 @@ class WebApp:
         runs = {"glitch_now": ("GlitchHunt", "glitch", "Glitch Hunt spawned by hand"),
                 "surge_start": ("EnergySurge", "surge", "Energy Surge started by hand"),
                 "heist_open": ("DataHeist", "heist", "Data Heist vault opened by hand"),
-                "quiz_start": ("RecognizerPatrol", "recognizer", "Recognizer Patrol started by hand")}
+                "quiz_start": ("RecognizerPatrol", "recognizer", "Recognizer Patrol started by hand"),
+                "trivia_start": ("GridTrivia", "trivia", "Grid Trivia started by hand")}
         if action in runs:
             cog_name, tab, what = runs[action]
             cog = self.bot.get_cog(cog_name)

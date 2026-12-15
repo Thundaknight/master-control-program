@@ -18,7 +18,7 @@ admin change is written to the audit log (and the audit channel, when one is set
 
 The games have no commands: press the buttons on their posts. **Transmit guess** for Decrypt the Grid,
 **Capture** for a Glitch Hunt glitch, **Add Ciphers** on the Data Heist vault, and the author menu on a
-Recognizer Patrol quiz. Energy Surge and the Cipher Streak need nothing from members. Admins start or
+Recognizer Patrol quiz, and **Start trivia** on a Grid Trivia round. Energy Surge and the Cipher Streak need nothing from members. Admins start or
 spawn the new games by hand from their pages under **Games** on the admin web page.
 
 ## `/mcp rank`
