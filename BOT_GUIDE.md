@@ -6,6 +6,15 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-15, game days and times:** the new games get day and hour choices on their pages, like Grid
+  Trivia. **Glitch Hunt** and **Recognizer Patrol** have Days checkboxes (every day by default). Glitch
+  Hunt keeps its earliest and latest hour, so it has a random time window on the ticked days. **Energy
+  Surge** has a start day and post hour: the surge week runs from that day for seven days, and the next
+  post closes and pays out the last one. Its goal can also be **both**, which needs the messages goal and
+  the voice hours goal in the same week, with a progress bar for each. **Data Heist** has an opening day and
+  hour and a crack day and hour. A vault keeps the crack time it opened with. Defaults are unchanged
+  (Monday 9 AM, and the heist cracks Friday 6 PM). Decrypt the Grid is unchanged. Schema v11.
+
 - **2026-12-15, shop post wording:** the Rewards shop post no longer says "Press a button below; only you see
   your choices." or has the "Win Decrypt the Grid to earn more Ciphers." footer.
 
@@ -255,22 +264,25 @@ channel, in the layout of Frostgate's Weather Station:
 All of these pay Cipher Shards. Each posts in its own channel when one is set on its admin page, and in
 the game channel otherwise. Every number below is a setting on its page under **Games**.
 
-- **Glitch Hunt:** 2 glitches a day at random times between 10 AM and 10 PM Pacific, at least an hour
-  apart, each in a random channel from the page's list (the game channel when the list is empty). The
+- **Glitch Hunt:** on the days ticked on its page (every day by default), 2 glitches a day at random times
+  between 10 AM and 10 PM Pacific, at least an hour apart, each in a random channel from the page's list (the game channel when the list is empty). The
   first member to press **Capture** wins 3 to 8 Cipher Shards (random). A glitch nobody catches fades
   after 10 minutes. A day's times are drawn when the day starts, so changes apply from the next day.
   Glitches give Cipher Shards only: they aren't game wins and give no Energy.
-- **Energy Surge:** every Monday at 9 AM Pacific a goal for the Monday to Sunday week posts. It
-  alternates between messages (500) and voice hours (40), and counts only activity that earns Energy,
-  so cooldowns and no-Energy channels apply. The post updates every 10 minutes and the channel hears
-  when the goal is hit. At the next Monday post, if the goal was hit, everyone who earned at least 20
-  Energy that week gets 10 Cipher Shards. The page shows the last four weeks' averages to help pick goals.
-- **Data Heist:** every Monday at 9 AM Pacific a vault opens with 10 Cipher Shards from MCP. Members press
-  **Add Ciphers** to stake up to 50 of their own each week (taken straight away). Friday at 6 PM Pacific
-  MCP rolls: the chance is 40% plus 5% per crew member, at most 80%. A crack pays 150% of the whole vault,
+- **Energy Surge:** every week, on the start day and post hour picked on its page (Monday at 9 AM Pacific by
+  default), a goal for the next seven days posts. It alternates between messages (500) and voice hours (40),
+  or can be fixed to one of them or to **both** (both goals in the same week). It counts only activity that
+  earns Energy, so cooldowns and no-Energy channels apply. The post updates every 10 minutes and the channel
+  hears when the goal is hit. At the next surge's post, if the goal was hit, everyone who earned at least 20
+  Energy that week gets 10 Cipher Shards. The page shows the last four weeks' averages to help pick goals. Moving the
+  start day lets the running surge finish its seven days, and the new schedule starts after it.
+- **Data Heist:** every week on its opening day and hour (Monday at 9 AM Pacific by default) a vault opens
+  with 10 Cipher Shards from MCP. Members press **Add Ciphers** to stake up to 50 of their own each week
+  (taken straight away). On the crack day and hour (Friday at 6 PM by default; a vault keeps the crack time
+  it opened with) MCP rolls: the chance is 40% plus 5% per crew member, at most 80%. A crack pays 150% of the whole vault,
   split by stake. A failed crack loses the stakes and the vault (Thunder's pick; the page can carry half
   or all of it over instead). A week with no crew closes quietly.
-- **Recognizer Patrol:** every day at 6 PM Pacific MCP quotes a random message at least 30 days old and
+- **Recognizer Patrol:** on the days ticked on its page (every day by default), at 6 PM Pacific, MCP quotes a random message at least 30 days old and
   offers four possible authors in a menu. Each member gets one guess, and the author can't guess. A right
   guess pays 3 Cipher Shards straight away, plus 2 for the first right answer. After 6 hours the author is
   revealed. Quotes only come from channels the member role (General settings) can see, never the game,
@@ -428,7 +440,8 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 | Old Decrypt hints didn't disappear | MCP deletes only the hints it saved. If a hint was posted but couldn't be saved (rare), delete it by hand. |
 | No glitch, surge, vault or quiz appears | Is it turned on under **Games**, and is its channel (or the game channel) set? Each page has a button to start it now. Glitch times are drawn at the start of the day, so turning it on mid-day only uses times still left. |
 | Recognizer Patrol says no message was found | It needs channels the member role can see with messages at least 30 days old, and MCP needs Read Message History there. Lower the age on its page if the server is new. |
-| A Data Heist vault didn't open | Vaults open Monday 9 AM to the Friday crack. Turned on after Friday's crack, the next vault opens the following Monday. |
+| A Data Heist vault didn't open | A vault opens between the opening day and hour and the crack time (Monday 9 AM to Friday 6 PM by default). If you turn it on after the crack, the next vault opens on the next opening day. Only one vault is open at a time. |
+| A game didn't post today | Check the Days boxes on its page (Glitch Hunt, Recognizer Patrol) or the start or opening day (Energy Surge, Data Heist). |
 | `/rename` says it can't change the nickname | MCP needs Manage Nicknames and its role above the member's roles. |
 | Mute says it needs Mute Members | Give MCP's role Mute Members in Server Settings, Roles. Admins and members above MCP's role can never be muted. |
 | A member is still server muted after their mute ended | They left voice before it ended. MCP unmutes them when they next join voice, or an admin can unmute them by hand. |

@@ -1,8 +1,8 @@
-"""Data Heist: a weekly vault members stake Cipher Shards in, cracked (or not) on Friday evening.
+"""Data Heist: a weekly vault members stake Cipher Shards in, cracked (or not) at the end of the week.
 
-Monday at 9 AM Pacific the vault posts (in its own channel, or the game channel) with an "Add Ciphers" button. The
-button opens a pop-up for the amount; MCP takes the shards straight away and the post updates. Friday at the crack
-hour MCP rolls: a crack pays every crew member their share, a failure loses the stakes. The result is its own post,
+On the opening day and hour (Monday at 9 AM Pacific by default) the vault posts (in its own channel, or the game channel) with an "Add Ciphers" button. The
+button opens a pop-up for the amount; MCP takes the shards straight away and the post updates. On the crack day and
+hour (Friday at 6 PM by default) MCP rolls: a crack pays every crew member their share, a failure loses the stakes. The result is its own post,
 and the vault's button is greyed out. The button's custom_id is fixed, so it keeps working after a restart. Rules
 live in ../heist.py.
 """
@@ -19,7 +19,8 @@ from discord.ext import commands, tasks
 from .. import grid
 from .. import heist as rules
 from ..common import NO_PINGS
-from .surge import game_channel, opens_at
+from .. import surge as surge_rules
+from .surge import game_channel
 
 log = logging.getLogger("mcp")
 
@@ -35,8 +36,22 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def planned_crack(start: date, settings) -> datetime:
+    """When a vault opening on `start` would be cracked, with today's settings."""
+    return rules.crack_at(start, settings["heist_crack_hour"], grid.ZONE, settings["heist_open_day"],
+                          settings["heist_crack_day"], settings["heist_open_hour"])
+
+
 def crack_time(row, settings) -> datetime:
-    return rules.crack_at(date.fromisoformat(row["week"]), settings["heist_crack_hour"], grid.ZONE)
+    """The vault's crack time: the one saved when it opened (older vaults: from the settings)."""
+    if row["crack_at"]:
+        return datetime.fromisoformat(row["crack_at"])
+    return planned_crack(date.fromisoformat(row["week"]), settings)
+
+
+def current_open(settings, now: datetime) -> date:
+    """The day the vault running at `now` opened (or would have): the latest open day whose hour has passed."""
+    return surge_rules.current_start(now, settings["heist_open_day"], settings["heist_open_hour"], grid.ZONE)
 
 
 def crew_lines(stakes: dict[int, int], payouts: Optional[dict[int, int]] = None) -> str:
@@ -63,7 +78,8 @@ def vault_embed(row, stakes: dict[int, int], settings, payouts: Optional[dict[in
                            settings["heist_max_chance"])
         embed = discord.Embed(
             title="🏦 Data Heist",
-            description="A data vault has been located on the Grid. Pool your Cipher Shards and crack it on Friday.",
+            description="A data vault has been located on the Grid. Pool your Cipher Shards and crack it on "
+                        f"{surge_rules.DAY_NAMES[crack.astimezone(grid.ZONE).weekday()]}.",
             colour=COLOUR)
         embed.add_field(name="Vault", value=f"**{vault}** Cipher Shards")
         embed.add_field(name="Crew", value=str(len(stakes)))
@@ -157,19 +173,22 @@ class DataHeist(commands.Cog):
         for row in await db.open_heists(guild.id):
             if now >= crack_time(row, settings):
                 await self.crack(guild, row, rng)
-        monday = grid.week_start(grid.local_day(now))
-        if settings["heist_enabled"] and opens_at(monday) <= now < rules.crack_at(
-                monday, settings["heist_crack_hour"], grid.ZONE) and \
-                await db.heist_for_week(guild.id, monday.isoformat()) is None:
-            await self.open_vault(guild, settings, monday)
+        start = current_open(settings, now)
+        if settings["heist_enabled"] and now < planned_crack(start, settings) \
+                and await db.heist_for_week(guild.id, start.isoformat()) is None \
+                and not await db.open_heists(guild.id):
+            await self.open_vault(guild, settings, start)
 
     async def run_now(self, guild: discord.Guild) -> str:
         """For the admin page: open this week's vault now, if it isn't open."""
         settings = await self.bot.db.get_settings(guild.id)
-        monday = grid.week_start(grid.local_day())
-        if utcnow() >= rules.crack_at(monday, settings["heist_crack_hour"], grid.ZONE):
-            return "This week's crack time has passed. The next vault opens Monday at 9 AM Pacific."
-        return await self.open_vault(guild, settings, monday)
+        start = current_open(settings, utcnow())
+        if utcnow() >= planned_crack(start, settings):
+            return (f"This week's crack time has passed. The next vault opens "
+                    f"{surge_rules.schedule_text(settings['heist_open_day'], settings['heist_open_hour'])}.")
+        if await self.bot.db.open_heists(guild.id):
+            return "A vault is already open."
+        return await self.open_vault(guild, settings, start)
 
     async def open_vault(self, guild: discord.Guild, settings, monday: date) -> str:
         db = self.bot.db
@@ -181,6 +200,8 @@ class DataHeist(commands.Cog):
         heist_id = await db.create_heist(guild.id, monday.isoformat(), settings["heist_seed"], carry)
         if heist_id is None:
             return "This week's vault is already open."
+        await db.update_heist(heist_id, crack_at=planned_crack(monday, settings).astimezone(timezone.utc)
+                              .isoformat(timespec="seconds"))
         row = await db.get_heist(heist_id)
         message = await channel.send(embed=vault_embed(row, {}, settings), view=self.view, allowed_mentions=NO_PINGS)
         await db.update_heist(heist_id, channel_id=channel.id, message_id=message.id)

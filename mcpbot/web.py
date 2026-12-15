@@ -43,6 +43,7 @@ from . import grid, namefilter, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
                      rank_role_name, render_welcome)
 from .cogs.decrypt import round_embed
+from .cogs.heist import crack_time as heist_crack_time
 from .cogs.rewards import shop_embed
 from .rewards import on_sale
 from .telemetry import WATCH_KINDS, parse_thresholds
@@ -610,7 +611,8 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("streak_reward", "Cipher Streak reward", "Cipher Shards each of them gets.", "int:0:10000"),
     ],
     "glitch": [
-        ("glitch_enabled", "Glitch Hunt", "Post Capture buttons at random times each day.", "bool"),
+        ("glitch_enabled", "Glitch Hunt", "Post Capture buttons at random times on the days below.", "bool"),
+        ("glitch_days", "Days", "Pacific days glitches can appear on.", "days"),
         ("glitch_per_day", "Glitches a day", f"At least {glitch_rules.MIN_GAP_MINUTES} minutes apart.",
          f"int:1:{glitch_rules.MAX_PER_DAY}"),
         ("glitch_start_hour", "Earliest hour", "Pacific, 0 to 23. 10 means 10 AM.", "int:0:23"),
@@ -620,9 +622,14 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("glitch_minutes", "Minutes before it fades", "", "int:1:120"),
     ],
     "surge": [
-        ("surge_enabled", "Energy Surge", "Post a server goal every Monday at 9 AM Pacific.", "bool"),
+        ("surge_enabled", "Energy Surge", "Post a server goal every week, on the day and hour below.", "bool"),
         ("surge_channel_id", "Channel", "Empty means the game channel.", "post"),
-        ("surge_kind", "Goal", "alternate switches between messages and voice hours each week.",
+        ("surge_start_day", "Start day", "The surge week runs from this day to the day before it next week.",
+         "weekday"),
+        ("surge_hour", "Post hour", "Pacific, 0 to 23. 9 means 9 AM. The surge posts then, and last week's closes "
+         "and pays out.", "int:0:23"),
+        ("surge_kind", "Goal", "alternate switches between messages and voice hours each week; both needs both goals "
+         "in the same week.",
          "choice:" + "|".join(surge_rules.SETTING_KINDS)),
         ("surge_messages", "Messages goal", "For a messages week. Counts messages that earn Energy.", "int:1:100000"),
         ("surge_voice_hours", "Voice hours goal", "For a voice week. Counts voice minutes that earn Energy.",
@@ -632,7 +639,10 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
          "int:1:100000"),
     ],
     "heist": [
-        ("heist_enabled", "Data Heist", "Open a vault every Monday at 9 AM Pacific and crack it on Friday.", "bool"),
+        ("heist_enabled", "Data Heist", "Open a vault every week and crack it on the day and hour below.", "bool"),
+        ("heist_open_day", "Opening day", "The vault opens on this day each week.", "weekday"),
+        ("heist_open_hour", "Opening hour", "Pacific, 0 to 23. 9 means 9 AM.", "int:0:23"),
+        ("heist_crack_day", "Crack day", "The crack roll happens on the next one of these days.", "weekday"),
         ("heist_channel_id", "Channel", "Empty means the game channel.", "post"),
         ("heist_seed", "Starting vault", "Cipher Shards MCP puts in each week.", "int:0:10000"),
         ("heist_max_stake", "Most a member can stake", "Per week.", "int:1:100000"),
@@ -643,10 +653,12 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
          "int:100:1000"),
         ("heist_on_fail", "When the crack fails", "lose: the vault is gone. half or keep: that much carries over to "
          "next week.", "choice:" + "|".join(heist_rules.FAIL_MODES)),
-        ("heist_crack_hour", "Friday crack hour", "Pacific, 0 to 23. 18 means 6 PM.", "int:0:23"),
+        ("heist_crack_hour", "Crack hour", "Pacific, 0 to 23. 18 means 6 PM. Changes apply from the next vault.",
+         "int:0:23"),
     ],
     "recognizer": [
-        ("recognizer_enabled", "Recognizer Patrol", "Post a who-said-it quiz every day.", "bool"),
+        ("recognizer_enabled", "Recognizer Patrol", "Post a who-said-it quiz on the days below.", "bool"),
+        ("recognizer_days", "Days", "Pacific days the quiz posts on.", "days"),
         ("recognizer_channel_id", "Channel", "Empty means the game channel.", "post"),
         ("recognizer_hour", "Quiz hour", "Pacific, 0 to 23. 18 means 6 PM.", "int:0:23"),
         ("recognizer_open_hours", "Hours open", "The author is revealed after this.", "int:1:23"),
@@ -709,7 +721,12 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
 }
 
 
+WEEKDAY_OPTIONS = list(enumerate(surge_rules.DAY_NAMES))
+
+
 def control(guild, key: str, kind: str, value) -> str:
+    if kind == "weekday":
+        return select(key, WEEKDAY_OPTIONS, value)
     if kind == "post":
         return select(key, text_channels(guild), value, "none")
     if kind == "channel":
@@ -740,6 +757,10 @@ def parse_value(guild, kind: str, raw: Optional[str]) -> Any:
     raw = (raw or "").strip()
     if kind == "bool":
         return 1 if raw else 0
+    if kind == "weekday":
+        if not raw.isdigit() or not 0 <= int(raw) <= 6:
+            raise ValueError("Pick from the list.")
+        return int(raw)
     if kind == "days":
         return trivia_rules.store_days(trivia_rules.parse_days(raw))
     if kind in ("post", "channel", "role"):
@@ -1307,15 +1328,19 @@ class WebApp:
         settings = await db.get_settings(server.id)
         today = grid.local_day()
         monday = grid.week_start(today)
+        when = surge_rules.schedule_text(settings["surge_start_day"], settings["surge_hour"])
         cog = self.bot.get_cog("EnergySurge")
-        current = await db.surge_for_week(server.id, monday.isoformat())
+        start = surge_rules.current_start(datetime.now(timezone.utc), settings["surge_start_day"],
+                                          settings["surge_hour"], grid.ZONE)
+        current = await db.surge_for_week(server.id, start.isoformat())
         if current is not None and cog is not None:
             progress = await cog.progress(server.id, current)
-            now_text = (f"<p>This week: {e(surge_rules.amount_text(current['kind'], progress))} of "
-                        f"{e(surge_rules.goal_text(current['kind'], current['target']))} "
-                        f"({surge_rules.percent(progress, current['target'])}%).</p>")
+            goals = surge_rules.goals_for(current["kind"], current["target"], current["voice_target"])
+            parts = [f"{surge_rules.amount_text(u, progress.get(u, 0))} of {surge_rules.goal_text(u, t)} "
+                     f"({surge_rules.percent(progress.get(u, 0), t)}%)" for u, t in goals.items()]
+            now_text = f"<p>This week: {e(', '.join(parts))}.</p>"
         else:
-            now_text = "<p class='muted'>No surge this week yet. It posts Monday at 9 AM Pacific.</p>"
+            now_text = f"<p class='muted'>No surge this week yet. It posts {e(when)}.</p>"
         first = monday - timedelta(days=28)
         totals = await db.activity_totals(server.id, first.isoformat(), (monday - timedelta(days=1)).isoformat())
         avg = (f"<p class='muted'>The last four full weeks averaged {totals['messages'] // 4:,} messages and "
@@ -1324,30 +1349,32 @@ class WebApp:
         for r in await db.recent_surges(server.id):
             state = ("hit" if r["hit_at"] else "in progress") if not r["closed"] else (
                 f"hit, {r['paid_count'] or 0} paid" if r["hit_at"] else "missed")
-            rows.append([(e(r["week"]), r["week"]), (e(surge_rules.goal_text(r["kind"], r["target"])), r["target"]),
+            rows.append([(e(r["week"]), r["week"]), (e(surge_rules.goals_text(surge_rules.goals_for(r["kind"], r["target"], r["voice_target"]))), r["target"]),
                          (e(state), state), (str(r["payout"]), r["payout"])])
         return (self.settings_form(server, "surge", settings, csrf)
                 + self.run_button(server, csrf, "surge_start", "Post this week's surge now")
                 + now_text + avg
-                + "<p class='muted'>Goal changes apply from next Monday's surge. Payouts are made when the next "
-                  "surge posts.</p><h2>Recent surges</h2>"
+                + "<p class='muted'>Goal changes apply from the next surge. Payouts are made when the next surge "
+                  "posts. If you move the start day, the surge already running finishes its seven days first, "
+                  "and the new schedule starts after it.</p><h2>Recent surges</h2>"
                 + table("surges", [("Week of", "text"), ("Goal", None), ("Result", None), ("Payout", "num")], rows,
                         "No surges yet.", search=False))
 
     async def tab_heist(self, server, member, csrf, request) -> str:
         db = self.bot.db
         settings = await db.get_settings(server.id)
-        monday = grid.week_start(grid.local_day())
-        current = await db.heist_for_week(server.id, monday.isoformat())
-        if current is not None and current["status"] == "open":
+        opens = surge_rules.schedule_text(settings["heist_open_day"], settings["heist_open_hour"])
+        open_now = await db.open_heists(server.id)
+        current = open_now[-1] if open_now else None
+        if current is not None:
             stakes = await db.heist_stakes(current["id"])
             vault = heist_rules.vault_total(current["seed"], current["carry_in"], stakes)
             pct = heist_rules.chance(len(stakes), settings["heist_base_chance"], settings["heist_chance_per_member"],
                                      settings["heist_max_chance"])
             now_text = (f"<p>This week's vault: {vault} Cipher Shards, {len(stakes)} crew, {pct}% chance. "
-                        f"Cracks {e(pacific(heist_rules.crack_at(monday, settings['heist_crack_hour'], grid.ZONE).astimezone(timezone.utc).isoformat()))} Pacific.</p>")
+                        f"Cracks {e(pacific(heist_crack_time(current, settings).astimezone(timezone.utc).isoformat()))} Pacific.</p>")
         else:
-            now_text = "<p class='muted'>No open vault. One opens Monday at 9 AM Pacific.</p>"
+            now_text = f"<p class='muted'>No open vault. One opens {e(opens)}.</p>"
         rows = []
         for h in await db.recent_heists(server.id):
             stakes = await db.heist_stakes(h["id"])

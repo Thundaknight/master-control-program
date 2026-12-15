@@ -19,6 +19,7 @@ from discord.ext import commands, tasks
 from .. import grid
 from .. import recognizer as rules
 from ..common import NO_PINGS
+from ..trivia import parse_days
 from .surge import game_channel
 
 log = logging.getLogger("mcp")
@@ -114,6 +115,8 @@ class RecognizerPatrol(commands.Cog):
         if not settings["recognizer_enabled"]:
             return
         today = grid.local_day(now)
+        if today.weekday() not in parse_days(settings["recognizer_days"]):
+            return
         starts = datetime.combine(today, time(settings["recognizer_hour"]), tzinfo=grid.ZONE)
         closes = starts + timedelta(hours=settings["recognizer_open_hours"])
         if starts <= now < closes and await db.quiz_for_day(guild.id, today.isoformat()) is None:

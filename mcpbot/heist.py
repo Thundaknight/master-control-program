@@ -1,8 +1,8 @@
 """Data Heist: the pure rules of the weekly cooperative vault (no Discord calls).
 
-The vault opens Monday at 9 AM Pacific with a seed of Cipher Shards from MCP, plus anything carried over from a failed
-heist. Members press "Add Ciphers" to stake their own Cipher Shards, up to a cap per member each week. Friday evening
-MCP rolls to crack it. The odds start at a base and go up for every crew member, to a maximum, so a bigger crew is
+The vault opens each week (Monday at 9 AM Pacific by default) with a seed of Cipher Shards from MCP, plus anything carried over from a failed
+heist. Members press "Add Ciphers" to stake their own Cipher Shards, up to a cap per member each week. On the crack day
+(Friday at 6 PM by default) MCP rolls to crack it. The odds start at a base and go up for every crew member, to a maximum, so a bigger crew is
 safer. A crack pays out a share of the whole vault (150% by default), split by how much each member staked. A failed
 crack loses the stakes and, by default, the whole vault (a setting can carry half or all of it over).
 """
@@ -64,9 +64,14 @@ def carry_after_fail(vault: int, mode: str) -> int:
     return 0
 
 
-def crack_at(monday: date, hour: int, zone: tzinfo) -> datetime:
-    """When the week's vault is cracked: Friday at `hour` local time."""
-    return datetime.combine(monday + timedelta(days=CRACK_WEEKDAY), time(hour), tzinfo=zone)
+def crack_at(start: date, hour: int, zone: tzinfo, open_day: int = 0, crack_day: int = CRACK_WEEKDAY,
+             open_hour: int = 9) -> datetime:
+    """When the vault that opened on `start` (an `open_day`) is cracked: the next `crack_day` at `hour`, within a
+    week. The same day as the opening means a week later, unless the crack hour comes after the opening hour."""
+    offset = (crack_day - open_day) % 7
+    if offset == 0 and hour <= open_hour:
+        offset = 7
+    return datetime.combine(start + timedelta(days=offset), time(hour), tzinfo=zone)
 
 
 def stake_problem(amount: int, already: int, cap: int, balance: int) -> Optional[str]:

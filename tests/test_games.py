@@ -386,3 +386,135 @@ def test_solving_every_round_of_a_week_pays_rank_2_and_up():
             task.cancel()
         await db.close()
     run(go())
+
+
+def test_surge_schedule_rules():
+    zone = grid.ZONE
+    thursday_6pm = 3, 18
+    # Wednesday Dec 16: the running week started Thursday Dec 10.
+    assert surge.current_start(local(2026, 12, 16, 12), *thursday_6pm, zone) == date(2026, 12, 10)
+    # Thursday Dec 17 before 6 PM: still last week's; from 6 PM the new week.
+    assert surge.current_start(local(2026, 12, 17, 17, 59), *thursday_6pm, zone) == date(2026, 12, 10)
+    assert surge.current_start(local(2026, 12, 17, 18), *thursday_6pm, zone) == date(2026, 12, 17)
+    assert surge.current_start(local(2026, 12, 14, 9), 0, 9, zone) == date(2026, 12, 14)
+    assert surge.schedule_text(3, 18) == "Thursday at 6 PM Pacific"
+    assert [surge.hour_text(h) for h in (0, 9, 12, 23)] == ["midnight", "9 AM", "noon", "11 PM"]
+    goals = surge.goals_for("both", 500, 2400)
+    assert surge.goals_text(goals) == "500 messages and 40 voice hours"
+    assert not surge.all_hit({"messages": 600, "voice": 2000}, goals)
+    assert surge.all_hit({"messages": 500, "voice": 2400}, goals)
+    assert surge.overall_percent({"messages": 500, "voice": 1200}, goals) == 50
+    assert surge.kind_for_week("both", date(2026, 12, 14)) == "both"
+    assert "both goals" in surge.how_it_works("both", 10, 20, date(2026, 12, 17))
+    assert "by the end of Wednesday" in surge.how_it_works("voice", 10, 20, date(2026, 12, 17))
+
+
+def test_surge_on_a_thursday_evening_with_both_goals():
+    async def go():
+        bot, guild, channel = await setup()
+        db = bot.db
+        for key, value in (("surge_enabled", 1), ("surge_kind", "both"), ("surge_messages", 10),
+                           ("surge_voice_hours", 1), ("surge_start_day", 3), ("surge_hour", 18)):
+            await db.set_setting(guild.id, key, value)
+        cog = surge_cog.EnergySurge(bot)
+        # Enabled on a Wednesday: the week that started last Thursday ends tonight, so it posts that one.
+        await cog.tick(guild, now=local(2026, 12, 16, 12).astimezone(timezone.utc))
+        assert (await db.surge_for_week(guild.id, "2026-12-10")) is not None
+        await cog.tick(guild, now=local(2026, 12, 17, 17).astimezone(timezone.utc))     # Thursday 5 PM: too early
+        assert await db.surge_for_week(guild.id, "2026-12-17") is None
+        await cog.tick(guild, now=local(2026, 12, 17, 18, 5).astimezone(timezone.utc))
+        row = await db.surge_for_week(guild.id, "2026-12-17")
+        assert row["kind"] == "both" and row["target"] == 10 and row["voice_target"] == 60
+        assert (await db.surge_for_week(guild.id, "2026-12-10"))["closed"] == 1
+        post = channel.messages[row["message_id"]].embed
+        assert "10 messages and 1 voice hour" in post.description
+        progress = next(f.value for f in post.fields if f.name == "Progress")
+        assert progress.count("%") == 2
+
+        guild.add_member(7)
+        await db.add_activity(guild.id, 7, 60, "2026-12-18", messages=12, energy=36)
+        await cog.tick(guild, now=local(2026, 12, 18, 12).astimezone(timezone.utc))
+        assert (await db.get_surge(row["id"]))["hit_at"] is None           # messages done, voice not yet
+        await db.add_activity(guild.id, 7, 60, "2026-12-23", voice_minutes=60)
+        await cog.tick(guild, now=local(2026, 12, 23, 12).astimezone(timezone.utc))
+        assert (await db.get_surge(row["id"]))["hit_at"] is not None
+        await cog.tick(guild, now=local(2026, 12, 24, 18, 5).astimezone(timezone.utc))
+        assert (await db.get_surge(row["id"]))["paid_count"] == 1
+        assert (await db.get_member(guild.id, 7))["cipher_shards"] == 10
+        await db.close()
+    run(go())
+
+
+def test_moving_the_start_day_lets_the_running_surge_finish():
+    async def go():
+        bot, guild, channel = await setup()
+        db = bot.db
+        await db.set_setting(guild.id, "surge_enabled", 1)
+        cog = surge_cog.EnergySurge(bot)
+        await cog.tick(guild, now=local(2026, 12, 14, 9, 5).astimezone(timezone.utc))        # Monday's surge
+        await db.set_setting(guild.id, "surge_start_day", 3)                                  # now Thursdays
+        await cog.tick(guild, now=local(2026, 12, 17, 9, 5).astimezone(timezone.utc))
+        monday = await db.surge_for_week(guild.id, "2026-12-14")
+        assert monday["closed"] == 0 and await db.surge_for_week(guild.id, "2026-12-17") is None
+        await cog.tick(guild, now=local(2026, 12, 21, 9, 5).astimezone(timezone.utc))       # Monday's week ends
+        assert (await db.get_surge(monday["id"]))["closed"] == 1
+        await cog.tick(guild, now=local(2026, 12, 24, 9, 5).astimezone(timezone.utc))       # next Thursday
+        assert await db.surge_for_week(guild.id, "2026-12-24") is not None
+        await db.close()
+    run(go())
+
+
+def test_heist_open_and_crack_days_are_settings():
+    assert heist.crack_at(date(2026, 12, 19), 20, grid.ZONE, open_day=5, crack_day=2, open_hour=9) == \
+        local(2026, 12, 23, 20)                                 # Saturday vault, cracked Wednesday 8 PM
+    assert heist.crack_at(date(2026, 12, 14), 9, grid.ZONE, open_day=0, crack_day=0, open_hour=9) == \
+        local(2026, 12, 21, 9)                                  # same day and hour: a week later
+
+    async def go():
+        bot, guild, channel = await setup()
+        db = bot.db
+        for key, value in (("heist_enabled", 1), ("heist_open_day", 5), ("heist_open_hour", 10),
+                           ("heist_crack_day", 2), ("heist_crack_hour", 20)):
+            await db.set_setting(guild.id, key, value)
+        cog = heist_cog.DataHeist(bot)
+        await cog.tick(guild, now=local(2026, 12, 19, 9).astimezone(timezone.utc))       # Saturday 9 AM: not yet
+        assert not await db.open_heists(guild.id)
+        await cog.tick(guild, now=local(2026, 12, 19, 10, 5).astimezone(timezone.utc))
+        row = await db.heist_for_week(guild.id, "2026-12-19")
+        assert datetime.fromisoformat(row["crack_at"]) == local(2026, 12, 23, 20)
+        await db.set_setting(guild.id, "heist_crack_hour", 22)             # doesn't move the running vault
+        await cog.tick(guild, now=local(2026, 12, 23, 20, 1).astimezone(timezone.utc))
+        assert (await db.get_heist(row["id"]))["status"] == "empty"
+        await cog.tick(guild, now=local(2026, 12, 24, 12).astimezone(timezone.utc))      # no second vault this week
+        assert len(await db.recent_heists(guild.id)) == 1
+        await db.close()
+    run(go())
+
+
+def test_glitch_and_quiz_only_on_their_days():
+    async def go():
+        bot, guild, channel = await setup()
+        db = bot.db
+        await db.set_setting(guild.id, "glitch_enabled", 1)
+        await db.set_setting(guild.id, "glitch_days", "5,6")                 # weekends only
+        hunt = glitch_cog.GlitchHunt(bot)
+        await hunt.tick(guild, now=local(2026, 12, 15, 8).astimezone(timezone.utc))      # Tuesday
+        assert await db.upcoming_glitches(guild.id) == []
+        await hunt.tick(guild, now=local(2026, 12, 19, 8).astimezone(timezone.utc))      # Saturday
+        assert len(await db.upcoming_glitches(guild.id)) == 2
+
+        await db.set_setting(guild.id, "recognizer_enabled", 1)
+        await db.set_setting(guild.id, "recognizer_days", "0")              # Mondays only
+        quiz = recognizer_cog.RecognizerPatrol(bot)
+        started = []
+
+        async def fake_start(g, now=None, **kw):
+            started.append(now)
+            return "ok"
+        quiz.start = fake_start
+        await quiz.tick(guild, now=local(2026, 12, 15, 18, 5).astimezone(timezone.utc))   # Tuesday
+        assert started == []
+        await quiz.tick(guild, now=local(2026, 12, 21, 18, 5).astimezone(timezone.utc))   # Monday
+        assert len(started) == 1
+        await db.close()
+    run(go())

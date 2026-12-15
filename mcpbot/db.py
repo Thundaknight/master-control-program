@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -559,8 +559,24 @@ _SCHEMA_V10 = """
 ALTER TABLE mutes ADD COLUMN lifted_at TEXT;
 """
 
+# v11: Energy Surge's week can start on any day, posting at any hour (Thunder, 2026-12-15). 0 = Monday. A "both"
+# week needs the messages goal (target) and the voice goal (voice_target, in minutes). The other new games get the
+# same day and hour choices: Glitch Hunt and Recognizer Patrol pick their days, Data Heist its open and crack day and
+# hour. A vault keeps the crack time it opened with (crack_at), so a settings change never moves a running heist.
+_SCHEMA_V11 = """
+ALTER TABLE settings ADD COLUMN surge_start_day INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN surge_hour INTEGER NOT NULL DEFAULT 9;
+ALTER TABLE surges ADD COLUMN voice_target INTEGER;
+ALTER TABLE settings ADD COLUMN glitch_days TEXT NOT NULL DEFAULT '0,1,2,3,4,5,6';
+ALTER TABLE settings ADD COLUMN recognizer_days TEXT NOT NULL DEFAULT '0,1,2,3,4,5,6';
+ALTER TABLE settings ADD COLUMN heist_open_day INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN heist_open_hour INTEGER NOT NULL DEFAULT 9;
+ALTER TABLE settings ADD COLUMN heist_crack_day INTEGER NOT NULL DEFAULT 4;
+ALTER TABLE heists ADD COLUMN crack_at TEXT;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
-              9: _SCHEMA_V9, 10: _SCHEMA_V10}
+              9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -591,6 +607,11 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "rename_ai_check": 0,
     "rename_immune_role_id": None,
     "glitch_enabled": 0,
+    "glitch_days": "0,1,2,3,4,5,6",
+    "recognizer_days": "0,1,2,3,4,5,6",
+    "heist_open_day": 0,
+    "heist_open_hour": 9,
+    "heist_crack_day": 4,
     "glitch_per_day": 2,
     "glitch_start_hour": 10,
     "glitch_end_hour": 22,
@@ -600,6 +621,8 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "surge_enabled": 0,
     "surge_channel_id": None,
     "surge_kind": "alternate",
+    "surge_start_day": 0,
+    "surge_hour": 9,
     "surge_messages": 500,
     "surge_voice_hours": 40,
     "surge_payout": 10,
@@ -1412,10 +1435,11 @@ class Database:
 
     # ---- Energy Surge ---------------------------------------------------------------------------
     async def create_surge(self, server_id: int, week: str, kind: str, target: int, payout: int,
-                           min_energy: int) -> Optional[int]:
+                           min_energy: int, voice_target: Optional[int] = None) -> Optional[int]:
         cur = await self.conn.execute(
-            "INSERT INTO surges (server_id, week, kind, target, payout, min_energy) VALUES (?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT DO NOTHING", (server_id, week, kind, target, payout, min_energy))
+            "INSERT INTO surges (server_id, week, kind, target, payout, min_energy, voice_target) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            (server_id, week, kind, target, payout, min_energy, voice_target))
         await self.conn.commit()
         return cur.lastrowid if cur.rowcount else None
 
@@ -1474,7 +1498,7 @@ class Database:
         return await self._all("SELECT * FROM heists WHERE server_id = ? ORDER BY week DESC LIMIT ?", (server_id, limit))
 
     async def update_heist(self, heist_id: int, **fields: Any) -> None:
-        allowed = {"channel_id", "message_id", "chance", "roll", "payout_total", "carry_out", "resolved_at"}
+        allowed = {"channel_id", "message_id", "chance", "roll", "payout_total", "carry_out", "resolved_at", "crack_at"}
         bad = set(fields) - allowed
         if bad:
             raise ValueError(f"unknown heist fields {bad}")

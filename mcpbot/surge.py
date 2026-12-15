@@ -1,25 +1,62 @@
 """Energy Surge: the pure rules of the weekly server goal (no Discord calls).
 
-Every Monday at 9 AM Pacific a surge posts with one goal for the Monday-to-Sunday week: a number of messages, or a
+Every week a surge posts with one goal for the next seven days: a number of messages, or a
 number of hours in voice. The goal type alternates each week by default. Progress counts the same messages and voice
 minutes that earn Energy, so cooldowns and channels that earn no Energy apply here too.
 
 If the server reaches the goal, everyone who earned at least the "active" amount of Energy that week gets the payout
-in Cipher Shards, paid when the week closes (at the next Monday post), so people active late in the week count too.
+in Cipher Shards, paid when the week closes (at the next surge's post), so people active late in the week count too.
+
+The admin picks the day the surge week starts and the hour it posts (Monday at 9 AM Pacific by default). The week
+counts that day and the six after it, and closes when the next surge posts.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Optional
 
+DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 KINDS = ("messages", "voice")
-SETTING_KINDS = ("alternate", "messages", "voice")
+SETTING_KINDS = ("alternate", "messages", "voice", "both")   # both: the week needs both goals
 BAR_CELLS = 20
+
+
+def posts_at(start: date, hour: int, zone: tzinfo) -> datetime:
+    """When the surge for the week starting on `start` posts."""
+    return datetime.combine(start, time(hour), tzinfo=zone)
+
+
+def current_start(now: datetime, start_day: int, hour: int, zone: tzinfo) -> date:
+    """The first day of the surge week running at `now`: the latest `start_day` (0 = Monday) whose post time has
+    passed."""
+    today = now.astimezone(zone).date()
+    start = today - timedelta(days=(today.weekday() - start_day) % 7)
+    if now < posts_at(start, hour, zone):
+        start -= timedelta(days=7)
+    return start
+
+
+def last_day(start: date) -> date:
+    return start + timedelta(days=6)
+
+
+def hour_text(hour: int) -> str:
+    """9 -> "9 AM", 0 -> "midnight", 12 -> "noon", 18 -> "6 PM"."""
+    if hour == 0:
+        return "midnight"
+    if hour == 12:
+        return "noon"
+    return f"{hour % 12 or 12} {'AM' if hour < 12 else 'PM'}"
+
+
+def schedule_text(start_day: int, hour: int) -> str:
+    """"Monday at 9 AM Pacific"."""
+    return f"{DAY_NAMES[start_day % 7]} at {hour_text(hour)} Pacific"
 
 
 def kind_for_week(setting: str, monday: date) -> str:
     """The goal type for the week starting `monday`. "alternate" switches every week (by ISO week number)."""
-    if setting in KINDS:
+    if setting in KINDS or setting == "both":
         return setting
     return KINDS[monday.isocalendar()[1] % 2]
 
@@ -31,6 +68,28 @@ def target_for(kind: str, messages_goal: int, voice_hours_goal: int) -> int:
 
 def progress_of(kind: str, messages: int, voice_minutes: int) -> int:
     return messages if kind == "messages" else voice_minutes
+
+
+def goals_for(kind: str, target: int, voice_target: Optional[int] = None) -> dict[str, int]:
+    """A surge's goals by unit: {"messages": 500}, {"voice": 2400} (minutes), or both for a "both" week, where
+    `target` is the messages goal and `voice_target` the voice minutes."""
+    if kind == "both":
+        return {"messages": target, "voice": voice_target or 1}
+    return {kind: target}
+
+
+def goals_text(goals: dict[str, int]) -> str:
+    """"500 messages and 40 voice hours"."""
+    return " and ".join(amount_text(k, t) for k, t in goals.items())
+
+
+def all_hit(progress: dict[str, int], goals: dict[str, int]) -> bool:
+    return all(progress.get(k, 0) >= t for k, t in goals.items())
+
+
+def overall_percent(progress: dict[str, int], goals: dict[str, int]) -> int:
+    """For a "both" week, the slower of the two goals."""
+    return min(percent(progress.get(k, 0), t) for k, t in goals.items())
 
 
 def amount_text(kind: str, amount: int) -> str:
@@ -65,13 +124,16 @@ def eligible(energy_by_member: dict[int, int], min_energy: int) -> list[int]:
     return sorted(uid for uid, e in energy_by_member.items() if e >= max(1, min_energy))
 
 
-def how_it_works(kind: str, payout: int, min_energy: int) -> str:
-    what = "messages that earn Energy" if kind == "messages" else "minutes in voice that earn Energy"
+def how_it_works(kind: str, payout: int, min_energy: int, start: Optional[date] = None) -> str:
+    what = {"messages": "messages that earn Energy", "voice": "minutes in voice that earn Energy"}.get(
+        kind, "messages and minutes in voice that earn Energy")
+    goal = "both goals" if kind == "both" else "the goal"
+    end = f"by the end of {DAY_NAMES[last_day(start).weekday()]}" if start else "by the end of the week"
     return (
         f"1. The whole server works together. Every one of your {what} this week counts.\n"
-        f"2. If the server hits the goal by Sunday night, everyone who earned at least **{min_energy}** Energy this "
+        f"2. If the server hits {goal} {end}, everyone who earned at least **{min_energy}** Energy this "
         f"week gets **{payout}** Cipher Shards.\n"
-        "3. Payouts land when next week's surge posts on Monday morning."
+        "3. Payouts land when next week's surge posts."
     )
 
 
