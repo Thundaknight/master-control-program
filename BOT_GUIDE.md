@@ -6,6 +6,11 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-15, logo:** the admin page header says **Master Control Program** and shows the MCP logo
+  (the purple program in the gold circuit ring, with its background made transparent). The logo is also the
+  browser tab icon. Both are served from `mcpbot/data/` at `/logo.png` and `/favicon.png`, no login needed.
+  On phones the header stays on one line: your name is hidden and Log out sits beside the logo.
+
 - **2026-12-15, /ciphers:** `/shards balance` and `/shards top` are replaced by one command, `/ciphers`, which
   shows your own Cipher Shards. The web page's Members and Game tables say "Ciphers", and bot replies say
   "Cipher Shards" instead of "shards". The admin command `/mcp game shards` is now `/mcp game ciphers`. The old

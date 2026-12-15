@@ -179,3 +179,15 @@ def test_game_has_settings_and_plays_views():
         await client.close()
         await bot.db.close()
     run(go())
+
+
+def test_logo_and_favicon_are_served_without_login():
+    async def go():
+        bot, guild, client, csrf = await client_for()
+        client.session.cookie_jar.clear()
+        for path in ("/logo.png", "/favicon.png", "/favicon.ico"):
+            resp = await client.get(path)
+            assert resp.status == 200 and (await resp.read())[:4] == b"\x89PNG", path
+        await client.close()
+        await bot.db.close()
+    run(go())

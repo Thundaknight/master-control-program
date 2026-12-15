@@ -167,6 +167,7 @@ a{color:var(--link)} a:hover{color:#fff}
 header.top{background:linear-gradient(180deg,var(--panel2),var(--panel));border-bottom:1px solid var(--line);box-shadow:inset 0 -1px 0 rgba(255,255,255,.03),0 10px 30px rgba(0,0,0,.35)}
 .wrap{max-width:1240px;margin:0 auto;padding-left:clamp(16px,4vw,40px);padding-right:clamp(16px,4vw,40px)}
 .bar{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;padding-top:18px;padding-bottom:14px}
+.brand .logo{flex:none;border-radius:50%;filter:drop-shadow(0 0 8px rgba(255,190,70,.25))}
 .brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--ink)}
 .brand b{display:block;font:600 19px var(--hfont);letter-spacing:-.01em;color:#fff}
 .brand span{font-size:14px;color:var(--muted)}
@@ -249,7 +250,8 @@ box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 -12px 18px rgba(0,0,0,.18
 @media (min-width:900px){nav.tabs{flex-wrap:wrap;overflow:visible}}
 @media (max-width:700px){
 main{padding-top:24px;padding-bottom:48px} h2{margin-top:32px}
-.bar{padding-top:12px;padding-bottom:8px} .who{gap:10px}
+.bar{padding-top:12px;padding-bottom:8px;flex-wrap:nowrap;gap:10px} .who{gap:10px;font-size:0} .who button{font-size:14px;padding:0 12px}
+.brand{gap:10px} .brand .logo{width:36px;height:36px} .brand b{font-size:16px} .brand span{font-size:13px}
 nav.tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;justify-content:space-between;gap:0;margin:0 -4px}
 nav.tabs a{padding:0 4px;font-size:14px} nav.tabs a::before{display:none}
 nav.subtabs{width:auto;-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
@@ -333,14 +335,14 @@ def table(table_id: str, headers: list[tuple[str, Optional[str]]], rows: list[li
     return f'{box}<table class="sortable" id="{table_id}"><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table>'
 
 
-LOGO = ('<svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><g fill="none" stroke="#D6DEE8" stroke-width="2">'
-        '<circle cx="17" cy="17" r="15"/><circle cx="17" cy="17" r="7"/><path d="M17 2v8M17 24v8M2 17h8M24 17h8"/></g></svg>')
+LOGO = '<img class="logo" src="/logo.png" width="44" height="44" alt="">'
+ASSETS = os.path.join(os.path.dirname(__file__), "data")
 
 
 def page(title: str, body: str, session: Optional[dict] = None, secret: str = "", server_name: str = "",
          nav: str = "") -> web.Response:
     """A whole page. `nav` is the tab bar's links, shown under the header when a server is open."""
-    brand = (f'<a class="brand" href="/">{LOGO}<span><b>Master Control</b>'
+    brand = (f'<a class="brand" href="/">{LOGO}<span><b>Master Control Program</b>'
              f'<span>{e(server_name or "Stormburst Network")}</span></span></a>')
     who = ""
     if session:
@@ -349,7 +351,7 @@ def page(title: str, body: str, session: Optional[dict] = None, secret: str = ""
                '<button class="plain">Log out</button></form></div>')
     tabs = f'<nav class="tabs" aria-label="Sections">{nav}</nav>' if nav else ""
     text = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
-            f'content="width=device-width,initial-scale=1"><title>{e(title)} · Master Control Program</title>{FONTS}'
+            f'content="width=device-width,initial-scale=1"><title>{e(title)} · Master Control Program</title><link rel="icon" type="image/png" href="/favicon.png">{FONTS}'
             f'<style>{CSS}</style></head><body><header class="top"><div class="wrap"><div class="bar">{brand}{who}</div>'
             f'{tabs}</div></header><main class="wrap">{body}</main><script>{JS}</script></body></html>')
     return web.Response(text=text, content_type="text/html", headers={
@@ -661,6 +663,7 @@ class WebApp:
             web.get("/callback", self.callback),
             web.post("/logout", self.logout),
             web.get("/healthz", self.health),
+            web.get("/logo.png", self.asset), web.get("/favicon.png", self.asset), web.get("/favicon.ico", self.asset),
             web.get("/s/{sid}", self.tab),
             web.get("/s/{sid}/{tab}", self.tab),
             web.post("/s/{sid}/save/{section}", self.save_section),
@@ -798,6 +801,11 @@ class WebApp:
 
     async def health(self, request: web.Request) -> web.StreamResponse:
         return web.Response(text="ok")
+
+    async def asset(self, request: web.Request) -> web.StreamResponse:
+        """The logo and the browser tab icon. No login needed: the login page shows them too."""
+        name = "logo.png" if request.path == "/logo.png" else "favicon.png"
+        return web.FileResponse(os.path.join(ASSETS, name), headers={"Cache-Control": "public, max-age=86400"})
 
     # ---- pages ----
     async def home(self, request: web.Request) -> web.StreamResponse:
