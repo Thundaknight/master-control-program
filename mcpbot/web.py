@@ -597,8 +597,9 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("game_enabled", "Decrypt the Grid", "Post a round every day at noon Pacific.", "bool"),
         ("game_channel_id", "Game channel", "Also where the other games post unless they have their own channel.",
          "post"),
-        ("streak_reward", "Cipher Streak reward", "Cipher Shards every member at Rank 2 and up gets when every round "
-         "from Monday to Sunday is solved. 0 turns the Cipher Streak off.", "int:0:10000"),
+        ("streak_enabled", "Cipher Streak", "Pay everyone at Rank 2 and up when every round from Monday to Sunday "
+         "is solved.", "bool"),
+        ("streak_reward", "Cipher Streak reward", "Cipher Shards each of them gets.", "int:0:10000"),
     ],
     "glitch": [
         ("glitch_enabled", "Glitch Hunt", "Post Capture buttons at random times each day.", "bool"),

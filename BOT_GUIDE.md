@@ -7,8 +7,8 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 ## Changelog
 
 - **2026-12-15, five more games:** Glitch Hunt, Energy Surge, Data Heist, Recognizer Patrol and the Cipher
-  Streak, all paid in Cipher Shards, each with its own page under **Games** on the admin page (all off
-  until turned on there, except the Cipher Streak, which is on with Decrypt the Grid). Schema v7 adds
+  Streak, all paid in Cipher Shards, each with its own switch under **Games** on the admin page (the Cipher
+  Streak's is on the Decrypt the Grid page). All five are off until turned on there. Schema v7 adds
   their settings and tables. New member commands: `/recognizer optout` and `/recognizer optin`. See
   "More games" below for the rules.
 
@@ -250,8 +250,8 @@ the game channel otherwise. Every number below is a setting on its page under **
   it posts; the database keeps only the message's ids and author.
 - **Cipher Streak:** when every Decrypt the Grid round from Monday to Sunday is solved (by anyone),
   everyone at Rank 2 and up who's still in the server gets 10 Cipher Shards, paid the moment Sunday's
-  round is solved. The round's post shows the streak so far. Set the reward to 0 on the Decrypt the Grid
-  page to turn it off.
+  round is solved. The round's post shows the streak so far. Turn it on with the Cipher Streak switch on
+  the Decrypt the Grid page (off by default).
 
 ## Renames
 
