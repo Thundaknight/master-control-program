@@ -6,6 +6,14 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-15, Decrypt the Grid flow:** the round's post now has a **How to play** section with the
+  rules and how to guess. Hints are no longer written into the post: each hint is its own embed in the
+  game channel (with the new reward and a link back to the round), and hints are deleted once someone
+  wins or the round closes. When someone wins, the **Transmit guess** button is greyed out until the
+  next round instead of disappearing, the channel gets a "Grid decrypted" embed naming the winner and how
+  many times they've won, and the winner privately sees the shards and Energy they won and their new
+  Cipher Shard total. Schema v5 keeps each round's hint message ids so they can be removed after a restart.
+
 - **2026-12-14, web page restyle and phones:** the admin page now has a dark metallic "Liquid Chrome"
   look: graphite black with polished silver headings, buttons and rank band, in Sora and Manrope. It
   replaces the Tron Legacy colours; the layout and top tabs stay the same. On phones the tab bar scrolls
@@ -125,10 +133,17 @@ channel, in the layout of Frostgate's Weather Station:
 
 - At noon Pacific a scrambled word from the list (196 built-in network and Grid words with clues) is
   posted in the game channel. Words aren't reused for 90 days.
-- Press **Transmit guess** and type the word. Wrong guesses get a private "Decryption failed" with how
-  many letters are in the right place. One guess per member every 30 seconds.
-- Hints: the first letter after 2 hours, a clue after 4 hours, the last letter after 6 hours. The post
-  shows the next hint as a Discord timestamp.
+- The round's post shows the cipher, the length, the current reward and a **How to play** section.
+- Press **Transmit guess** and type the word in the window that opens. Every guess gets a reply only the
+  guesser can see; wrong ones say how many letters are in the right place. One guess per member every
+  30 seconds: pressing the button sooner gives a private "recharging" note with when to try again.
+- Hints: the first letter after 2 hours, a clue after 4 hours, the last letter after 6 hours. Each hint
+  is its own embed in the game channel with the new reward and a link back to the round. The round's
+  post shows when the next hint is due as a Discord timestamp. Hints are deleted
+  when someone wins or the round closes.
+- When someone wins, the round's post shows the word and the winner, and its button is greyed out until
+  the next round posts. The channel gets a "Grid decrypted" embed with the winner and how many times
+  they've won (no ping). The winner privately sees the shards and Energy they won and their new total.
 - The first right guess wins a base of **4** Cipher Shards (3, 2 or 1 with one, two or three hints
   showing) times the winner's rank multiplier: x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8
   and x5 from Rank 9 (with no hints: 4, 8, 12, 16 or 20 shards), plus **5** on a member's third win in
@@ -230,7 +245,8 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 | Images don't earn the media bonus | Message Content Intent is off. |
 | Voice time isn't counting | Voice Energy needs two people in the channel, unmuted and undeafened, not in the AFK channel or an excluded channel. |
 | No Telemetry post | `/mcp report test`. A day with no activity posts nothing. Is the channel set and can MCP post there? |
-| Decrypt the Grid button says "closed" | That round ended; the newest post has the live button. |
+| Decrypt the Grid button says "closed" or is greyed out | That round ended; the newest post has the live button. |
+| Old Decrypt hints didn't disappear | MCP deletes only the hints it saved. If a hint was posted but couldn't be saved (rare), delete it by hand. |
 | `/rename` says it can't change the nickname | MCP needs Manage Nicknames and its role above the member's roles. |
 | Web page "Login failed" | The redirect in the developer portal must be exactly `WEB_BASE_URL/callback`. |
 | `Conflict. The container name "/master-control-program" is already in use` | A container from another compose project has the name. Run `docker rm -f master-control-program` once, then `docker compose up -d --build`. |

@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -253,7 +253,13 @@ ALTER TABLE voice_sessions ADD COLUMN category_id INTEGER;
 ALTER TABLE voice_sessions ADD COLUMN channel_name TEXT;
 """
 
-MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4}
+# v5: Decrypt the Grid hints are their own posts in the game channel, removed when the round ends. Their
+# message ids are kept (space separated) so they can be removed after a restart too.
+_SCHEMA_V5 = """
+ALTER TABLE word_rounds ADD COLUMN hint_message_ids TEXT;
+"""
+
+MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -693,7 +699,7 @@ class Database:
         )
 
     async def update_round(self, round_id: int, **fields: Any) -> None:
-        allowed = {"channel_id", "message_id", "hints_revealed", "clue", "closed", "shards_awarded"}
+        allowed = {"channel_id", "message_id", "hints_revealed", "clue", "closed", "shards_awarded", "hint_message_ids"}
         bad = set(fields) - allowed
         if bad:
             raise ValueError(f"unknown round fields {bad}")

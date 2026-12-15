@@ -67,6 +67,18 @@ def test_clue_safety():
     assert rules.safe_clue("", "DISC") is None
 
 
+def test_hint_text_and_win_lines():
+    assert rules.hint_title(3) == "Hint 3 of 3: last letter"
+    assert rules.hint_body(1, "CIPHER", "x") == "`C _ _ _ _ _`"
+    assert rules.hint_body(2, "CIPHER", "Scrambles") == "*Scrambles*"
+    assert rules.hint_body(3, "CIPHER", None) == "`C _ _ _ _ R`"
+    assert rules.wins_line(1) == "This is their first win!"
+    assert rules.wins_line(4) == "They have now won **4** times."
+    nxt = rules.next_round_at(date(2026, 12, 14), cog.grid.ZONE)
+    assert nxt.isoformat() == "2026-12-15T12:00:00-07:00"
+    assert f"<t:{int(nxt.timestamp())}:R>" in rules.how_to_play(nxt)
+
+
 def test_feedback():
     assert rules.letter_feedback("GRIP", "GRID") == "3 of 4 letters are in the right place."
     assert rules.letter_feedback("GR", "GRID") == "The key is 4 letters long."
@@ -74,20 +86,26 @@ def test_feedback():
 
 # ---- the cog -------------------------------------------------------------------------------------
 class Message:
-    def __init__(self, id, embed=None, view=None):
-        self.id, self.embed, self.view = id, embed, view
+    def __init__(self, id, embed=None, view=None, channel=None):
+        self.id, self.embed, self.view, self.channel = id, embed, view, channel
 
     async def edit(self, embed=None, view=None):
         self.embed, self.view = embed, view
+
+    async def delete(self):
+        self.channel.deleted.append(self.id)
+        del self.channel.messages[self.id]
 
 
 class GameChannel(FakeChannel):
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
-        self.messages = {}
+        self.messages, self.deleted = {}, []
+        self.next_id = 500
 
     async def send(self, content=None, embed=None, view=None, **kw):
-        msg = Message(len(self.messages) + 500, embed, view)
+        self.next_id += 1
+        msg = Message(self.next_id, embed, view, self)
         self.messages[msg.id] = msg
         self.sent.append(content if embed is None else embed)
         return msg
@@ -135,7 +153,8 @@ def test_round_starts_once_and_closes_the_last_one():
         first = await bot.db.get_round(first["id"])
         assert first["closed"] == 1
         old = channel.messages[first["message_id"]]
-        assert old.view is None and "CIPHER" in old.embed.description
+        assert "CIPHER" in old.embed.description
+        assert [b.disabled for b in old.view.children] == [True]          # greyed out, not removed
         assert len(await bot.db.open_rounds()) == 1
         await bot.db.close()
     run(go())
@@ -149,6 +168,10 @@ def test_wrong_then_right_guess_pays_shards_xp_and_promotes():
         player = guild.add_member(7, roles=[guild.get_role(1001)])
         await bot.db.ensure_member(guild.id, 7)
 
+        post = channel.messages[rnd["message_id"]].embed
+        rules_text = next(f.value for f in post.fields if f.name == "How to play")
+        assert "Transmit guess" in rules_text and "30 seconds" in rules_text and ":R>" in rules_text
+
         click = interaction(guild, player, rnd["message_id"])
         await game.open_guess(click)
         assert click.response.modal is not None
@@ -160,16 +183,31 @@ def test_wrong_then_right_guess_pays_shards_xp_and_promotes():
         early = interaction(guild, player)
         await game.handle_guess(early, rnd["id"], "cipher")
         assert "recharging" in early.response.sent[0]       # 30 s between guesses
+        again = interaction(guild, player, rnd["message_id"])
+        await game.open_guess(again)
+        assert again.response.modal is None and "recharging" in again.response.sent[0]
+
+        start = datetime.fromisoformat(rnd["started_at"])
+        await game.reveal_hints(guild, rnd, now=start + timedelta(hours=2, minutes=1))
+        hint_ids = cog.hint_ids(await bot.db.get_round(rnd["id"]))
+        assert len(hint_ids) == 1 and hint_ids[0] in channel.messages
 
         game.cooldowns.clear()
         right = interaction(guild, player)
         await game.handle_guess(right, rnd["id"], " Cipher ")
-        assert "Decrypted" in right.response.sent[0]
+        reply = right.response.sent[0]
+        assert "Decrypted" in reply and "**3** Cipher Shards" in reply and "now have **3**" in reply
         row = await bot.db.get_member(guild.id, 7)
-        assert row["cipher_shards"] == 4 and row["game_wins"] == 1 and row["xp"] == 20
+        assert row["cipher_shards"] == 3 and row["game_wins"] == 1 and row["xp"] == 20
         done = await bot.db.get_round(rnd["id"])
-        assert done["winner_id"] == 7 and done["guesses"] == 2
-        assert "decrypted **CIPHER**" in channel.sent[-1]
+        assert done["winner_id"] == 7 and done["guesses"] == 2 and done["hint_message_ids"] is None
+        assert channel.deleted == hint_ids                                 # hints removed on a win
+        main = channel.messages[rnd["message_id"]]
+        assert [b.disabled for b in main.view.children] == [True]
+        assert "locked until the next transmission" in main.embed.description
+        winner = channel.sent[-1]
+        assert winner.title == "🏆 Grid decrypted" and "<@7>" in winner.description
+        assert "first win" in winner.description
 
         late = interaction(guild, guild.add_member(8))
         await game.handle_guess(late, rnd["id"], "cipher")
@@ -192,7 +230,7 @@ def test_third_win_in_a_week_pays_the_streak_bonus():
                               (datetime(2026, 12, day, 20, tzinfo=timezone.utc).isoformat(), rnd["id"]))
             rnd = await bot.db.get_round(rnd["id"])
             result = await game.award(guild, player, rnd)
-        assert result[1] == 5 and result[0] == 17
+        assert result.bonus == 5 and result.shards == 17 and result.total_wins == 3
         assert (await bot.db.get_member(guild.id, 7))["cipher_shards"] == 41
         await bot.db.close()
     run(go())
@@ -207,8 +245,22 @@ def test_hints_reveal_on_the_clock_with_a_clue():
         await game.reveal_hints(guild, rnd, now=start + timedelta(hours=4, minutes=1))
         rnd = await bot.db.get_round(rnd["id"])
         assert rnd["hints_revealed"] == 2 and rnd["clue"] == "Scrambles a message"
+        ids = cog.hint_ids(rnd)
+        assert len(ids) == 2                                     # both missed hints post, one embed each
+        first, second = (channel.messages[i].embed for i in ids)
+        assert first.title == "📡 Hint 1 of 3: first letter" and "C _ _ _ _ _" in first.description
+        assert "Scrambles a message" in second.description and "**2** Cipher Shards" in second.description
+        assert f"/{rnd['message_id']})" in second.description    # links back to the round
         embed = channel.messages[rnd["message_id"]].embed
         hints = next(f.value for f in embed.fields if f.name == "Hints")
-        assert "C _ _ _ _ _" in hints and "Scrambles a message" in hints and ":R>" in hints
+        assert "2 of 3 posted below" in hints and ":R>" in hints
+        await game.reveal_hints(guild, rnd, now=start + timedelta(hours=4, minutes=6))
+        assert len(cog.hint_ids(await bot.db.get_round(rnd["id"]))) == 2   # nothing new due: no repost
+
+        # The next day's round closes this one and removes its hints.
+        await game.start_round(guild, today=date(2026, 12, 13))
+        assert channel.deleted == ids
+        old = channel.messages[rnd["message_id"]]
+        assert "transmission lost" in old.embed.title and old.view.children[0].disabled
         await bot.db.close()
     run(go())

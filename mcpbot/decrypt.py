@@ -5,13 +5,14 @@ the word in a pop-up. The first correct guess wins a base of 4 Cipher Shards (3,
 the winner's rank multiplier (x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from Rank 9).
 
 Hints come on a clock from the start of the round: the first letter after 2 hours, a clue after 4 hours and the
-last letter after 6 hours. A round stays open until it's solved or the next round starts.
+last letter after 6 hours. Each hint is its own post in the game channel, removed when the round ends. A round
+stays open until it's solved or the next round starts.
 """
 from __future__ import annotations
 
 import random
 import unicodedata
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta, tzinfo
 from importlib import resources
 from typing import Iterable, Optional
 
@@ -24,6 +25,8 @@ STREAK_BONUS = 5
 REUSE_DAYS = 90
 MIN_LEN, MAX_LEN = 4, 10
 GUESS_COOLDOWN = 30                    # seconds between one member's guesses
+ROUND_HOUR = 12                        # the round starts at noon, local time
+HINT_NAMES = ("first letter", "clue", "last letter")
 
 
 def load_words() -> list[tuple[str, Optional[str]]]:
@@ -103,6 +106,44 @@ def pattern(word: str, revealed: int) -> str:
     if revealed >= 3:
         shown.add(len(word) - 1)
     return " ".join(ch if i in shown else "_" for i, ch in enumerate(word))
+
+
+def hint_title(n: int) -> str:
+    """The heading of hint n (1-based): "Hint 2 of 3: clue"."""
+    return f"Hint {n} of {len(HINT_HOURS)}: {HINT_NAMES[n - 1]}"
+
+
+def hint_body(n: int, word: str, clue: Optional[str]) -> str:
+    """What hint n shows: the word's pattern for letter hints, the clue for hint 2."""
+    if n == 2:
+        return f"*{clue}*" if clue else "No clue today."
+    return f"`{pattern(word, n)}`"
+
+
+def how_to_play(next_round: datetime) -> str:
+    """The rules on the round's post. `next_round` is shown as a Discord timestamp."""
+    hours = ", ".join(str(h) for h in HINT_HOURS[:-1]) + f" and {HINT_HOURS[-1]}"
+    return (
+        "1. Unscramble the cipher to find the key word.\n"
+        "2. Press **Transmit guess** below and type your answer in the window that opens.\n"
+        f"3. You can guess once every {GUESS_COOLDOWN} seconds. Only you see the reply, with how many letters "
+        "are in the right place.\n"
+        "4. The first program to decrypt it wins Cipher Shards and Energy.\n"
+        f"5. Hints post in this channel after {hours} hours. Each one lowers the reward.\n"
+        f"6. The round stays open until someone decrypts it or the next transmission <t:{int(next_round.timestamp())}:R>."
+    )
+
+
+def next_round_at(day: date, zone: tzinfo) -> datetime:
+    """When the round after the one for `day` starts: noon the next local day."""
+    return datetime.combine(day + timedelta(days=1), time(ROUND_HOUR), tzinfo=zone)
+
+
+def wins_line(total_wins: int) -> str:
+    """For the public winner post: how many times the winner has won, this win included."""
+    if total_wins <= 1:
+        return "This is their first win!"
+    return f"They have now won **{total_wins}** times."
 
 
 def rank_multiplier(rank: int) -> int:
