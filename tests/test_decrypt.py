@@ -48,15 +48,17 @@ def test_hints_and_shards():
     start = datetime(2026, 12, 12, 20, tzinfo=timezone.utc)
     assert rules.hints_due(start, start + timedelta(hours=1, minutes=59)) == 0
     assert rules.hints_due(start, start + timedelta(hours=4)) == 2
-    assert rules.hints_due(start, start + timedelta(hours=30)) == 3
+    assert rules.hints_due(start, start + timedelta(hours=9, minutes=59)) == 3
+    assert rules.hints_due(start, start + timedelta(hours=30)) == 4
     assert rules.next_hint_at(start, 1) == start + timedelta(hours=4)
-    assert rules.next_hint_at(start, 3) is None
+    assert rules.next_hint_at(start, 3) == start + timedelta(hours=10)
+    assert rules.next_hint_at(start, 4) is None
     assert rules.pattern("CIPHER", 0) == "_ _ _ _ _ _"
     assert rules.pattern("CIPHER", 1) == "C _ _ _ _ _"
     assert rules.pattern("CIPHER", 3) == "C _ _ _ _ R"
     assert [rules.rank_multiplier(n) for n in range(1, 13)] == [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 5, 5]
     assert [rules.shards_for(n) for n in (1, 3, 6, 8, 10)] == [4, 8, 12, 16, 20]
-    assert [rules.shards_for(6, h) for h in range(5)] == [12, 9, 6, 3, 3]
+    assert [rules.shards_for(6, h) for h in range(6)] == [12, 9, 6, 3, 3, 3]
     assert [rules.streak_bonus(n) for n in (1, 2, 3, 4)] == [0, 0, 5, 0]
 
 
@@ -68,10 +70,16 @@ def test_clue_safety():
 
 
 def test_hint_text_and_win_lines():
-    assert rules.hint_title(3) == "Hint 3 of 3: last letter"
+    assert rules.hint_title(3) == "Hint 3 of 4: last letter"
     assert rules.hint_body(1, "CIPHER", "x") == "`C _ _ _ _ _`"
     assert rules.hint_body(2, "CIPHER", "Scrambles") == "*Scrambles*"
     assert rules.hint_body(3, "CIPHER", None) == "`C _ _ _ _ R`"
+    assert rules.hint_title(4) == "Hint 4 of 4: scrambled middle letters"
+    for seed in range(20):
+        middle = rules.middle_scrambled("CIPHER", seed)
+        assert sorted(middle) == sorted("IPHE") and middle != "IPHE"
+        body = rules.hint_body(4, "CIPHER", None, seed)
+        assert body.startswith(f"`C` `{' '.join(middle)}` `R`")
     assert rules.wins_line(1) == "This is their first win!"
     assert rules.wins_line(4) == "They have now won **4** times."
     nxt = rules.next_round_at(date(2026, 12, 14), cog.grid.ZONE)
@@ -169,6 +177,8 @@ def test_wrong_then_right_guess_pays_shards_xp_and_promotes():
         await bot.db.ensure_member(guild.id, 7)
 
         post = channel.messages[rnd["message_id"]].embed
+        key = next(f.value for f in post.fields if f.name == "Key")
+        assert key == "```_ _ _ _ _ _```" and "Cipher" not in [f.name for f in post.fields]   # length only
         rules_text = next(f.value for f in post.fields if f.name == "How to play")
         assert "Transmit guess" in rules_text and "30 seconds" in rules_text and ":R>" in rules_text
 
@@ -248,12 +258,14 @@ def test_hints_reveal_on_the_clock_with_a_clue():
         ids = cog.hint_ids(rnd)
         assert len(ids) == 2                                     # both missed hints post, one embed each
         first, second = (channel.messages[i].embed for i in ids)
-        assert first.title == "📡 Hint 1 of 3: first letter" and "C _ _ _ _ _" in first.description
+        assert first.title == "📡 Hint 1 of 4: first letter" and "C _ _ _ _ _" in first.description
         assert "Scrambles a message" in second.description and "**2** Cipher Shards" in second.description
         assert f"/{rnd['message_id']})" in second.description    # links back to the round
         embed = channel.messages[rnd["message_id"]].embed
         hints = next(f.value for f in embed.fields if f.name == "Hints")
-        assert "2 of 3 posted below" in hints and ":R>" in hints
+        assert "2 of 4 posted below" in hints and ":R>" in hints
+        key = next(f.value for f in embed.fields if f.name == "Key")
+        assert "C _ _ _ _ _" in key                               # the first-letter hint shows on the post too
         await game.reveal_hints(guild, rnd, now=start + timedelta(hours=4, minutes=6))
         assert len(cog.hint_ids(await bot.db.get_round(rnd["id"]))) == 2   # nothing new due: no repost
 

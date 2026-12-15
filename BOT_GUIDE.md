@@ -6,6 +6,11 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-15, Decrypt the Grid shows only the length:** the round's post no longer shows the scrambled
+  letters. Its **Key** line is one blank per letter, and letters fill in only as the letter hints drop.
+  A fourth hint at 10 hours shows the middle letters scrambled, between the first and last letter. The
+  reward stays at 1 base shard for that hint. The admin page preview and reward note match.
+
 - **2026-12-14, Decrypt the Grid views:** the game's page has two views. **Settings** holds the on/off
   switch, game channel, the round preview, Start today's round and the rewards. **Plays** holds Recent rounds
   and the word list; adding or removing a word returns you to Plays.
@@ -144,21 +149,23 @@ channel, in the layout of Frostgate's Weather Station:
 
 ## Decrypt the Grid and Cipher Shards
 
-- At noon Pacific a scrambled word from the list (196 built-in network and Grid words with clues) is
+- At noon Pacific a round for a word from the list (196 built-in network and Grid words with clues) is
   posted in the game channel. Words aren't reused for 90 days.
-- The round's post shows the cipher, the length, the current reward and a **How to play** section.
+- The round's post shows only the word's length (one blank per letter), the current reward and a **How
+  to play** section. The first and last letters fill in on the post once their hints drop.
 - Press **Transmit guess** and type the word in the window that opens. Every guess gets a reply only the
   guesser can see; wrong ones say how many letters are in the right place. One guess per member every
   30 seconds: pressing the button sooner gives a private "recharging" note with when to try again.
-- Hints: the first letter after 2 hours, a clue after 4 hours, the last letter after 6 hours. Each hint
+- Hints: the first letter after 2 hours, a clue after 4 hours, the last letter after 6 hours, and the
+  middle letters scrambled (between the first and last letter) after 10 hours. Each hint
   is its own embed in the game channel with the new reward and a link back to the round. The round's
   post shows when the next hint is due as a Discord timestamp. Hints are deleted
   when someone wins or the round closes.
 - When someone wins, the round's post shows the word and the winner, and its button is greyed out until
   the next round posts. The channel gets a "Grid decrypted" embed with the winner and how many times
   they've won (no ping). The winner privately sees the shards and Energy they won and their new total.
-- The first right guess wins a base of **4** Cipher Shards (3, 2 or 1 with one, two or three hints
-  showing) times the winner's rank multiplier: x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8
+- The first right guess wins a base of **4** Cipher Shards (3 after the first hint, 2 after the second,
+  1 after the third or fourth) times the winner's rank multiplier: x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8
   and x5 from Rank 9 (with no hints: 4, 8, 12, 16 or 20 shards), plus **5** on a member's third win in
   one Monday to Sunday week. A win also gives 20
   Energy and counts toward Rank 8's three wins.

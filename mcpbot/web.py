@@ -1078,7 +1078,8 @@ class WebApp:
                   '<div class="dmsg"><b>Master Control Program</b>' + preview + '</div></div>'
                   '<p class="muted">How a new round looks when it posts at noon. The word is a sample.</p></div></div>'
                 + '<p class="muted">Rewards: a base of 4 Cipher Shards (3 after the first letter at 2 hours, 2 after the clue '
-                  'at 4 hours, 1 after the last letter at 6 hours) times the winner\'s rank multiplier: x1 for Ranks 1-2, '
+                  'at 4 hours, 1 after the last letter at 6 hours and still 1 after the scrambled middle letters at '
+                  '10 hours) times the winner\'s rank multiplier: x1 for Ranks 1-2, '
                   'x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from Rank 9. A third win in one week adds 5. Every win '
                   'also gives Energy.</p>')
 
