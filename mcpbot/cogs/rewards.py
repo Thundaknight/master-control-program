@@ -8,7 +8,8 @@ the Rename cog's rules, so they match /rename and /unrename exactly. Rules and t
 Mute is a Discord timeout (no chat, no voice), so MCP needs the Timeout Members permission. A member can buy one
 mute every mute_buyer_hours; a muted member can't be muted again for mute_protect_hours. The immune role covers
 mutes too. Shield blocks new renames and mutes on its owner for shield_days. Gift moves Cipher Shards to another
-member, up to gift_daily_max a day per giver.
+member, up to gift_daily_max a day per giver. Decrypt hint sells the next hint of today's round early, privately
+(the Decrypt cog does the work, and a winner's reward counts the hints they bought).
 """
 from __future__ import annotations
 
@@ -51,7 +52,8 @@ def shop_embed(settings) -> discord.Embed:
 
 STYLES = {"rename": discord.ButtonStyle.primary, "unrename": discord.ButtonStyle.secondary,
           "mute": discord.ButtonStyle.danger, "shield": discord.ButtonStyle.success,
-          "gift": discord.ButtonStyle.primary, "balance": discord.ButtonStyle.secondary}
+          "hint": discord.ButtonStyle.secondary, "gift": discord.ButtonStyle.primary,
+          "balance": discord.ButtonStyle.secondary}
 
 
 async def reply(interaction: discord.Interaction, text: str) -> None:
@@ -85,7 +87,7 @@ class ShopView(discord.ui.View):
         if items is None:
             from ..db import SETTINGS_DEFAULTS
             everything = {**SETTINGS_DEFAULTS, "rename_enabled": 1, "mute_enabled": 1, "shield_enabled": 1,
-                          "gift_enabled": 1}
+                          "gift_enabled": 1, "hint_enabled": 1}
             items = rewards.on_sale(everything)
         for item in items:
             self.add_item(ShopButton(cog, item.key, item.label, item.emoji))
@@ -307,6 +309,18 @@ class Rewards(commands.Cog):
             await interaction.response.send_message(
                 f"🛡️ Block new {guards} on you for **{rewards.plural(settings['shield_days'], 'day')}** for "
                 f"**{rewards.ciphers(settings['shield_cost'])}**?", view=ConfirmShield(self), ephemeral=True)
+            return
+        elif key == "hint":
+            if not settings["hint_enabled"]:
+                raise BotError("Decrypt hints are switched off.")
+            decrypt = self.bot.get_cog("Decrypt")
+            if decrypt is None:
+                raise BotError("Decrypt the Grid isn't running right now.")
+            await interaction.response.defer(ephemeral=True, thinking=True)
+            text = await decrypt.buy_hint(guild, interaction.user, settings["hint_cost"])
+            await audit(self.bot, guild, interaction.user, "Decrypt hint bought", details=f"{settings['hint_cost']} "
+                                                                                          "Cipher Shards")
+            await reply(interaction, text)
             return
         elif key == "gift":
             if not settings["gift_enabled"]:

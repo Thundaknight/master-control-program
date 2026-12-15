@@ -199,7 +199,7 @@ def test_rewards_has_a_view_per_reward_and_saves_back_to_it():
         bot, guild, client, csrf = await client_for()
         patch_roles(guild)
         guild.get_role = guild.roles.get
-        for view in ("shop", "rename", "mute", "shield", "gift"):
+        for view in ("shop", "rename", "mute", "shield", "hint", "gift"):
             page = await (await client.get(f"/s/{guild.id}/rewards?view={view}")).text()
             assert 'aria-label="Rewards"' in page, view
         shop = await (await client.get(f"/s/{guild.id}/rewards")).text()

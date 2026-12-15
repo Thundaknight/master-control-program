@@ -9,13 +9,14 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 - **2026-12-15, Rewards shop:** a new **Rewards** sub tab under Settings replaces the Renames tab (the old
   address redirects). It has its own sub tabs: **Shop** (shop channel, announcement channel, immune role,
   **Post shop** and a preview), **Rename** (prices, Gemini check, active renames, name filter), **Mute**,
-  **Shield** and **Gift**. Admins post one shop embed in a channel; members press its buttons (Rename,
-  Undo rename, Mute, Shield, Gift Ciphers, My Ciphers) and finish in private steps. Changing a reward
+  **Shield**, **Decrypt hint** and **Gift**. Admins post one shop embed in a channel; members press its buttons (Rename,
+  Undo rename, Mute, Shield, Decrypt hint, Gift Ciphers, My Ciphers) and finish in private steps. Changing a reward
   updates the post. New rewards: **Mute** (a Discord timeout, default 40 Cipher Shards for 5 minutes, one
   per buyer every 24 hours, nobody muted twice within 24 hours), **Shield** (default 30 for 3 days, blocks
-  new renames and mutes) and **Gift Ciphers** (free, up to 50 a day per giver). All are off until switched
-  on. Mutes need the new **Timeout Members** permission. New admin commands `/mcp rewards shop|mute|shield|gift`.
-  Schema v7 (settings columns, tables `mutes` and `shields`; gifts are logged in `shard_ledger`).
+  new renames and mutes), **Decrypt hint** (default 5 per hint: today's next hint early, privately; a winner's
+  reward counts the hints they bought) and **Gift Ciphers** (free, up to 50 a day per giver). All are off until switched
+  on. Mutes need the new **Timeout Members** permission. New admin commands `/mcp rewards shop|mute|shield|hint|gift`.
+  Schema v7 (settings columns, tables `mutes`, `shields` and `hint_buys`; gifts are logged in `shard_ledger`).
 
 - **2026-12-15, report footer:** the Telemetry Report no longer has the "Report for <day> (Pacific)" footer, since
   the date is already at the top. The sign-off ("End of line.") is the last line. Test posts still say they are tests.
@@ -259,6 +260,9 @@ channel, in the layout of Frostgate's Weather Station:
   set protection hours. Admins can end a timeout early in Discord (no refund).
 - **Shield:** blocks new renames and mutes on the buyer for the set days. A rename already running keeps
   running.
+- **Decrypt hint:** shows the member, privately, the next hint of today's round they haven't seen yet (posted
+  hints count as seen), up to the last one. A bought clue is the same clue the public hint shows later. If
+  that member wins, the reward uses the hints they saw, so buying hint 1 drops the base from 4 to 3.
 - **Gift Ciphers:** pick a member and type an amount. Each member can gift up to the daily limit in any
   24 hours.
 - Renames, mutes, shields and gifts are announced in the announcement channel (if set) and audit-logged.

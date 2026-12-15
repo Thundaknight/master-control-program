@@ -276,3 +276,30 @@ def test_hints_reveal_on_the_clock_with_a_clue():
         assert "transmission lost" in old.embed.title and old.view.children[0].disabled
         await bot.db.close()
     run(go())
+
+
+def test_bought_hints_are_private_in_order_and_lower_the_reward():
+    import pytest
+    from mcpbot.common import BotError
+
+    async def go():
+        bot, guild, channel, game = await setup_game()
+        with pytest.raises(BotError, match="no Decrypt"):
+            await game.buy_hint(guild, SimpleNamespace(id=7), 5)
+        await game.start_round(guild, today=date(2026, 12, 12))
+        rnd = (await bot.db.open_rounds())[0]
+        player = guild.add_member(7, roles=[guild.get_role(1001)])
+        await bot.db.ensure_member(guild.id, 7)
+        with pytest.raises(BotError, match="costs"):
+            await game.buy_hint(guild, player, 5)
+        await bot.db.change_shards(guild.id, 7, 12, "test")
+        first = await game.buy_hint(guild, player, 5)
+        assert "Hint 1 of 4" in first and "`C _ _ _ _ _`" in first and "3** Cipher" in first
+        second = await game.buy_hint(guild, player, 5)
+        assert "Hint 2 of 4" in second and "Scrambles a message" in second
+        assert (await bot.db.get_member(guild.id, 7))["cipher_shards"] == 2
+        assert len(channel.messages) == 1                   # nothing posted in the channel
+        win = await game.award(guild, player, await bot.db.get_round(rnd["id"]))
+        assert win.base == 3 - 1                            # two hints seen: base 2
+        await bot.db.close()
+    run(go())

@@ -633,6 +633,20 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
         await self.refresh_shop(interaction.guild)
         await interaction.response.send_message(text, ephemeral=True)
 
+    @rewards.command(name="hint", description="Turn buying Decrypt the Grid hints early on or off, and set the price")
+    @app_commands.describe(cost="Cipher Shards each hint costs")
+    async def rewards_hint(self, interaction: discord.Interaction, enabled: bool,
+                           cost: Optional[app_commands.Range[int, 0, 10000]] = None):
+        gid = interaction.guild_id
+        await self.bot.db.set_setting(gid, "hint_enabled", int(enabled))
+        if cost is not None:
+            await self.bot.db.set_setting(gid, "hint_cost", cost)
+        s = await self.bot.db.get_settings(gid)
+        text = f"Decrypt hints are {'on' if enabled else 'off'} at {s['hint_cost']} Cipher Shards each."
+        await audit(self.bot, interaction.guild, interaction.user, "Decrypt hint reward", details=text)
+        await self.refresh_shop(interaction.guild)
+        await interaction.response.send_message(text, ephemeral=True)
+
     @rewards.command(name="gift", description="Turn gifting Cipher Shards on or off, and set the daily limit")
     @app_commands.describe(daily_max="Most Cipher Shards one member can gift in 24 hours")
     async def rewards_gift(self, interaction: discord.Interaction, enabled: bool,

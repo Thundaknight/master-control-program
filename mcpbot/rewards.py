@@ -57,6 +57,10 @@ def on_sale(settings) -> list[Reward]:
         items.append(Reward("shield", "🛡️", "Shield", "Shield",
                             f"Nobody can give you new {guards} for {plural(settings['shield_days'], 'day')}.",
                             settings["shield_cost"]))
+    if settings["hint_enabled"]:
+        items.append(Reward("hint", "📡", "Decrypt hint", "Decrypt hint",
+                            "See today's next Decrypt the Grid hint now, before it posts. Only you see it. If you "
+                            "win, your reward counts the hints you bought.", settings["hint_cost"]))
     if settings["gift_enabled"]:
         items.append(Reward("gift", "🎁", "Gift Ciphers", "Gift Ciphers",
                             f"Send some of your Ciphers to another member, up to {settings['gift_daily_max']} a day.",

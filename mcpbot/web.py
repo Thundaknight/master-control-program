@@ -566,7 +566,8 @@ def sample_round(now: datetime) -> dict:
 
 # ---- settings sections: (key, label, help, kind) ------------------------------------------------
 # The Rewards tab's views, and the page each Rewards section saves back to.
-REWARD_VIEWS = (("shop", "Shop"), ("rename", "Rename"), ("mute", "Mute"), ("shield", "Shield"), ("gift", "Gift"))
+REWARD_VIEWS = (("shop", "Shop"), ("rename", "Rename"), ("mute", "Mute"), ("shield", "Shield"), ("hint", "Decrypt hint"),
+                ("gift", "Gift"))
 SECTION_PAGES = {f"reward_{key}": f"rewards?view={key}" for key, _ in REWARD_VIEWS}
 # kinds: post (text channel MCP posts in), channel (any channel), role, bool, int:low:high, choice:a|b, text, thresholds
 SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
@@ -626,6 +627,11 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
          "bool"),
         ("shield_cost", "Shield cost", "Cipher Shards a shield costs.", "int:0:10000"),
         ("shield_days", "Days a shield lasts", "", "int:1:30"),
+    ],
+    "reward_hint": [
+        ("hint_enabled", "Decrypt hints", "Sell today's next Decrypt the Grid hint early, privately. A winner's "
+         "reward counts the hints they bought.", "bool"),
+        ("hint_cost", "Hint cost", "Cipher Shards each hint costs.", "int:0:10000"),
     ],
     "reward_gift": [
         ("gift_enabled", "Gifts", "Let members send their Cipher Shards to each other from the shop.", "bool"),
@@ -1255,6 +1261,19 @@ class WebApp:
         return (self.settings_form(server, "reward_shield", settings, csrf)
                 + "<h2>Active shields</h2>" + table("shields", [("Member", None), ("Ends (Pacific)", None)], rows,
                                                     "No active shields.", search=False))
+
+    async def rewards_hint(self, server, settings, csrf, request) -> str:
+        rows = [[(member_name(server, h["user_id"]), h["user_id"]), (e(h["day"]), h["day"]),
+                 (f"Hint {h['hint']}", h["hint"]), (str(h["cost"]), h["cost"]), (pacific(h["created_at"]), h["created_at"])]
+                for h in await self.bot.db.recent_hint_buys(server.id, 20)]
+        return (self.settings_form(server, "reward_hint", settings, csrf)
+                + '<p class="muted">Each press buys the next hint the member hasn\'t seen yet (hints already posted '
+                  'count as seen), up to the last one. The clue hint uses the same clue the public hint shows later. '
+                  'Members who buy hints and win get the reward for the hints they saw: for example, buying hint 1 '
+                  'drops the base from 4 to 3 Cipher Shards.</p>'
+                + "<h2>Recent hints bought</h2>" + table("hints", [("Member", None), ("Round", None), ("Hint", None),
+                                                                   ("Ciphers", None), ("When (Pacific)", None)], rows,
+                                                         "No hints bought yet.", search=False))
 
     async def rewards_gift(self, server, settings, csrf, request) -> str:
         rows = [[(member_name(server, g["user_id"]), g["user_id"]),

@@ -296,7 +296,8 @@ CREATE TABLE stats_emoji (
 
 # v7: the Rewards shop. An admin posts one shop embed (its channel and message are remembered so it can be
 # updated in place). New rewards: a mute (a Discord timeout) for another member, a shield against renames
-# and mutes, and gifts of Cipher Shards (logged in shard_ledger as "gift to <id>" / "gift from <id>").
+# and mutes, gifts of Cipher Shards (logged in shard_ledger as "gift to <id>" / "gift from <id>"), and
+# Decrypt the Grid hints bought early (hint_buys; a winner's reward counts the hints they bought).
 _SCHEMA_V7 = """
 ALTER TABLE settings ADD COLUMN shop_channel_id INTEGER;
 ALTER TABLE settings ADD COLUMN shop_posted_channel_id INTEGER;
@@ -311,6 +312,19 @@ ALTER TABLE settings ADD COLUMN shield_cost INTEGER NOT NULL DEFAULT 30;
 ALTER TABLE settings ADD COLUMN shield_days INTEGER NOT NULL DEFAULT 3;
 ALTER TABLE settings ADD COLUMN gift_enabled INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE settings ADD COLUMN gift_daily_max INTEGER NOT NULL DEFAULT 50;
+ALTER TABLE settings ADD COLUMN hint_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN hint_cost INTEGER NOT NULL DEFAULT 5;
+
+CREATE TABLE hint_buys (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id  INTEGER NOT NULL,
+    round_id   INTEGER NOT NULL,
+    user_id    INTEGER NOT NULL,
+    hint       INTEGER NOT NULL,
+    cost       INTEGER NOT NULL,
+    created_at TEXT    NOT NULL,
+    UNIQUE (round_id, user_id, hint)
+);
 
 CREATE TABLE shields (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -380,6 +394,8 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "shield_days": 3,
     "gift_enabled": 0,
     "gift_daily_max": 50,
+    "hint_enabled": 0,
+    "hint_cost": 5,
 }
 SETTINGS_EDITABLE = set(SETTINGS_DEFAULTS)
 
@@ -913,6 +929,26 @@ class Database:
         return await self._all(
             "SELECT * FROM shard_ledger WHERE server_id = ? AND reason LIKE 'gift to %' ORDER BY id DESC LIMIT ?",
             (server_id, limit),
+        )
+
+    # ---- Decrypt hints bought early (Rewards shop) -----------------------------------------
+    async def hints_bought(self, round_id: int, user_id: int) -> int:
+        """The highest hint this member has bought for this round (0 for none)."""
+        row = await self._one("SELECT COALESCE(MAX(hint), 0) AS n FROM hint_buys WHERE round_id = ? AND user_id = ?",
+                              (round_id, user_id))
+        return int(row["n"])
+
+    async def buy_hint(self, server_id: int, round_id: int, user_id: int, hint: int, cost: int) -> bool:
+        """Record a bought hint. False if this member already bought it."""
+        return await self._count(
+            "INSERT INTO hint_buys (server_id, round_id, user_id, hint, cost, created_at) VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT DO NOTHING", (server_id, round_id, user_id, hint, cost, now()),
+        ) == 1
+
+    async def recent_hint_buys(self, server_id: int, limit: int = 20) -> list[aiosqlite.Row]:
+        return await self._all(
+            "SELECT h.*, r.day FROM hint_buys h JOIN word_rounds r ON r.id = h.round_id WHERE h.server_id = ? "
+            "ORDER BY h.id DESC LIMIT ?", (server_id, limit),
         )
 
     async def filter_terms(self, server_id: int) -> list[aiosqlite.Row]:
