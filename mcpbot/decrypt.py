@@ -155,6 +155,15 @@ def wins_line(total_wins: int) -> str:
     return f"They have now won **{total_wins}** times."
 
 
+def guesses_phrase(guesses) -> str:
+    """The " in 3 guesses" or " on the first guess" part of the solve posts; empty when the count isn't known (older rounds)."""
+    if not guesses:
+        return ""
+    if guesses == 1:
+        return " on the first guess"
+    return f" in **{guesses}** guesses"
+
+
 def rank_multiplier(rank: int) -> int:
     """x1 for Ranks 1-2, one more for every two ranks after, up to x5."""
     return max(1, min(MAX_MULTIPLIER, (rank + 1) // 2))
