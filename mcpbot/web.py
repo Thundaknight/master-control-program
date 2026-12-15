@@ -35,6 +35,10 @@ import discord
 from aiohttp import web
 
 from . import decrypt as rules
+from . import glitch as glitch_rules
+from . import heist as heist_rules
+from . import surge as surge_rules
+from . import trivia as trivia_rules
 from . import grid, namefilter, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
                      rank_role_name, render_welcome)
@@ -64,13 +68,14 @@ RANK_RAMP = (
 TABS = (("dashboard", "Dashboard"), ("stats", "Overview"), ("stats_messages", "Messages"), ("stats_voice", "Voice"),
         ("stats_media", "Media"), ("stats_emoji", "Emoji"), ("stats_channels", "Channels"), ("stats_members", "Members"),
         ("ranks", "Ranks"), ("members", "Members"), ("activity", "Energy"),
-        ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("welcome", "Welcome"), ("rewards", "Rewards"),
+        ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("glitch", "Glitch Hunt"), ("surge", "Energy Surge"),
+        ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("welcome", "Welcome"), ("rewards", "Rewards"),
         ("settings", "General"), ("audit", "Audit log"))
 # The top bar: (key, label, pages under it). A group's link opens its first page, which shows a sub tab bar.
 NAV = (("dashboard", "Dashboard", ()),
        ("stats", "Stats", ("stats", "stats_messages", "stats_voice", "stats_media", "stats_emoji", "stats_channels",
                            "stats_members")),
-       ("members", "Members", ()), ("games", "Games", ("game",)),
+       ("members", "Members", ()), ("games", "Games", ("game", "glitch", "surge", "heist", "recognizer", "trivia")),
        ("config", "Settings", ("ranks", "activity", "telemetry", "welcome", "rewards", "settings")),
        ("audit", "Audit log", ()))
 
@@ -218,6 +223,7 @@ select:focus,input:focus,textarea:focus{border-color:var(--accent);outline:none;
 input[type=number]{width:110px} select,input.text{min-width:240px} .field select,.field input.text{min-width:0;width:100%;max-width:420px} input.search{width:100%;max-width:320px;margin:4px 0 8px}
 textarea{width:100%;min-height:220px;padding:12px;line-height:1.5;resize:vertical}
 input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent)}
+.days{display:flex;flex-wrap:wrap;gap:6px 16px}.days label{display:inline-flex;align-items:center;gap:6px}
 form.settings{padding:4px 24px 22px;margin-bottom:24px}
 .field{display:grid;grid-template-columns:minmax(200px,380px) minmax(0,1fr);gap:12px;align-items:center;padding:14px 0;border-top:1px solid var(--rule)}
 .field:first-child,form.settings>input[type=hidden]+.field{border-top:0}
@@ -597,7 +603,69 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
     ],
     "game": [
         ("game_enabled", "Decrypt the Grid", "Post a round every day at noon Pacific.", "bool"),
-        ("game_channel_id", "Game channel", "", "post"),
+        ("game_channel_id", "Game channel", "Also where the other games post unless they have their own channel.",
+         "post"),
+        ("streak_enabled", "Cipher Streak", "Pay everyone at Rank 2 and up when every round from Monday to Sunday "
+         "is solved.", "bool"),
+        ("streak_reward", "Cipher Streak reward", "Cipher Shards each of them gets.", "int:0:10000"),
+    ],
+    "glitch": [
+        ("glitch_enabled", "Glitch Hunt", "Post Capture buttons at random times each day.", "bool"),
+        ("glitch_per_day", "Glitches a day", f"At least {glitch_rules.MIN_GAP_MINUTES} minutes apart.",
+         f"int:1:{glitch_rules.MAX_PER_DAY}"),
+        ("glitch_start_hour", "Earliest hour", "Pacific, 0 to 23. 10 means 10 AM.", "int:0:23"),
+        ("glitch_end_hour", "Latest hour", "Pacific, 1 to 24. 22 means none after 10 PM.", "int:1:24"),
+        ("glitch_min_reward", "Smallest reward", "Cipher Shards.", "int:0:1000"),
+        ("glitch_max_reward", "Biggest reward", "Each glitch is worth a random amount between the two.", "int:0:1000"),
+        ("glitch_minutes", "Minutes before it fades", "", "int:1:120"),
+    ],
+    "surge": [
+        ("surge_enabled", "Energy Surge", "Post a server goal every Monday at 9 AM Pacific.", "bool"),
+        ("surge_channel_id", "Channel", "Empty means the game channel.", "post"),
+        ("surge_kind", "Goal", "alternate switches between messages and voice hours each week.",
+         "choice:" + "|".join(surge_rules.SETTING_KINDS)),
+        ("surge_messages", "Messages goal", "For a messages week. Counts messages that earn Energy.", "int:1:100000"),
+        ("surge_voice_hours", "Voice hours goal", "For a voice week. Counts voice minutes that earn Energy.",
+         "int:1:10000"),
+        ("surge_payout", "Payout", "Cipher Shards each active member gets if the goal is hit.", "int:0:10000"),
+        ("surge_min_energy", "Energy to count as active", "Energy a member must earn that week to be paid.",
+         "int:1:100000"),
+    ],
+    "heist": [
+        ("heist_enabled", "Data Heist", "Open a vault every Monday at 9 AM Pacific and crack it on Friday.", "bool"),
+        ("heist_channel_id", "Channel", "Empty means the game channel.", "post"),
+        ("heist_seed", "Starting vault", "Cipher Shards MCP puts in each week.", "int:0:10000"),
+        ("heist_max_stake", "Most a member can stake", "Per week.", "int:1:100000"),
+        ("heist_base_chance", "Base chance (%)", "", "int:0:100"),
+        ("heist_chance_per_member", "Extra chance per crew member (%)", "", "int:0:100"),
+        ("heist_max_chance", "Highest chance (%)", "", "int:0:100"),
+        ("heist_multiplier", "Payout (%)", "A crack pays this share of the whole vault, split by stake. 150 = 1.5x.",
+         "int:100:1000"),
+        ("heist_on_fail", "When the crack fails", "lose: the vault is gone. half or keep: that much carries over to "
+         "next week.", "choice:" + "|".join(heist_rules.FAIL_MODES)),
+        ("heist_crack_hour", "Friday crack hour", "Pacific, 0 to 23. 18 means 6 PM.", "int:0:23"),
+    ],
+    "recognizer": [
+        ("recognizer_enabled", "Recognizer Patrol", "Post a who-said-it quiz every day.", "bool"),
+        ("recognizer_channel_id", "Channel", "Empty means the game channel.", "post"),
+        ("recognizer_hour", "Quiz hour", "Pacific, 0 to 23. 18 means 6 PM.", "int:0:23"),
+        ("recognizer_open_hours", "Hours open", "The author is revealed after this.", "int:1:23"),
+        ("recognizer_reward", "Reward", "Cipher Shards for each right guess.", "int:0:1000"),
+        ("recognizer_first_bonus", "First right bonus", "Extra Cipher Shards for the first right guess.", "int:0:1000"),
+        ("recognizer_min_age_days", "Oldest-message age (days)", "Only messages at least this old are quoted.",
+         "int:1:3650"),
+    ],
+    "trivia": [
+        ("trivia_enabled", "Grid Trivia", "Post a set of trivia questions on the days below.", "bool"),
+        ("trivia_channel_id", "Channel", "Empty means the game channel.", "post"),
+        ("trivia_days", "Days", "Pacific days the trivia posts on.", "days"),
+        ("trivia_hour", "Post hour", "Pacific, 0 to 23. 15 means 3 PM. Trivia closes and pays at midnight.",
+         "int:0:23"),
+        ("trivia_questions", "Questions", "How many questions each round has.", f"int:1:{trivia_rules.MAX_QUESTIONS}"),
+        ("trivia_seconds", "Seconds per question", "0 turns the timer off.", "int:0:300"),
+        ("trivia_reward", "Reward per right answer", "Cipher Shards.", "int:0:1000"),
+        ("trivia_perfect_bonus", "Perfect score bonus", "Extra Cipher Shards for getting every question right.",
+         "int:0:1000"),
     ],
     "reward_shop": [
         ("shop_channel_id", "Shop channel", "Where the shop post goes. Press Post shop after picking one.", "post"),
@@ -650,6 +718,10 @@ def control(guild, key: str, kind: str, value) -> str:
         return select(key, roles(guild), value, "none")
     if kind == "bool":
         return checkbox(key, value, "On")
+    if kind == "days":
+        picked = trivia_rules.parse_days(value)
+        return ('<span class="days">' + " ".join(checkbox(f"{key}_{i}", i in picked, name)
+                                                  for i, name in enumerate(trivia_rules.DAY_NAMES)) + "</span>")
     if kind.startswith("int:"):
         _, low, high = kind.split(":")
         return number(key, value, int(low), int(high))
@@ -668,6 +740,8 @@ def parse_value(guild, kind: str, raw: Optional[str]) -> Any:
     raw = (raw or "").strip()
     if kind == "bool":
         return 1 if raw else 0
+    if kind == "days":
+        return trivia_rules.store_days(trivia_rules.parse_days(raw))
     if kind in ("post", "channel", "role"):
         if not raw:
             return None
@@ -1111,13 +1185,15 @@ class WebApp:
                 + self.flag_section(server, csrf, "excluded_from_xp", excluded, "Channels that earn no Energy",
                                     "activity"))
 
-    def flag_section(self, server, csrf: str, flag: str, ids: set[int], title: str, tab: str) -> str:
+    def flag_section(self, server, csrf: str, flag: str, ids: set[int], title: str, tab: str,
+                     add_label: str = "Exclude", remove_label: str = "Include again", channels=None) -> str:
         rows = [[(channel_name(server, cid), cid),
                  (f'<form class="inline" method="post" action="/s/{server.id}/flag">'
-                  f'{self.hidden(csrf, flag=flag, channel_id=cid, value=0, tab=tab)}<button class="plain">Include again</button></form>', 0)]
+                  f'{self.hidden(csrf, flag=flag, channel_id=cid, value=0, tab=tab)}<button class="plain">{e(remove_label)}</button></form>', 0)]
                 for cid in sorted(ids)]
         add = (f'<form class="inline" method="post" action="/s/{server.id}/flag">{self.hidden(csrf, flag=flag, value=1, tab=tab)}'
-               f'{select("channel_id", any_channels(server), None, "pick a channel or category")}<button>Exclude</button></form>')
+               f'{select("channel_id", channels if channels is not None else any_channels(server), None, "pick a channel or category" if channels is None else "pick a channel")}'
+               f'<button>{e(add_label)}</button></form>')
         return f"<h2>{e(title)}</h2>" + table(f"flag_{flag}", [("Channel", None), ("", None)], rows, "None.",
                                               search=False) + add
 
@@ -1195,7 +1271,151 @@ class WebApp:
                   'at 4 hours, 1 after the last letter at 6 hours and still 1 after the scrambled middle letters at '
                   '10 hours) times the winner\'s rank multiplier: x1 for Ranks 1-2, '
                   'x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from Rank 9. A third win in one week adds 5. Every win '
-                  'also gives Energy.</p>')
+                  'also gives Energy. When every round from Monday to Sunday is solved, the Cipher Streak pays '
+                  'everyone at Rank 2 and up.</p>')
+
+    def run_button(self, server, csrf: str, action: str, label: str) -> str:
+        return (f'<form class="inline" method="post" action="/s/{server.id}/run">{self.hidden(csrf, action=action)}'
+                f'<button class="plain">{e(label)}</button></form>')
+
+    async def tab_glitch(self, server, member, csrf, request) -> str:
+        db = self.bot.db
+        settings = await db.get_settings(server.id)
+        flagged = await db.channels_flagged(server.id, "glitch_spawn")
+        today = grid.local_day().isoformat()
+        upcoming = [g for g in await db.upcoming_glitches(server.id) if g["day"] == today]
+        soon = (", ".join(pacific(g["spawn_at"]).split(" ", 1)[-1] for g in upcoming) if upcoming
+                else "none left today")
+        rows = []
+        for g in await db.recent_glitches(server.id, 20):
+            who = member_name(server, g["winner_id"]) if g["winner_id"] else ("faded" if g["ended"] else "up now")
+            rows.append([(pacific(g["posted_at"]), g["posted_at"]), (channel_name(server, g["channel_id"]), g["channel_id"] or 0),
+                         (str(g["reward"]), g["reward"]), (who, "")])
+        return (self.settings_form(server, "glitch", settings, csrf)
+                + self.run_button(server, csrf, "glitch_now", "Spawn a glitch now")
+                + f"<p class='muted'>Still to come today (Pacific): {e(soon)}. Times for a day are drawn at its start, "
+                  "so changes here apply from tomorrow. A glitch gives Cipher Shards only, not a game win.</p>"
+                + self.flag_section(server, csrf, "glitch_spawn", flagged, "Channels glitches can appear in", "glitch",
+                                    add_label="Add", remove_label="Remove", channels=text_channels(server))
+                + "<p class='muted'>Each glitch picks one of these at random. With none, glitches use the game "
+                  "channel.</p><h2>Recent glitches</h2>"
+                + table("glitches", [("When (Pacific)", None), ("Channel", None), ("Ciphers", "num"), ("Caught by", None)],
+                        rows, "No glitches yet.", search=False))
+
+    async def tab_surge(self, server, member, csrf, request) -> str:
+        db = self.bot.db
+        settings = await db.get_settings(server.id)
+        today = grid.local_day()
+        monday = grid.week_start(today)
+        cog = self.bot.get_cog("EnergySurge")
+        current = await db.surge_for_week(server.id, monday.isoformat())
+        if current is not None and cog is not None:
+            progress = await cog.progress(server.id, current)
+            now_text = (f"<p>This week: {e(surge_rules.amount_text(current['kind'], progress))} of "
+                        f"{e(surge_rules.goal_text(current['kind'], current['target']))} "
+                        f"({surge_rules.percent(progress, current['target'])}%).</p>")
+        else:
+            now_text = "<p class='muted'>No surge this week yet. It posts Monday at 9 AM Pacific.</p>"
+        first = monday - timedelta(days=28)
+        totals = await db.activity_totals(server.id, first.isoformat(), (monday - timedelta(days=1)).isoformat())
+        avg = (f"<p class='muted'>The last four full weeks averaged {totals['messages'] // 4:,} messages and "
+               f"{totals['voice_minutes'] / 240:,.0f} voice hours a week (counting only activity that earns Energy).</p>")
+        rows = []
+        for r in await db.recent_surges(server.id):
+            state = ("hit" if r["hit_at"] else "in progress") if not r["closed"] else (
+                f"hit, {r['paid_count'] or 0} paid" if r["hit_at"] else "missed")
+            rows.append([(e(r["week"]), r["week"]), (e(surge_rules.goal_text(r["kind"], r["target"])), r["target"]),
+                         (e(state), state), (str(r["payout"]), r["payout"])])
+        return (self.settings_form(server, "surge", settings, csrf)
+                + self.run_button(server, csrf, "surge_start", "Post this week's surge now")
+                + now_text + avg
+                + "<p class='muted'>Goal changes apply from next Monday's surge. Payouts are made when the next "
+                  "surge posts.</p><h2>Recent surges</h2>"
+                + table("surges", [("Week of", "text"), ("Goal", None), ("Result", None), ("Payout", "num")], rows,
+                        "No surges yet.", search=False))
+
+    async def tab_heist(self, server, member, csrf, request) -> str:
+        db = self.bot.db
+        settings = await db.get_settings(server.id)
+        monday = grid.week_start(grid.local_day())
+        current = await db.heist_for_week(server.id, monday.isoformat())
+        if current is not None and current["status"] == "open":
+            stakes = await db.heist_stakes(current["id"])
+            vault = heist_rules.vault_total(current["seed"], current["carry_in"], stakes)
+            pct = heist_rules.chance(len(stakes), settings["heist_base_chance"], settings["heist_chance_per_member"],
+                                     settings["heist_max_chance"])
+            now_text = (f"<p>This week's vault: {vault} Cipher Shards, {len(stakes)} crew, {pct}% chance. "
+                        f"Cracks {e(pacific(heist_rules.crack_at(monday, settings['heist_crack_hour'], grid.ZONE).astimezone(timezone.utc).isoformat()))} Pacific.</p>")
+        else:
+            now_text = "<p class='muted'>No open vault. One opens Monday at 9 AM Pacific.</p>"
+        rows = []
+        for h in await db.recent_heists(server.id):
+            stakes = await db.heist_stakes(h["id"])
+            vault = heist_rules.vault_total(h["seed"], h["carry_in"], stakes)
+            roll = f"{h['roll']} vs {h['chance']}%" if h["roll"] is not None else "—"
+            rows.append([(e(h["week"]), h["week"]), (str(len(stakes)), len(stakes)), (str(vault), vault),
+                         (e(h["status"]), h["status"]), (e(roll), h["roll"] or 0), (str(h["payout_total"] or 0), h["payout_total"] or 0)])
+        return (self.settings_form(server, "heist", settings, csrf)
+                + self.run_button(server, csrf, "heist_open", "Open this week's vault now")
+                + now_text
+                + "<p class='muted'>Chance = base + extra per crew member, capped at the highest chance. Members "
+                  "stake their own Cipher Shards; a crack pays the payout share of the whole vault (stakes, the "
+                  "starting vault and any carry-over), split by stake.</p><h2>Recent vaults</h2>"
+                + table("heists", [("Week of", "text"), ("Crew", "num"), ("Vault", "num"), ("Result", "text"),
+                                   ("Roll", None), ("Paid out", "num")], rows, "No vaults yet.", search=False))
+
+    async def tab_recognizer(self, server, member, csrf, request) -> str:
+        db = self.bot.db
+        settings = await db.get_settings(server.id)
+        rows = []
+        for q in await db.recent_quizzes(server.id):
+            guesses = await db.quiz_guesses(q["id"])
+            right = sum(1 for g in guesses if g["correct"])
+            link = (f'<a href="https://discord.com/channels/{server.id}/{q["source_channel_id"]}/{q["source_message_id"]}">'
+                    'message</a>')
+            rows.append([(e(q["day"]), q["day"]), (member_name(server, q["author_id"]), q["author_id"]),
+                         (f"{right} of {len(guesses)}", right), (link, 0), ("open" if not q["closed"] else "revealed", "")])
+        optouts = len(await db.optouts(server.id))
+        return (self.settings_form(server, "recognizer", settings, csrf)
+                + self.run_button(server, csrf, "quiz_start", "Post today's quiz now")
+                + "<p class='muted'>Quotes come only from channels the member role (General settings) can see, never "
+                  "the game, report or no-Energy channels. Messages with mentions, links or files are skipped. Only the "
+                  f"message's ids and author are stored, never its text. {optouts} member{'s' if optouts != 1 else ''} "
+                  "opted out with <code>/recognizer optout</code>.</p><h2>Recent quizzes</h2>"
+                + table("quizzes", [("Day", "text"), ("Author", None), ("Right", "num"), ("Source", None), ("", None)],
+                        rows, "No quizzes yet.", search=False))
+
+    async def tab_trivia(self, server, member, csrf, request) -> str:
+        db = self.bot.db
+        settings = await db.get_settings(server.id)
+        days = trivia_rules.parse_days(settings["trivia_days"])
+        today = grid.local_day()
+        nxt = today if trivia_rules.is_trivia_day(today, days) else trivia_rules.next_trivia_day(today, days)
+        when = (f"Days: {e(trivia_rules.days_text(days))}, at {settings['trivia_hour']}:00 Pacific."
+                + (f" Next: {e(trivia_rules.DAY_FULL[nxt.weekday()])} {e(nxt.isoformat())}." if nxt else ""))
+        sources = {"gemini": "Gemini", "builtin": "Built-in", "mixed": "Gemini + built-in"}
+        rows = []
+        for r in await db.recent_trivia(server.id):
+            total = len(trivia_rules.load(r["questions"]))
+            if r["closed"]:
+                results = await db.trivia_results(r["id"])
+                players = len(results)
+                perfect = sum(1 for x in results if x["correct"] == total)
+                paid = sum(x["shards"] for x in results)
+                state = "closed"
+            else:
+                players, perfect, paid, state = await db.trivia_players(r["id"]), 0, 0, "open"
+            rows.append([(e(r["day"]), r["day"]), (e(sources.get(r["source"], r["source"])), r["source"]),
+                         (str(players), players), (str(perfect), perfect), (str(paid), paid), (state, state)])
+        return (self.settings_form(server, "trivia", settings, csrf)
+                + self.run_button(server, csrf, "trivia_start", "Post today's trivia now")
+                + f"<p class='muted'>{when} Gemini writes a fresh set of questions for each round; if it can't, MCP "
+                  "uses its built-in list. Questions from the last 60 rounds aren't asked again. Members answer "
+                  "privately and only learn their score when the results post at midnight Pacific. Changes apply "
+                  "from the next round.</p><h2>Recent rounds</h2>"
+                + table("trivia", [("Day", "text"), ("Questions from", "text"), ("Players", "num"),
+                                   ("Perfect", "num"), ("Ciphers paid", "num"), ("", None)],
+                        rows, "No rounds yet.", search=False))
 
     async def tab_welcome(self, server, member, csrf, request) -> str:
         settings = await self.bot.db.get_settings(server.id)
@@ -1364,8 +1584,11 @@ class WebApp:
         for key, label, _, kind in SECTIONS[section]:
             if key == "admin_role_id" and not member.guild_permissions.administrator:
                 continue
+            raw = form.get(key)
+            if kind == "days":       # one checkbox per weekday, named key_0 (Monday) to key_6
+                raw = ",".join(str(i) for i in range(7) if form.get(f"{key}_{i}"))
             try:
-                value = parse_value(server, kind, form.get(key))
+                value = parse_value(server, kind, raw)
             except ValueError as exc:
                 problems.append(f"{label}: {exc}")
                 continue
@@ -1378,6 +1601,24 @@ class WebApp:
                                 ("game_enabled", "game_channel_id", "the game")):
             if on in after and after[on] and not after[where] and any(k == on for k, *_ in SECTIONS[section]):
                 problems.append(f"Pick a channel, or {what} have nowhere to go.")
+        for on, where, what in (("surge_enabled", "surge_channel_id", "the surge"),
+                                ("heist_enabled", "heist_channel_id", "the vault"),
+                                ("recognizer_enabled", "recognizer_channel_id", "the quiz"),
+                                ("trivia_enabled", "trivia_channel_id", "the trivia"),
+                                ("glitch_enabled", None, "glitches")):
+            if after[on] and not (where and after[where]) and not after["game_channel_id"] \
+                    and any(k == on for k, *_ in SECTIONS[section]):
+                if on != "glitch_enabled" or not await db.channels_flagged(server.id, "glitch_spawn"):
+                    problems.append(f"Pick a channel (or set the game channel), or {what} have nowhere to go.")
+        if section == "glitch":
+            if after["glitch_end_hour"] <= after["glitch_start_hour"]:
+                problems.append("The latest hour must be after the earliest hour.")
+            if after["glitch_max_reward"] < after["glitch_min_reward"]:
+                problems.append("The biggest reward is smaller than the smallest, so they're used the other way round.")
+        if section == "trivia" and after["trivia_enabled"] and not trivia_rules.parse_days(after["trivia_days"]):
+            problems.append("No days are picked, so Grid Trivia won't post.")
+        if section == "heist" and after["heist_max_chance"] < after["heist_base_chance"]:
+            problems.append("The highest chance is below the base chance, so every crack uses the highest chance.")
         if changed:
             await self.log(server, member, f"Settings changed: {section}", details=", ".join(changed))
         msg = ("Saved: " + ", ".join(changed) + ".") if changed else "Nothing changed."
@@ -1513,7 +1754,8 @@ class WebApp:
     async def channel_flag(self, request: web.Request) -> web.StreamResponse:
         server, member, form = await self._post(request)
         flag, tab = form.get("flag"), form.get("tab")
-        if flag not in ("excluded_from_xp", "excluded_from_report") or tab not in ("activity", "telemetry"):
+        if (flag, tab) not in (("excluded_from_xp", "activity"), ("excluded_from_report", "telemetry"),
+                               ("glitch_spawn", "glitch")):
             raise web.HTTPBadRequest()
         raw = str(form.get("channel_id", ""))
         if not raw.isdigit():
@@ -1522,6 +1764,9 @@ class WebApp:
         if on and server.get_channel(cid) is None:
             raise self._back(server, tab, "That channel isn't in the server.", bad=True)
         await self.bot.db.set_channel_flag(server.id, cid, flag, on)
+        if flag == "glitch_spawn":
+            await self.log(server, member, f"Glitch Hunt channel {'added' if on else 'removed'}", f"<#{cid}>")
+            raise self._back(server, tab, "Saved.")
         what = "Energy" if flag == "excluded_from_xp" else "the report"
         await self.log(server, member, f"{'Excluded from' if on else 'Included in'} {what}", f"<#{cid}>")
         raise self._back(server, tab, "Saved.")
@@ -1624,6 +1869,19 @@ class WebApp:
                 raise self._back(server, "rewards?view=shop", str(exc), bad=True)
             await self.log(server, member, "Rewards shop posted", details=result)
             raise self._back(server, "rewards?view=shop", result)
+        runs = {"glitch_now": ("GlitchHunt", "glitch", "Glitch Hunt spawned by hand"),
+                "surge_start": ("EnergySurge", "surge", "Energy Surge started by hand"),
+                "heist_open": ("DataHeist", "heist", "Data Heist vault opened by hand"),
+                "quiz_start": ("RecognizerPatrol", "recognizer", "Recognizer Patrol started by hand"),
+                "trivia_start": ("GridTrivia", "trivia", "Grid Trivia started by hand")}
+        if action in runs:
+            cog_name, tab, what = runs[action]
+            cog = self.bot.get_cog(cog_name)
+            if cog is None:
+                raise self._back(server, tab, "That game's module isn't loaded.", bad=True)
+            result = await cog.run_now(server)
+            await self.log(server, member, what, details=result)
+            raise self._back(server, tab, result)
         if action == "game_start":
             cog = self.bot.get_cog("Decrypt")
             result = await cog.start_round(server, force=True) if cog else "The game module isn't loaded."

@@ -16,7 +16,21 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
   new renames and mutes), **Decrypt hint** (default 5 per hint: today's next hint early, privately; bought hints
   don't lower the buyer's reward) and **Gift Ciphers** (free, up to 50 a day per giver). All are off until switched
   on. Mutes need the new **Timeout Members** permission. New admin commands `/mcp rewards shop|mute|shield|hint|gift`.
-  Schema v7 (settings columns, tables `mutes`, `shields` and `hint_buys`; gifts are logged in `shard_ledger`).
+  Schema v9 (settings columns, tables `mutes`, `shields` and `hint_buys`; gifts are logged in `shard_ledger`).
+
+- **2026-12-15, Grid Trivia:** a new game with its own page under **Games** (off until turned on there).
+  On the weekdays ticked on that page (every day by default), at 3 PM Pacific, a set of 5 multiple-choice
+  questions posts. Members press **Start trivia** and answer privately, 20 seconds a question. Scores and
+  answers post at midnight Pacific: 2 Cipher Shards per right answer and 5 more for a perfect score.
+  Gemini writes each round's questions (the built-in list in `mcpbot/data/trivia.txt` fills in when it
+  can't). Schema v8 adds the settings and the tables `trivia_rounds`, `trivia_answers` and
+  `trivia_results`. See "More games" below.
+
+- **2026-12-15, five more games:** Glitch Hunt, Energy Surge, Data Heist, Recognizer Patrol and the Cipher
+  Streak, all paid in Cipher Shards, each with its own switch under **Games** on the admin page (the Cipher
+  Streak's is on the Decrypt the Grid page). All five are off until turned on there. Schema v7 adds
+  their settings and tables. New member commands: `/recognizer optout` and `/recognizer optin`. See
+  "More games" below for the rules.
 
 - **2026-12-15, report footer:** the Telemetry Report no longer has the "Report for <day> (Pacific)" footer, since
   the date is already at the top. The sign-off ("End of line.") is the last line. Test posts still say they are tests.
@@ -227,6 +241,48 @@ channel, in the layout of Frostgate's Weather Station:
   Energy and counts toward Rank 8's three wins.
 - A round stays open until it's solved or the next round starts; then the word is revealed.
 
+## More games
+
+All of these pay Cipher Shards. Each posts in its own channel when one is set on its admin page, and in
+the game channel otherwise. Every number below is a setting on its page under **Games**.
+
+- **Glitch Hunt:** 2 glitches a day at random times between 10 AM and 10 PM Pacific, at least an hour
+  apart, each in a random channel from the page's list (the game channel when the list is empty). The
+  first member to press **Capture** wins 3 to 8 Cipher Shards (random). A glitch nobody catches fades
+  after 10 minutes. A day's times are drawn when the day starts, so changes apply from the next day.
+  Glitches give Cipher Shards only: they aren't game wins and give no Energy.
+- **Energy Surge:** every Monday at 9 AM Pacific a goal for the Monday to Sunday week posts. It
+  alternates between messages (500) and voice hours (40), and counts only activity that earns Energy,
+  so cooldowns and no-Energy channels apply. The post updates every 10 minutes and the channel hears
+  when the goal is hit. At the next Monday post, if the goal was hit, everyone who earned at least 20
+  Energy that week gets 10 Cipher Shards. The page shows the last four weeks' averages to help pick goals.
+- **Data Heist:** every Monday at 9 AM Pacific a vault opens with 10 Cipher Shards from MCP. Members press
+  **Add Ciphers** to stake up to 50 of their own each week (taken straight away). Friday at 6 PM Pacific
+  MCP rolls: the chance is 40% plus 5% per crew member, at most 80%. A crack pays 150% of the whole vault,
+  split by stake. A failed crack loses the stakes and the vault (Thunder's pick; the page can carry half
+  or all of it over instead). A week with no crew closes quietly.
+- **Recognizer Patrol:** every day at 6 PM Pacific MCP quotes a random message at least 30 days old and
+  offers four possible authors in a menu. Each member gets one guess, and the author can't guess. A right
+  guess pays 3 Cipher Shards straight away, plus 2 for the first right answer. After 6 hours the author is
+  revealed. Quotes only come from channels the member role (General settings) can see, never the game,
+  report, NSFW or no-Energy channels. Messages from bots or opted-out members, or with mentions, links,
+  files or embeds, or under 20 or over 300 characters, are skipped. MCP reads the text from Discord when
+  it posts; the database keeps only the message's ids and author.
+- **Cipher Streak:** when every Decrypt the Grid round from Monday to Sunday is solved (by anyone),
+  everyone at Rank 2 and up who's still in the server gets 10 Cipher Shards, paid the moment Sunday's
+  round is solved. The round's post shows the streak so far. Turn it on with the Cipher Streak switch on
+  the Decrypt the Grid page (off by default).
+- **Grid Trivia:** on the days ticked on its page (every day by default), at 3 PM Pacific, a set of 5
+  multiple-choice questions posts with a **Start trivia** button. Each member gets one private run, one
+  question at a time with A to D buttons and 20 seconds per question (0 turns the timer off). An answer
+  can't be changed, and nobody is told what they got right until the round closes at midnight Pacific.
+  Leaving and pressing **Start trivia** again picks up where they left off, but the timer keeps running,
+  so a question left too long counts as wrong. At midnight the round's post shows the answers and a
+  results post lists every player's score: 2 Cipher Shards per right answer and 5 more for getting them
+  all. Gemini writes a new set for each round from random categories (it never gets anything about
+  members); without a Gemini key, or if its answer isn't usable, the built-in list fills in. Questions
+  from the last 60 rounds aren't repeated. **Post today's trivia now** on the page posts one straight away.
+
 ## Renames
 
 - `/rename @member name` costs 25 Cipher Shards and lasts 7 days, or until someone else renames that
@@ -272,9 +328,10 @@ channel, in the layout of Frostgate's Weather Station:
 `https://mcp.stormburst.net`, log in with Discord. Members with **Administrator** get in, and so does
 the MCP admin role (picked under Settings, General by an Administrator). Top tabs: Dashboard, Stats
 (sub tabs: Overview, Messages, Voice, Media, Emoji, Channels, Members; see below), Members
-(set rank, upkeep hold, shards), Games (sub tab: Decrypt the Grid), Settings (sub tabs: Ranks, Energy,
-Telemetry, Welcome, Rewards with its own Shop, Rename, Mute, Shield and Gift tabs (Rename has the filter
-tester, terms and active renames), and General) and Audit log.
+(set rank, upkeep hold, shards), Games (sub tabs: Decrypt the Grid, Glitch Hunt, Energy Surge, Data Heist,
+Recognizer Patrol, Grid Trivia), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Rewards with its own
+Shop, Rename, Mute, Shield, Decrypt hint and Gift tabs (Rename has the filter tester, terms and active renames),
+and General) and Audit log.
 Page addresses didn't change, so old bookmarks still work. Every change is audit-logged with "(via the
 web page)". Times on the page are Pacific. The Dashboard's rank band and the
 Welcome tab's preview are read live from the database and Discord, the same as the tables.
@@ -326,6 +383,7 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 1. Map each rank to its role: `/mcp rank set number:1 role:@Stray Bit`, and so on to Rank 10.
 2. `/mcp config auditlog`, `/mcp config promotions`, `/mcp welcome channel`, `/mcp report channel`,
    `/mcp game channel`, `/mcp rename setup`, `/mcp rewards shop` (or do all of it on the web page).
+   Turn on Glitch Hunt, Energy Surge, Data Heist and Recognizer Patrol on their pages under **Games**.
 3. Exclude spam or bot channels: `/mcp xp exclude`.
 4. Run `/mcp sync` once. It keeps existing rank roles, gives Rank 1 to everyone else, and moves members
    with 5+ past messages to Rank 2.
@@ -337,7 +395,7 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 | `DISCORD_TOKEN` | (required) | The bot token. |
 | `DB_PATH` | `/data/mcp.db` | Database file inside the container. |
 | `LOG_LEVEL` | `INFO` | Logging detail. |
-| `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, clues for words without one, the rename check. |
+| `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, clues for words without one, the rename check, Grid Trivia questions. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model. |
 | `WEB_BASE_URL` | (empty) | `https://mcp.stormburst.net`. The page starts only when all four web variables are set. |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | (empty) | The application's OAuth2 client. |
@@ -354,9 +412,13 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 | Voice time isn't counting | Voice Energy needs two people in the channel, unmuted and undeafened, not in the AFK channel or an excluded channel. |
 | Stats tab is empty or starts recently | Stats are counted from the day the Stats version was installed; nothing earlier exists. |
 | Emoji or reactions don't show up on Stats | Message Content Intent must be on for emoji in messages; reactions need nothing extra. Excluded channels are left out. |
+| Grid Trivia questions always come from the built-in list | The page's Recent rounds table says where each round's questions came from. "Built-in" means Gemini wasn't reached or its answer wasn't usable: check `GEMINI_API_KEY` and the log for `Grid Trivia:` lines. |
 | No Telemetry post | `/mcp report test`. A day with no activity posts nothing. Is the channel set and can MCP post there? |
 | Decrypt the Grid button says "closed" or is greyed out | That round ended; the newest post has the live button. |
 | Old Decrypt hints didn't disappear | MCP deletes only the hints it saved. If a hint was posted but couldn't be saved (rare), delete it by hand. |
+| No glitch, surge, vault or quiz appears | Is it turned on under **Games**, and is its channel (or the game channel) set? Each page has a button to start it now. Glitch times are drawn at the start of the day, so turning it on mid-day only uses times still left. |
+| Recognizer Patrol says no message was found | It needs channels the member role can see with messages at least 30 days old, and MCP needs Read Message History there. Lower the age on its page if the server is new. |
+| A Data Heist vault didn't open | Vaults open Monday 9 AM to the Friday crack. Turned on after Friday's crack, the next vault opens the following Monday. |
 | `/rename` says it can't change the nickname | MCP needs Manage Nicknames and its role above the member's roles. |
 | Mute says it needs Timeout Members | Give MCP's role Timeout Members in Server Settings, Roles. Admins and members above MCP's role can never be muted. |
 | Shop buttons say "This interaction failed" | The bot was offline when pressed, or the post is from an old version: press Post shop again. |

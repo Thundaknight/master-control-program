@@ -1,0 +1,388 @@
+"""Glitch Hunt, Energy Surge, Data Heist, Recognizer Patrol and the Cipher Streak."""
+import random
+from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
+
+from mcpbot import decrypt, glitch, grid, heist, recognizer, surge
+from mcpbot.cogs import decrypt as decrypt_cog
+from mcpbot.cogs import glitch as glitch_cog
+from mcpbot.cogs import heist as heist_cog
+from mcpbot.cogs import recognizer as recognizer_cog
+from mcpbot.cogs import surge as surge_cog
+from tests.fakes import mapped_guild, make_bot, run
+from tests.test_decrypt import GameChannel, interaction
+
+
+class QuizChannel(GameChannel):
+    async def fetch_message(self, id):
+        msg = self.messages[id]
+        msg.embeds = [msg.embed]
+        return msg
+
+
+async def setup(channel_cls=GameChannel):
+    bot = await make_bot()
+    guild = await mapped_guild(bot)
+    channel = guild.add_channel(channel_cls(60, "games"))
+    await bot.db.get_settings(guild.id)
+    await bot.db.set_setting(guild.id, "game_channel_id", 60)
+    bot.get_guild = lambda gid: guild
+    return bot, guild, channel
+
+
+def local(y, m, d, h, mi=0):
+    return datetime(y, m, d, h, mi, tzinfo=grid.ZONE)
+
+
+# ---- Glitch Hunt ---------------------------------------------------------------------------------------
+def test_glitch_times_stay_in_the_window_and_apart():
+    day = date(2026, 12, 15)
+    for seed in range(200):
+        times = glitch.spawn_times(day, grid.ZONE, 3, 10, 22, random.Random(seed))
+        assert len(times) == 3 and times == sorted(times)
+        for t in times:
+            assert local(2026, 12, 15, 10) <= t < local(2026, 12, 15, 22)
+        gaps = [(b - a).total_seconds() / 60 for a, b in zip(times, times[1:])]
+        assert all(g >= glitch.MIN_GAP_MINUTES for g in gaps)
+    later = glitch.spawn_times(day, grid.ZONE, 2, 10, 22, random.Random(1), after=local(2026, 12, 15, 21, 30))
+    assert len(later) == 1 and later[0] > local(2026, 12, 15, 21, 30)      # only one fits in the last 30 minutes
+    assert glitch.spawn_times(day, grid.ZONE, 2, 10, 22, after=local(2026, 12, 15, 23)) == []
+    assert glitch.spawn_times(day, grid.ZONE, 2, 22, 10) == []
+    assert glitch.pick_channel([], 60) == 60 and glitch.pick_channel([5], 60) == 5
+    assert all(3 <= glitch.reward(3, 8, random.Random(i)) <= 8 for i in range(50))
+
+
+def test_glitch_posts_is_captured_once_and_pays():
+    async def go():
+        bot, guild, channel = await setup()
+        db = bot.db
+        await db.set_setting(guild.id, "glitch_enabled", 1)
+        hunt = glitch_cog.GlitchHunt(bot)
+        morning = local(2026, 12, 15, 8).astimezone(timezone.utc)
+        await hunt.tick(guild, now=morning, rng=random.Random(3))
+        upcoming = await db.upcoming_glitches(guild.id)
+        assert len(upcoming) == 2 and not channel.messages
+        await hunt.tick(guild, now=morning + timedelta(minutes=5))
+        assert len(await db.upcoming_glitches(guild.id)) == 2            # drawn once a day only
+
+        at = datetime.fromisoformat(upcoming[0]["spawn_at"])
+        await hunt.tick(guild, now=at)
+        row = await db.get_glitch(upcoming[0]["id"])
+        assert row["message_id"] in channel.messages and row["channel_id"] == 60
+        assert "Glitch detected" in channel.messages[row["message_id"]].embed.title
+
+        a, b = guild.add_member(7), guild.add_member(8)
+        click = interaction(guild, a, row["message_id"])
+        await hunt.capture(click, now=at + timedelta(minutes=1))
+        assert "Captured" in click.response.sent[0]
+        late = interaction(guild, b, row["message_id"])
+        await hunt.capture(late, now=at + timedelta(minutes=1))
+        assert "gone" in late.response.sent[0]
+        assert (await db.get_member(guild.id, 7))["cipher_shards"] == row["reward"]
+        post = channel.messages[row["message_id"]]
+        assert "captured" in post.embed.title and post.view.children[0].disabled
+
+        # The second one fades if nobody presses it.
+        at2 = datetime.fromisoformat(upcoming[1]["spawn_at"])
+        await hunt.tick(guild, now=at2)
+        await hunt.tick(guild, now=at2 + timedelta(minutes=11))
+        second = await db.get_glitch(upcoming[1]["id"])
+        assert second["ended"] == 1 and second["winner_id"] is None
+        assert "faded" in channel.messages[second["message_id"]].embed.title
+        await db.close()
+    run(go())
+
+
+def test_glitch_uses_the_admin_channel_list_and_skips_missed_ones():
+    async def go():
+        bot, guild, channel = await setup()
+        db = bot.db
+        other = guild.add_channel(GameChannel(61, "lounge"))
+        await db.set_channel_flag(guild.id, 61, "glitch_spawn", True)
+        await db.set_setting(guild.id, "glitch_enabled", 1)
+        hunt = glitch_cog.GlitchHunt(bot)
+        morning = local(2026, 12, 15, 8).astimezone(timezone.utc)
+        await hunt.tick(guild, now=morning, rng=random.Random(5))
+        first, second = await db.upcoming_glitches(guild.id)
+        await hunt.tick(guild, now=datetime.fromisoformat(first["spawn_at"]))
+        assert len(other.messages) == 1 and not channel.messages
+        # The bot was down for the second: it's skipped, not posted late.
+        await hunt.tick(guild, now=datetime.fromisoformat(second["spawn_at"]) + timedelta(minutes=30))
+        assert (await db.get_glitch(second["id"]))["ended"] == 1 and len(other.messages) == 1
+        await db.close()
+    run(go())
+
+
+# ---- Energy Surge ----------------------------------------------------------------------------------------
+def test_surge_rules():
+    assert surge.kind_for_week("messages", date(2026, 12, 14)) == "messages"
+    kinds = {surge.kind_for_week("alternate", date(2026, 12, 14) + timedelta(days=7 * i)) for i in range(2)}
+    assert kinds == {"messages", "voice"}
+    assert surge.target_for("voice", 500, 40) == 2400 and surge.target_for("messages", 500, 40) == 500
+    assert surge.amount_text("voice", 90) == "1.5 voice hours" and surge.amount_text("voice", 60) == "1 voice hour"
+    assert surge.amount_text("messages", 1) == "1 message"
+    assert surge.bar(250, 500, 10) == "▰▰▰▰▰▱▱▱▱▱" and surge.bar(900, 500, 4) == "▰▰▰▰"
+    assert surge.eligible({1: 25, 2: 5, 3: 20}, 20) == [1, 3]
+    assert surge.week_label(date(2026, 12, 28)) == "Dec 28 to Jan 3"
+
+
+def test_surge_posts_tracks_and_pays_the_active_members():
+    async def go():
+        bot, guild, channel = await setup()
+        db = bot.db
+        await db.set_setting(guild.id, "surge_enabled", 1)
+        await db.set_setting(guild.id, "surge_kind", "messages")
+        await db.set_setting(guild.id, "surge_messages", 10)
+        cog = surge_cog.EnergySurge(bot)
+        await cog.tick(guild, now=local(2026, 12, 14, 8).astimezone(timezone.utc))
+        assert not channel.messages                                      # not before Monday 9 AM
+        await cog.tick(guild, now=local(2026, 12, 14, 9, 5).astimezone(timezone.utc))
+        row = await db.surge_for_week(guild.id, "2026-12-14")
+        assert row["kind"] == "messages" and row["target"] == 10 and row["message_id"] in channel.messages
+
+        for uid in (7, 8, 9):
+            guild.add_member(uid)
+        await db.add_activity(guild.id, 7, 60, "2026-12-15", messages=8, energy=24)
+        await db.add_activity(guild.id, 8, 60, "2026-12-16", messages=2, energy=6)       # below 20 Energy
+        await db.add_activity(guild.id, 9, 60, "2026-12-21", messages=50, energy=150)    # next week
+        await cog.tick(guild, now=local(2026, 12, 16, 12).astimezone(timezone.utc))
+        row = await db.get_surge(row["id"])
+        assert row["hit_at"] is not None
+        assert "goal reached" in channel.messages[row["message_id"]].embed.title
+        assert any(getattr(m, "title", "") == "⚡ Surge goal reached!" for m in channel.sent)
+
+        await cog.tick(guild, now=local(2026, 12, 21, 9, 5).astimezone(timezone.utc))
+        row = await db.get_surge(row["id"])
+        assert row["closed"] == 1 and row["paid_count"] == 1
+        assert (await db.get_member(guild.id, 7))["cipher_shards"] == 10
+        assert (await db.get_member(guild.id, 8))["cipher_shards"] == 0
+        assert (await db.get_member(guild.id, 9))["cipher_shards"] == 0
+        assert "complete" in channel.messages[row["message_id"]].embed.title
+        assert await db.surge_for_week(guild.id, "2026-12-21") is not None    # the next week's surge posted
+        await db.close()
+    run(go())
+
+
+# ---- Data Heist -------------------------------------------------------------------------------------------
+def test_heist_rules():
+    assert heist.chance(0, 40, 5, 80) == 0
+    assert [heist.chance(n, 40, 5, 80) for n in (1, 4, 8, 20)] == [45, 60, 80, 80]
+    shares = heist.payouts({1: 10, 2: 20, 3: 5}, 45, 150)
+    assert sum(shares.values()) == 67 and shares[2] > shares[1] > shares[3]
+    assert heist.payouts({}, 10, 150) == {}
+    assert heist.carry_after_fail(41, "lose") == 0
+    assert heist.carry_after_fail(41, "half") == 20 and heist.carry_after_fail(41, "keep") == 41
+    assert heist.stake_problem(5, 48, 50, 100).startswith("You can add at most **2**")
+    assert heist.stake_problem(5, 0, 50, 3).startswith("You only have **3**")
+    assert heist.stake_problem(0, 0, 50, 3)
+    assert heist.stake_problem(5, 0, 50, 10) is None
+    assert heist.parse_amount(" 1,000 ") == 1000 and heist.parse_amount("ten") is None
+    assert heist.crack_at(date(2026, 12, 14), 18, grid.ZONE) == local(2026, 12, 18, 18)
+
+
+def test_heist_stakes_crack_and_pay():
+    async def go():
+        bot, guild, channel = await setup()
+        db = bot.db
+        await db.set_setting(guild.id, "heist_enabled", 1)
+        cog = heist_cog.DataHeist(bot)
+        monday = local(2026, 12, 14, 9, 5).astimezone(timezone.utc)
+        await cog.tick(guild, now=monday)
+        row = await db.heist_for_week(guild.id, "2026-12-14")
+        assert row["seed"] == 10 and row["message_id"] in channel.messages
+
+        a, b = guild.add_member(7), guild.add_member(8)
+        await db.change_shards(guild.id, 7, 40, "test")
+        await db.change_shards(guild.id, 8, 20, "test")
+        orig = heist_cog.utcnow
+        heist_cog.utcnow = lambda: monday + timedelta(hours=1)
+        try:
+            click = interaction(guild, a, row["message_id"])
+            await cog.open_stake(click)
+            assert click.response.modal is not None
+            for who, amount in ((a, "30"), (b, "10"), (a, "25")):
+                await cog.add_stake(interaction(guild, who, row["message_id"]), row["id"], amount)
+        finally:
+            heist_cog.utcnow = orig
+        assert await db.heist_stakes(row["id"]) == {7: 30, 8: 10}                # the 25 would pass the 50 cap
+        assert (await db.get_member(guild.id, 7))["cipher_shards"] == 10
+        post = channel.messages[row["message_id"]].embed
+        assert next(f.value for f in post.fields if f.name == "Vault") == "**50** Cipher Shards"
+        assert next(f.value for f in post.fields if f.name == "Crack chance") == "**50%**"
+
+        # Friday 6 PM: a roll of 1 always cracks.
+        await cog.tick(guild, now=local(2026, 12, 18, 18, 1).astimezone(timezone.utc),
+                       rng=SimpleNamespace(randint=lambda lo, hi: 1))
+        row = await db.get_heist(row["id"])
+        assert row["status"] == "cracked" and row["payout_total"] == 75
+        assert (await db.get_member(guild.id, 7))["cipher_shards"] == 10 + 56
+        assert (await db.get_member(guild.id, 8))["cipher_shards"] == 10 + 19
+        assert channel.messages[row["message_id"]].view.children[0].disabled
+        assert "cracked" in channel.sent[-1].title
+        await db.close()
+    run(go())
+
+
+def test_failed_heist_loses_the_vault_by_default():
+    async def go():
+        bot, guild, channel = await setup()
+        db = bot.db
+        await db.set_setting(guild.id, "heist_enabled", 1)
+        cog = heist_cog.DataHeist(bot)
+        await cog.tick(guild, now=local(2026, 12, 14, 9, 5).astimezone(timezone.utc))
+        row = await db.heist_for_week(guild.id, "2026-12-14")
+        guild.add_member(7)
+        await db.change_shards(guild.id, 7, 20, "test")
+        assert await db.add_stake(guild.id, row["id"], 7, 20, 50) == 20
+        await cog.tick(guild, now=local(2026, 12, 18, 18, 1).astimezone(timezone.utc),
+                       rng=SimpleNamespace(randint=lambda lo, hi: 100))
+        row = await db.get_heist(row["id"])
+        assert row["status"] == "failed" and row["carry_out"] == 0
+        assert (await db.get_member(guild.id, 7))["cipher_shards"] == 0
+        await cog.tick(guild, now=local(2026, 12, 21, 9, 5).astimezone(timezone.utc))
+        nxt = await db.heist_for_week(guild.id, "2026-12-21")
+        assert nxt["carry_in"] == 0 and nxt["seed"] == 10
+        await db.close()
+    run(go())
+
+
+# ---- Recognizer Patrol ----------------------------------------------------------------------------------------
+def test_recognizer_rules():
+    now = datetime(2026, 12, 15, tzinfo=timezone.utc)
+    old = now - timedelta(days=40)
+    ok = dict(author_bot=False, has_files=False, created=old, now=now)
+    assert recognizer.quotable("that boss fight was absolutely wild", **ok)
+    assert not recognizer.quotable("lol", **ok)
+    assert not recognizer.quotable("check this out https://example.com now", **ok)
+    assert not recognizer.quotable("hey <@123> are you coming tonight", **ok)
+    assert not recognizer.quotable("that boss fight was absolutely wild", **{**ok, "created": now - timedelta(days=3)})
+    assert not recognizer.quotable("that boss fight was absolutely wild", **{**ok, "author_bot": True})
+    assert not recognizer.quotable("that boss fight was absolutely wild", **ok, opted_out=True)
+    assert not recognizer.quotable("!play some really loud music please", **ok)
+    picks = recognizer.pick_choices(5, [1, 2, 3, 4, 5, 6], random.Random(2))
+    assert len(picks) == 4 and 5 in picks and len(set(picks)) == 4
+    assert recognizer.pick_choices(5, [5], random.Random(1)) == [5]
+    assert recognizer.payout(True, True, 3, 2) == 5 and recognizer.payout(False, True, 3, 2) == 0
+    assert recognizer.quote_block("a\nb") == "> a\n> b"
+
+
+def test_recognizer_quiz_guesses_and_reveal():
+    async def go():
+        bot, guild, channel = await setup(QuizChannel)
+        db = bot.db
+        await db.set_setting(guild.id, "recognizer_enabled", 1)
+        author, a, b, c = (guild.add_member(uid) for uid in (5, 6, 7, 8))
+        cog = recognizer_cog.RecognizerPatrol(bot)
+        source = SimpleNamespace(id=9001, content="that boss fight was absolutely wild", author=author,
+                                 channel=SimpleNamespace(id=70), created_at=datetime(2026, 10, 1, tzinfo=timezone.utc))
+
+        async def fake_find(*args, **kw):
+            return source
+        cog.find_message = fake_find
+        start = local(2026, 12, 15, 18, 2).astimezone(timezone.utc)
+        await cog.tick(guild, now=start)
+        quiz = await db.quiz_for_day(guild.id, "2026-12-15")
+        assert quiz["author_id"] == 5 and quiz["source_message_id"] == 9001
+        assert "text" not in quiz.keys()                                     # never stored
+        post = channel.messages[quiz["message_id"]]
+        assert "> that boss fight was absolutely wild" in post.embed.description
+        assert {int(o.value) for o in post.view.children[0].options} == set(map(int, quiz["choices"].split()))
+
+        own = interaction(guild, author, quiz["message_id"])
+        await cog.guess(own, 5, now=start)
+        assert "yours" in own.response.sent[0]
+        right = interaction(guild, a, quiz["message_id"])
+        await cog.guess(right, 5, now=start)
+        assert "**5** Cipher Shards" in right.response.sent[0]               # 3 + 2 for the first
+        again = interaction(guild, a, quiz["message_id"])
+        await cog.guess(again, 5, now=start)
+        assert "already" in again.response.sent[0]
+        second = interaction(guild, b, quiz["message_id"])
+        await cog.guess(second, 5, now=start)
+        assert "**3** Cipher Shards" in second.response.sent[0]
+        wrong_choice = next(uid for uid in map(int, quiz["choices"].split()) if uid != 5)
+        wrong = interaction(guild, c, quiz["message_id"])
+        await cog.guess(wrong, wrong_choice, now=start)
+        assert "Not a match" in wrong.response.sent[0]
+        assert (await db.get_member(guild.id, 6))["cipher_shards"] == 5
+
+        await cog.tick(guild, now=start + timedelta(hours=6, minutes=1))
+        quiz = await db.get_quiz(quiz["id"])
+        assert quiz["closed"] == 1 and quiz["first_id"] == 6
+        assert "identified" in post.embed.title and post.view.children[0].disabled
+        assert "<@5>" in channel.sent[-1].description and "**2** programs" in channel.sent[-1].description
+        await db.close()
+    run(go())
+
+
+def test_every_new_game_is_off_by_default():
+    async def go():
+        bot, guild, channel = await setup()
+        s = await bot.db.get_settings(guild.id)
+        assert [s[k] for k in ("glitch_enabled", "surge_enabled", "heist_enabled", "recognizer_enabled",
+                               "streak_enabled")] == [0, 0, 0, 0, 0]
+        await bot.db.set_setting(guild.id, "game_enabled", 1)
+        await bot.db.seed_words(guild.id, [("CIPHER", "x")])
+        game = decrypt_cog.Decrypt(bot)
+        await game.start_round(guild, today=date(2026, 12, 14))
+        rnd = await bot.db.round_for_day(guild.id, "2026-12-14")
+        post = channel.messages[rnd["message_id"]].embed
+        assert "Cipher Streak" not in [f.name for f in post.fields]
+        await bot.db.close()
+    run(go())
+
+
+def test_optout_is_kept():
+    async def go():
+        bot, guild, _ = await setup()
+        await bot.db.set_optout(guild.id, 5, True)
+        assert await bot.db.optouts(guild.id) == {5}
+        await bot.db.set_optout(guild.id, 5, False)
+        assert await bot.db.optouts(guild.id) == set()
+        await bot.db.close()
+    run(go())
+
+
+# ---- Cipher Streak ----------------------------------------------------------------------------------------------
+def test_streak_rules():
+    monday = date(2026, 12, 14)
+    solved = {(monday + timedelta(days=i)).isoformat() for i in range(3)}
+    assert decrypt.streak_count(solved, monday) == 3 and not decrypt.streak_complete(solved, monday)
+    assert not decrypt.streak_broken(solved, monday, monday + timedelta(days=3))
+    assert decrypt.streak_broken(solved, monday, monday + timedelta(days=4))
+    assert "**3 of 7**" in decrypt.streak_line(solved, monday, monday + timedelta(days=3), 10)
+    assert "broken" in decrypt.streak_line(solved, monday, monday + timedelta(days=5), 10)
+    week = {(monday + timedelta(days=i)).isoformat() for i in range(7)}
+    assert decrypt.streak_complete(week, monday)
+
+
+def test_solving_every_round_of_a_week_pays_rank_2_and_up():
+    async def go():
+        bot, guild, channel = await setup()
+        db = bot.db
+        await db.set_setting(guild.id, "game_enabled", 1)
+        await db.set_setting(guild.id, "streak_enabled", 1)
+        await db.seed_words(guild.id, [("CIPHER", "x"), ("GRID", "y"), ("DISC", "z"), ("USER", "w")])
+        game = decrypt_cog.Decrypt(bot)
+        solver = guild.add_member(7)
+        await db.ensure_member(guild.id, 7, rank=1)
+        guild.add_member(8)
+        await db.ensure_member(guild.id, 8, rank=3)
+        await db.ensure_member(guild.id, 9, rank=5)            # left the server: not paid
+        for i in range(7):
+            day = date(2026, 12, 14) + timedelta(days=i)
+            await game.start_round(guild, today=day)
+            rnd = await db.round_for_day(guild.id, day.isoformat())
+            if i == 3:
+                post = channel.messages[rnd["message_id"]].embed
+                assert "**3 of 7**" in next(f.value for f in post.fields if f.name == "Cipher Streak")
+            game.cooldowns.clear()
+            await game.handle_guess(interaction(guild, solver), rnd["id"], rnd["word"])
+        assert (await db.streak_for_week(guild.id, "2026-12-14"))["paid_count"] == 1
+        assert (await db.get_member(guild.id, 8))["cipher_shards"] == 10
+        assert (await db.get_member(guild.id, 9))["cipher_shards"] == 0
+        assert any(getattr(m, "title", "") == "🔥 Cipher Streak complete!" for m in channel.sent)
+        for task in game.edit_tasks.values():
+            task.cancel()
+        await db.close()
+    run(go())

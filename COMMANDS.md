@@ -13,8 +13,13 @@ admin change is written to the audit log (and the audit channel, when one is set
 | `/ciphers` | How many Cipher Shards you have (only you see the reply). |
 | `/rename <member> <name>` | Spend Cipher Shards (default 25) to give another member a nickname for 7 days, or until someone else renames them. One rename per day. The name must pass the SFW filter. |
 | `/unrename` | Spend Cipher Shards (default 10) to undo the rename someone gave you. |
+| `/recognizer optout` | Keep your messages out of the Recognizer Patrol quiz. |
+| `/recognizer optin` | Let Recognizer Patrol quote your old messages again. |
 
-Decrypt the Grid has no command: press **Transmit guess** on the round's post in the game channel.
+The games have no commands: press the buttons on their posts. **Transmit guess** for Decrypt the Grid,
+**Capture** for a Glitch Hunt glitch, **Add Ciphers** on the Data Heist vault, and the author menu on a
+Recognizer Patrol quiz, and **Start trivia** on a Grid Trivia round. Energy Surge and the Cipher Streak need nothing from members. Admins start or
+spawn the new games by hand from their pages under **Games** on the admin web page.
 
 The **Rewards shop** has no command either: press a button on the shop post (Rename, Undo rename, Mute,
 Shield, Decrypt hint, Gift Ciphers, My Ciphers). Only the rewards an admin has switched on show up.

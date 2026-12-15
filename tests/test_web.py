@@ -92,11 +92,33 @@ def test_tabs_render_and_saving_needs_csrf():
                                  allow_redirects=False)
         assert resp.status == 403
         resp = await client.post(f"/s/{guild.id}/save/game",
-                                 data={"csrf": csrf, "game_enabled": "1", "game_channel_id": "50"},
+                                 data={"csrf": csrf, "game_enabled": "1", "game_channel_id": "50", "streak_reward": "10"},
                                  allow_redirects=False)
         assert resp.status == 302 and "msg=" in resp.headers["Location"]
         s = await bot.db.get_settings(guild.id)
         assert s["game_enabled"] == 1 and s["game_channel_id"] == 50
+        glitch = {"csrf": csrf, "glitch_enabled": "1", "glitch_per_day": "3", "glitch_start_hour": "20",
+                  "glitch_end_hour": "9", "glitch_min_reward": "3", "glitch_max_reward": "8", "glitch_minutes": "10"}
+        resp = await client.post(f"/s/{guild.id}/save/glitch", data=glitch, allow_redirects=False)
+        assert "err=" in resp.headers["Location"] and "latest%20hour" in resp.headers["Location"]
+        assert (await bot.db.get_settings(guild.id))["glitch_per_day"] == 3
+        resp = await client.post(f"/s/{guild.id}/flag", data={"csrf": csrf, "flag": "glitch_spawn", "channel_id": "50",
+                                                              "value": "1", "tab": "glitch"}, allow_redirects=False)
+        assert resp.status == 302 and await bot.db.channels_flagged(guild.id, "glitch_spawn") == {50}
+        resp = await client.get(f"/s/{guild.id}/glitch")
+        assert "Channels glitches can appear in" in await resp.text()
+        trivia = {"csrf": csrf, "trivia_enabled": "1", "trivia_channel_id": "50", "trivia_days_0": "1",
+                  "trivia_days_4": "1", "trivia_hour": "15", "trivia_questions": "5", "trivia_seconds": "20",
+                  "trivia_reward": "2", "trivia_perfect_bonus": "5"}
+        resp = await client.post(f"/s/{guild.id}/save/trivia", data=trivia, allow_redirects=False)
+        assert "msg=" in resp.headers["Location"]
+        assert (await bot.db.get_settings(guild.id))["trivia_days"] == "0,4"
+        resp = await client.get(f"/s/{guild.id}/trivia")
+        page = await resp.text()
+        assert "Days: Mon, Fri" in page and 'name="trivia_days_4" value="1" checked' in page
+        resp = await client.post(f"/s/{guild.id}/save/trivia", data={**trivia, "trivia_days_0": "", "trivia_days_4": ""},
+                                 allow_redirects=False)
+        assert "No%20days" in resp.headers["Location"]
         resp = await client.post(f"/s/{guild.id}/save/telemetry", data={"csrf": csrf, "report_thresholds": "5,4,3,2"},
                                  allow_redirects=False)
         assert "err=" in resp.headers["Location"]
