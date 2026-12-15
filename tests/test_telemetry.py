@@ -51,7 +51,7 @@ def test_lines_skip_empty_and_use_no_digits_in_ai_facts():
     embed = t.build_embed(lines, t.builtin_quips(lines, date(2026, 12, 15)), START, date(2026, 12, 14))
     assert embed.title == t.TITLE
     assert f"<t:{int(START.timestamp())}:D>" in embed.description
-    assert "(Pacific)" in embed.footer.text
+    assert embed.footer.text is None                     # "End of line." is the last thing in the post
 
 
 def test_demotions_only_on_monday():

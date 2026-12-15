@@ -6,6 +6,8 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-15, report footer:** the Telemetry Report no longer has the "Report for <day> (Pacific)" footer, since
+  the date is already at the top. The sign-off ("End of line.") is the last line. Test posts still say they are tests.
 - **2026-12-15, Stats tab:** a new **Stats** tab in the admin page's top bar, with sub tabs Overview,
   Messages, Voice, Media, Emoji, Channels and Members. Each has a 7, 14, 30 or 90 day or All time range,
   charts you can hover, tables you can search and sort, and Export CSV. Click a member for their own

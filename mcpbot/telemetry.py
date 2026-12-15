@@ -431,6 +431,6 @@ def build_embed(lines: list[Line], quips: dict[str, Any], start: datetime, yeste
     parts += [line.text for line in lines]
     parts += ["", f"*{quips['summary']}*", "", quips["signoff"]]
     embed = discord.Embed(title=TITLE, description="\n".join(parts)[:4000], colour=COLOUR)
-    footer = f"Report for {yesterday:%A}, {yesterday:%B} {yesterday.day} (Pacific)"
-    embed.set_footer(text=footer + (" · test, posted on request" if test else ""))
+    if test:                                 # no footer on the real post: the sign-off ends it
+        embed.set_footer(text="Test, posted on request")
     return embed
