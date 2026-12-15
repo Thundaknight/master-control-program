@@ -21,7 +21,7 @@ def test_message_xp_cooldown_media_and_exclusion():
         general = FakeChannel(10, "general", category_id=500)
         memes = FakeChannel(11, "memes", category_id=600)
         assert await cog.count_message(message(guild, author, general, attachments=[object()]))
-        assert not await cog.count_message(message(guild, author, general))      # cooldown
+        assert not await cog.count_message(message(guild, author, general, attachments=[object()]))  # cooldown
         row = await bot.db.get_member(guild.id, 1)
         assert (row["messages_total"], row["media_total"], row["xp"], row["energy"]) == (1, 1, 5, 5)
         cog._last_counted.clear()
@@ -59,5 +59,21 @@ def test_voice_minutes_need_company_and_unmuted():
         assert (rc["stream_minutes_total"], rc["xp"], rc["energy"]) == (10, 2, 2)   # Go Live adds Energy too
         assert await bot.db.get_member(guild.id, 2) is None
         assert await bot.db.get_member(guild.id, 5) is None
+        await bot.db.close()
+    run(go())
+
+
+def test_media_and_plain_messages_have_separate_cooldowns():
+    async def go():
+        bot = await make_bot()
+        guild = await mapped_guild(bot)
+        cog = Activity(bot)
+        author = guild.add_member(1)
+        general = FakeChannel(10, "general", category_id=500)
+        assert await cog.count_message(message(guild, author, general))
+        assert await cog.count_message(message(guild, author, general, attachments=[object()]))
+        assert not await cog.count_message(message(guild, author, general, attachments=[object()]))
+        row = await bot.db.get_member(guild.id, 1)
+        assert row["energy"] == 3 + 5
         await bot.db.close()
     run(go())

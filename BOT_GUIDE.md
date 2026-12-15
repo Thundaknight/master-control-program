@@ -6,6 +6,9 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-15, separate cooldowns:** messages and image, GIF or file messages each have their own seconds
+  setting and their own timer, shown on the same line as their Energy ("3 Energy, once every 30 seconds").
+  New `/mcp energy weight` key `media_cooldown`; it starts from the old shared value.
 - **2026-12-15, Energy settings:** voice and Go Live each have a Points and a Minutes setting (for example
   2 Energy every 10 minutes). An image, GIF or file message now earns its own Energy value (default 5)
   instead of a bonus on top of the message Energy. On the web page the order is message, image, seconds
@@ -109,7 +112,7 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
   | Activity | Energy |
   | --- | --- |
   | Message (one per 30 seconds per member) | 3 |
-  | Message with an image, GIF or file (instead of the 3) | 5 |
+  | Message with an image, GIF or file (instead of the 3; one per 30 seconds, its own timer) | 5 |
   | Every 10 voice minutes (unmuted, undeafened, not AFK, with someone else there); points and minutes are both settable | 1 |
   | Every 10 minutes streaming with Go Live, on top of voice; points and minutes are both settable | +1 |
   | Winning Decrypt the Grid | 20 |

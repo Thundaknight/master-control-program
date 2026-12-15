@@ -104,3 +104,8 @@ def test_describe_requirement():
 def test_old_weight_keys_carry_over():
     w = grid.weights({"message": 4, "media_bonus": 3, "voice_minutes_per_xp": 15, "stream_minutes_per_xp": 5})
     assert (w["media"], w["voice_minutes"], w["stream_minutes"], w["voice_points"]) == (7, 15, 5, 1)
+
+
+def test_media_cooldown_starts_from_old_shared_cooldown():
+    assert grid.weights({"message_cooldown": 60})["media_cooldown"] == 60
+    assert grid.weights({"message_cooldown": 60, "media_cooldown": 5})["media_cooldown"] == 5

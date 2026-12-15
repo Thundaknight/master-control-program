@@ -37,7 +37,7 @@ Decrypt the Grid has no command: press **Transmit guess** on the round's post in
 | Command | What it does |
 | --- | --- |
 | `/mcp energy show` | Energy weights and channels that earn no Energy. |
-| `/mcp energy weight <key> <value>` | Changes one weight: `message` (Energy per message), `media` (Energy per message with an image, GIF or file, instead of `message`), `message_cooldown` (seconds), `voice_points` and `voice_minutes` (Energy every N voice minutes), `stream_points` and `stream_minutes` (extra Energy every N Go Live minutes), `game_win`. |
+| `/mcp energy weight <key> <value>` | Changes one weight: `message` (Energy per message), `media` (Energy per message with an image, GIF or file, instead of `message`), `message_cooldown` (seconds between counted plain messages), `media_cooldown` (seconds between counted image, GIF or file messages), `voice_points` and `voice_minutes` (Energy every N voice minutes), `stream_points` and `stream_minutes` (extra Energy every N Go Live minutes), `game_win`. |
 | `/mcp energy exclude <channel or category>` | That channel (with its threads), or every channel in that category, stops earning Energy. |
 | `/mcp energy include <channel or category>` | Undoes an exclusion. |
 

@@ -988,12 +988,15 @@ class WebApp:
             return (f'<span class="row" style="margin:0">{number(points_key, w[points_key], 0, 10000)} Energy every '
                     f'{number(minutes_key, w[minutes_key], 1, 10000)} minutes</span>')
 
+        def once_every(points_key: str, seconds_key: str) -> str:
+            return (f'<span class="row" style="margin:0">{number(points_key, w[points_key], 0, 10000)} Energy, once every '
+                    f'{number(seconds_key, w[seconds_key], 0, 10000)} seconds</span>')
+
         rows = "".join([
-            field("Energy per message", "A counted message with no image, GIF or file.", number("message", w["message"], 0, 10000)),
-            field("Energy per image, GIF or file", "A counted message with an image, GIF or file earns this instead "
-                  "of the message Energy.", number("media", w["media"], 0, 10000)),
-            field("Seconds between counted messages", "One message per member counts in this window.",
-                  number("message_cooldown", w["message_cooldown"], 0, 10000)),
+            field("Message", "A message with no image, GIF or file. One per member counts in each window.",
+                  once_every("message", "message_cooldown")),
+            field("Image, GIF or file", "A message with an image, GIF or file earns this instead of the message Energy. "
+                  "It has its own window.", once_every("media", "media_cooldown")),
             field("Voice", "Eligible minutes: unmuted, undeafened, not AFK, with someone else there.",
                   every("voice_points", "voice_minutes")),
             field("Go Live", "Extra Energy while streaming, on top of voice.", every("stream_points", "stream_minutes")),

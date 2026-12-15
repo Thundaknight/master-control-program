@@ -25,7 +25,7 @@ log = logging.getLogger("mcp")
 
 AnyChannel = Union[discord.TextChannel, discord.VoiceChannel, discord.CategoryChannel, discord.ForumChannel,
                    discord.StageChannel, discord.Thread]
-WeightKey = Literal["message", "media", "message_cooldown", "voice_points", "voice_minutes",
+WeightKey = Literal["message", "media", "message_cooldown", "media_cooldown", "voice_points", "voice_minutes",
                     "stream_points", "stream_minutes", "game_win"]
 
 BACKFILL_TARGET = 5

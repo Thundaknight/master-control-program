@@ -1,6 +1,7 @@
 """Activity tracking: Energy from messages, media and voice.
 
-Messages: one counted message per member per cooldown (30 s); excluded channels earn nothing.
+Messages: one counted plain message per member per message cooldown (30 s), and one counted image, GIF or
+file message per media cooldown (30 s), on separate timers; excluded channels earn nothing.
 Voice: once a minute, everyone in a voice channel who is unmuted, undeafened, not in the AFK
 channel and with at least one other person there earns an eligible voice minute. Every `voice_minutes`
 eligible minutes is `voice_points` Energy (default 1 per 10); Go Live adds `stream_points` every
@@ -42,7 +43,7 @@ def voice_eligible(member: discord.Member) -> bool:
 class Activity(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self._last_counted: dict[tuple[int, int], float] = {}
+        self._last_counted: dict[tuple[int, int, bool], float] = {}
 
     async def cog_load(self) -> None:
         self.voice_tick.start()
@@ -66,13 +67,13 @@ class Activity(commands.Cog):
         if channel_ids(message.channel) & excluded:
             return False
         w = grid.weights(await self.bot.db.get_xp_weights(guild_id))
-        key = (guild_id, user_id)
+        media = grid.is_media(message.attachments, message.content)
+        key = (guild_id, user_id, media)             # plain messages and media messages have separate timers
         now = clock.monotonic()
         last = self._last_counted.get(key)
-        if last is not None and now - last < w["message_cooldown"]:
+        if last is not None and now - last < w["media_cooldown" if media else "message_cooldown"]:
             return False
         self._last_counted[key] = now
-        media = grid.is_media(message.attachments, message.content)
         await self.bot.db.add_activity(
             guild_id, user_id, message.channel.id, grid.local_day().isoformat(),
             messages=1, media=int(media),
