@@ -37,6 +37,7 @@ from . import decrypt as rules
 from . import grid, namefilter
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, audit, hierarchy_warnings, is_admin,
                      rank_role_name, render_welcome)
+from .cogs.decrypt import round_embed
 from .telemetry import WATCH_KINDS, parse_thresholds
 
 log = logging.getLogger("mcp")
@@ -204,11 +205,11 @@ button.plain:hover,a.btn.plain:hover{border-color:var(--accent);color:var(--ink)
 form.inline{display:inline-flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0}
 select,input.text,input[type=number],textarea,input.search{min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--edge);background:var(--field);color:var(--ink);font:16px var(--bfont);max-width:100%;box-shadow:inset 0 2px 4px rgba(0,0,0,.4)}
 select:focus,input:focus,textarea:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px var(--glow)}
-input[type=number]{width:110px} select,input.text{min-width:240px} input.search{width:100%;max-width:320px;margin:4px 0 8px}
+input[type=number]{width:110px} select,input.text{min-width:240px} .field select,.field input.text{min-width:0;width:100%;max-width:420px} input.search{width:100%;max-width:320px;margin:4px 0 8px}
 textarea{width:100%;min-height:220px;padding:12px;line-height:1.5;resize:vertical}
 input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent)}
 form.settings{padding:4px 24px 22px;margin-bottom:24px}
-.field{display:grid;grid-template-columns:minmax(200px,1fr) 2fr;gap:12px;align-items:center;padding:14px 0;border-top:1px solid var(--rule)}
+.field{display:grid;grid-template-columns:minmax(200px,1fr) minmax(0,2fr);gap:12px;align-items:center;padding:14px 0;border-top:1px solid var(--rule)}
 .field:first-child,form.settings>input[type=hidden]+.field{border-top:0}
 form.settings button{margin-top:16px}
 code{background:rgba(255,255,255,.06);color:var(--link);padding:1px 6px;border-radius:4px}
@@ -233,6 +234,15 @@ box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 -12px 18px rgba(0,0,0,.18
 .panel{padding:24px}
 .discord{display:flex;gap:14px;padding:20px;background:#313338;border-radius:10px;color:#DBDEE1}
 .discord .av{width:42px;height:42px;border-radius:50%;background:var(--metal);flex:none}
+.dmsg{min-width:0;flex:1}
+.embed{margin-top:6px;background:#2B2D31;border-left:4px solid;border-radius:4px;padding:12px 16px 14px;font:15px/1.4 system-ui,sans-serif;color:#DBDEE1;max-width:520px}
+.embed .etitle{font-weight:700;color:#F2F3F5;margin-bottom:6px}
+.embed .ef{margin-top:10px;min-width:0} .embed .ef>b{display:block;color:#F2F3F5;font-weight:700;margin-bottom:2px;font-size:14px}
+.embed .erow{display:flex;flex-wrap:wrap;gap:0 24px} .embed .erow .ef{flex:1 1 140px}
+.embed pre{margin:4px 0 0;padding:8px 10px;background:#1E1F22;border:1px solid #1A1B1E;border-radius:4px;font:14px/1.3 ui-monospace,Consolas,monospace;white-space:pre-wrap;color:#DBDEE1}
+.embed code{background:#1E1F22;color:#DBDEE1;font:13px ui-monospace,Consolas,monospace}
+.embed .efoot{margin-top:12px;font-size:12px;color:#B5BAC1}
+.dbtns{display:flex;gap:8px;margin-top:8px} .dbtn{display:inline-flex;align-items:center;min-height:32px;padding:0 16px;border-radius:4px;background:#5865F2;color:#fff;font:500 14px system-ui,sans-serif}
 .discord b{color:var(--accent)} .discord p{margin:4px 0 0;white-space:pre-line;font-family:system-ui,sans-serif}
 @media (prefers-reduced-motion:no-preference){.light.on{animation:pulse 2.4s ease-in-out infinite}@keyframes pulse{50%{opacity:.4}}}
 @media (min-width:900px){nav.tabs{flex-wrap:wrap;overflow:visible}}
@@ -247,6 +257,7 @@ nav.subtabs{width:auto;-webkit-mask-image:linear-gradient(90deg,#000 88%,transpa
 .stats div{padding:14px 12px 14px 0} .stats strong{font-size:28px}
 .field{grid-template-columns:1fr;gap:8px} select,input.text,input.search{min-width:0;width:100%;max-width:none}
 form.settings,.panel{padding-left:16px;padding-right:16px}
+.discord{padding:14px;gap:10px} .discord .av{width:32px;height:32px} .embed{padding:10px 12px 12px}
 form.inline{display:flex;width:100%} form.inline>*{flex:1 1 auto}
 table.stack{background:none;border:0;box-shadow:none}
 table.stack thead{display:none} table.stack,table.stack tbody{display:block}
@@ -459,6 +470,71 @@ def welcome_preview(guild, template: Optional[str]) -> str:
     text = render_welcome(template, user="@NewMember", server=guild.name, channels=channels)
     text = re.sub(r"<#(\d+)>", lambda m: "#" + next((n for n, i in channels.items() if str(i) == m.group(1)), "unknown"), text)
     return re.sub(r"<id:[a-z-]+>", lambda m: SERVER_PAGE_NAMES.get(m.group(0), m.group(0)), text)
+
+
+def discord_markdown(text: str, guild=None, now: Optional[datetime] = None) -> str:
+    """A little of Discord's markdown as HTML, for previews: code blocks, inline code, bold, italic, numbered
+    lines, member mentions and timestamps (shown in Pacific time, as the reader sees them)."""
+    now = now or datetime.now(timezone.utc)
+
+    def stamp(m):
+        at = datetime.fromtimestamp(int(m.group(1)), timezone.utc)
+        if m.group(2) == "R":
+            mins = round((at - now).total_seconds() / 60)
+            span = f"{abs(mins) // 60} hours" if abs(mins) >= 90 else f"{abs(mins)} minutes"
+            return f"in {span}" if mins >= 0 else f"{span} ago"
+        return at.astimezone(grid.ZONE).strftime("%b %-d, %-I:%M %p")
+
+    def mention(m):
+        who = guild.get_member(int(m.group(1))) if guild is not None else None
+        return "@" + (who.display_name if who is not None else "member")
+
+    text = re.sub(r"<t:(\d+)(?::([a-zA-Z]))?>", stamp, text)
+    text = re.sub(r"<@!?(\d+)>", mention, text)
+    parts = re.split(r"```(.*?)```", text, flags=re.S)
+    out = []
+    for i, part in enumerate(parts):
+        if i % 2:
+            out.append(f"<pre>{e(part.strip())}</pre>")
+            continue
+        part = e(part)
+        part = re.sub(r"`([^`]+)`", r"<code>\1</code>", part)
+        part = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", part)
+        part = re.sub(r"\*(.+?)\*", r"<em>\1</em>", part)
+        out.append(part.replace("\n", "<br>"))
+    return "".join(out)
+
+
+def embed_html(embed: discord.Embed, guild=None, buttons: tuple[str, ...] = (), now: Optional[datetime] = None) -> str:
+    """A Discord embed drawn the way Discord shows it: colour bar, title, text, fields, footer and buttons."""
+    colour = f"#{embed.colour.value:06X}" if embed.colour else "#1E1F22"
+    fields, row = [], []
+    for f in embed.fields:
+        cell = (f'<div class="ef"><b>{discord_markdown(f.name, guild, now)}</b>'
+                f'<div>{discord_markdown(f.value, guild, now)}</div></div>')
+        if f.inline:
+            row.append(cell)
+            continue
+        if row:
+            fields.append(f'<div class="erow">{"".join(row)}</div>')
+            row = []
+        fields.append(cell)
+    if row:
+        fields.append(f'<div class="erow">{"".join(row)}</div>')
+    footer = f'<div class="efoot">{e(embed.footer.text)}</div>' if embed.footer and embed.footer.text else ""
+    title = f'<div class="etitle">{discord_markdown(embed.title, guild, now)}</div>' if embed.title else ""
+    desc = f'<div>{discord_markdown(embed.description, guild, now)}</div>' if embed.description else ""
+    btns = "".join(f'<span class="dbtn">{e(b)}</span>' for b in buttons)
+    return (f'<div class="embed" style="border-left-color:{colour}">{title}{desc}{"".join(fields)}{footer}</div>'
+            + (f'<div class="dbtns">{btns}</div>' if btns else ""))
+
+
+def sample_round(now: datetime) -> dict:
+    """A made-up round, as it looks the moment it posts, for the Decrypt the Grid preview."""
+    day = now.astimezone(grid.ZONE).date()
+    start = datetime.combine(day, datetime.min.time().replace(hour=rules.ROUND_HOUR), tzinfo=grid.ZONE)
+    return {"id": 7, "word": "CIRCUIT", "day": day.isoformat(), "started_at": start.astimezone(timezone.utc).isoformat(),
+            "hints_revealed": 0, "winner_id": None, "solved_at": None, "closed": 0, "guesses": 0}
 
 
 # ---- settings sections: (key, label, help, kind) ------------------------------------------------
@@ -976,9 +1052,17 @@ class WebApp:
         add = (f'<form class="inline" method="post" action="/s/{server.id}/word">{self.hidden(csrf, action="add")}'
                '<input class="text" name="word" placeholder="Word (4 to 10 letters)" maxlength="10" required>'
                '<input class="text" name="clue" placeholder="Clue (optional)" maxlength="100"><button>Add word</button></form>')
-        return (self.settings_form(server, "game", settings, csrf)
+        now = datetime.now(timezone.utc)
+        rnd = sample_round(now)
+        preview = embed_html(round_embed(rnd, now), server, ("🔐 Transmit guess",), now=rules.iso_to_dt(rnd["started_at"]))
+        game_channel = server.get_channel(settings["game_channel_id"]) if settings["game_channel_id"] else None
+        where = f"#{game_channel.name}" if game_channel is not None else "the game channel"
+        return ('<div class="split"><div>' + self.settings_form(server, "game", settings, csrf)
                 + f'<form class="inline" method="post" action="/s/{server.id}/run">{self.hidden(csrf, action="game_start")}'
-                  '<button class="plain">Start today\'s round now</button></form>'
+                  '<button class="plain">Start today\'s round now</button></form></div>'
+                + f'<div><h2 style="margin-top:0">Preview in {e(where)}</h2><div class="discord"><div class="av"></div>'
+                  '<div class="dmsg"><b>Master Control Program</b>' + preview + '</div></div>'
+                  '<p class="muted">How a new round looks when it posts at noon. The word is a sample.</p></div></div>'
                 + '<p class="muted">Rewards: a base of 4 Cipher Shards (3 after the first letter at 2 hours, 2 after the clue '
                   'at 4 hours, 1 after the last letter at 6 hours) times the winner\'s rank multiplier: x1 for Ranks 1-2, '
                   'x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from Rank 9. A third win in one week adds 5. Every win '

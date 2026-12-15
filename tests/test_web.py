@@ -151,3 +151,13 @@ def test_channel_labels_show_ids_kinds_and_sidebar_order():
     assert labels[1] == "📁 Community (3)"
     assert labels[2].endswith("# general (4)") and labels[3].endswith("💬 art-forum (5)")
     assert [i for i, _ in w.text_channels(g)] == [9, 4, 6]
+
+
+def test_game_preview_draws_the_round_embed():
+    from datetime import datetime, timezone
+    now = datetime(2026, 12, 15, 20, 0, tzinfo=timezone.utc)
+    rnd = w.sample_round(now)
+    out = w.embed_html(w.round_embed(rnd, now), None, ("🔐 Transmit guess",), now=now)
+    assert "Decrypt the Grid" in out and "Transmit guess" in out and "<pre>" in out
+    assert "<t:" not in out and "**" not in out and "CIRCUIT" not in out
+    assert "<strong>Transmit guess</strong>" in out

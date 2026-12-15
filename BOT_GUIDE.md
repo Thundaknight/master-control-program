@@ -6,6 +6,10 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-14, game preview and Welcome fix:** Games, Decrypt the Grid now shows a Discord-style preview
+  of the round post beside its settings (sample word, the real embed text and the Transmit guess button).
+  Channel pickers on the web page no longer spill past their box when a channel name is long.
+
 - **2026-12-14, web page navigation:** the top bar is now Dashboard, Members, Games, Settings and Audit
   log. Games has a Decrypt the Grid sub tab; Settings has Ranks, Energy, Telemetry, Welcome, Renames and
   General (the old Settings tab: admin role, audit channel and the like). On the Members tab the Set
