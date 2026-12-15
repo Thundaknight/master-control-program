@@ -15,7 +15,7 @@ import logging
 import random
 import time as clock
 from dataclasses import dataclass
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
 
 import discord
@@ -56,8 +56,9 @@ def next_round(rnd) -> datetime:
     return rules.next_round_at(date.fromisoformat(rnd["day"]), grid.ZONE)
 
 
-def round_embed(rnd, now: Optional[datetime] = None) -> discord.Embed:
-    """The round's embed, for any state: open, solved or closed unsolved."""
+def round_embed(rnd, now: Optional[datetime] = None, streak: Optional[str] = None) -> discord.Embed:
+    """The round's embed, for any state: open, solved or closed unsolved. `streak` is the Cipher Streak line, shown
+    while the round is open."""
     word = rnd["word"]
     started = rules.iso_to_dt(rnd["started_at"])
     revealed = rnd["hints_revealed"]
@@ -95,6 +96,8 @@ def round_embed(rnd, now: Optional[datetime] = None) -> discord.Embed:
         else:
             hints = f"{revealed} of {total} posted below. The next one <t:{int(nxt.timestamp())}:R>."
         embed.add_field(name="Hints", value=hints, inline=False)
+        if streak:
+            embed.add_field(name="Cipher Streak", value=streak, inline=False)
     embed.set_footer(text=f"{rnd['guesses']} guess{'es' if rnd['guesses'] != 1 else ''} transmitted")
     embed.timestamp = started
     return embed
@@ -131,6 +134,15 @@ def locked_view(label: str) -> discord.ui.View:
 
 def hint_ids(rnd) -> list[int]:
     return [int(x) for x in (rnd["hint_message_ids"] or "").split()]
+
+
+def streak_embed(reward: int, paid: int) -> discord.Embed:
+    """The public post when a whole week of rounds was solved."""
+    return discord.Embed(
+        title="🔥 Cipher Streak complete!",
+        description=(f"Every Decrypt the Grid round from Monday to Sunday was solved. "
+                     f"**{paid}** program{'s' if paid != 1 else ''} at Rank 2 and up got **{reward}** Cipher Shards each."),
+        colour=WIN_COLOUR)
 
 
 @dataclass
@@ -246,7 +258,8 @@ class Decrypt(commands.Cog):
             if clue:
                 await db.update_round(round_id, clue=clue)
             rnd = await db.get_round(round_id)
-            message = await channel.send(embed=round_embed(rnd), view=self.view, allowed_mentions=NO_PINGS)
+            message = await channel.send(embed=round_embed(rnd, streak=await self.streak_text(guild.id, rnd)),
+                                         view=self.view, allowed_mentions=NO_PINGS)
             await db.update_round(round_id, channel_id=channel.id, message_id=message.id)
         return f"Round started in #{channel.name}."
 
@@ -309,9 +322,47 @@ class Decrypt(commands.Cog):
             view = self.view
         try:
             message = channel.get_partial_message(rnd["message_id"])
-            await message.edit(embed=round_embed(rnd), view=view)
+            await message.edit(embed=round_embed(rnd, streak=await self.streak_text(guild.id, rnd)), view=view)
         except discord.HTTPException as exc:
             log.warning("Decrypt the Grid: couldn't edit round %s: %s", round_id, exc)
+
+    async def streak_text(self, guild_id: int, rnd) -> Optional[str]:
+        """The Cipher Streak line for an open round, or None when the streak reward is off."""
+        settings = await self.bot.db.get_settings(guild_id)
+        if not settings["streak_reward"] or rnd["winner_id"] or rnd["closed"]:
+            return None
+        day = date.fromisoformat(rnd["day"])
+        monday = grid.week_start(day)
+        solved = await self.bot.db.solved_days(guild_id, monday.isoformat(), (monday + timedelta(days=6)).isoformat())
+        return rules.streak_line(solved, monday, day, settings["streak_reward"])
+
+    async def check_streak(self, guild: discord.Guild, rnd) -> int:
+        """After a win: if every round from Monday to Sunday of that week is solved, pay everyone Rank 2 and up,
+        once. Returns how many members were paid."""
+        db = self.bot.db
+        settings = await db.get_settings(guild.id)
+        reward = settings["streak_reward"]
+        if not reward:
+            return 0
+        monday = grid.week_start(date.fromisoformat(rnd["day"]))
+        solved = await db.solved_days(guild.id, monday.isoformat(), (monday + timedelta(days=6)).isoformat())
+        if not rules.streak_complete(solved, monday) or not await db.claim_streak(guild.id, monday.isoformat(), reward):
+            return 0
+        paid = 0
+        for uid in await db.members_at_least(guild.id, 2):
+            member = guild.get_member(uid)
+            if member is None or getattr(member, "bot", False):
+                continue
+            await db.change_shards(guild.id, uid, reward, f"Cipher Streak week of {monday.isoformat()}")
+            paid += 1
+        await db.set_streak_paid(guild.id, monday.isoformat(), paid)
+        channel = guild.get_channel(rnd["channel_id"]) if rnd["channel_id"] else None
+        if channel is not None:
+            try:
+                await channel.send(embed=streak_embed(reward, paid), allowed_mentions=NO_PINGS)
+            except discord.HTTPException:
+                pass
+        return paid
 
     def refresh_soon(self, guild: discord.Guild, round_id: int) -> None:
         if round_id in self.edit_tasks and not self.edit_tasks[round_id].done():
@@ -387,6 +438,10 @@ class Decrypt(commands.Cog):
                                    allowed_mentions=NO_PINGS)
             except discord.HTTPException:
                 pass
+        try:
+            await self.check_streak(guild, rnd)
+        except Exception:
+            log.exception("Decrypt the Grid: Cipher Streak check failed for round %s", round_id)
 
     async def award(self, guild: discord.Guild, member, rnd) -> Optional[Win]:
         """Pay the winner. None if someone else won first."""

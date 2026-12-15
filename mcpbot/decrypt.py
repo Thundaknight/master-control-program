@@ -202,3 +202,44 @@ def safe_clue(clue: Optional[str], word: str) -> Optional[str]:
 
 def iso_to_dt(text: str) -> datetime:
     return datetime.fromisoformat(text)
+
+
+# ---- Cipher Streak: the whole server's reward for solving every round of a week ----------------------
+STREAK_DAYS = 7          # Monday to Sunday (Thunder, 2026-12-15)
+
+
+def streak_days(monday: date) -> list[date]:
+    """The days whose rounds must all be solved for the Cipher Streak: Monday to Sunday."""
+    return [monday + timedelta(days=i) for i in range(STREAK_DAYS)]
+
+
+def streak_count(solved_days: Iterable[str], monday: date) -> int:
+    """How many days of the week, counting from Monday without a gap, have a solved round."""
+    solved = set(solved_days)
+    run = 0
+    for day in streak_days(monday):
+        if day.isoformat() not in solved:
+            break
+        run += 1
+    return run
+
+
+def streak_complete(solved_days: Iterable[str], monday: date) -> bool:
+    return streak_count(solved_days, monday) == STREAK_DAYS
+
+
+def streak_broken(solved_days: Iterable[str], monday: date, today: date) -> bool:
+    """True once a day before today went unsolved (today's round may still be solved)."""
+    solved = set(solved_days)
+    return any(d < today and d.isoformat() not in solved for d in streak_days(monday))
+
+
+def streak_line(solved_days: Iterable[str], monday: date, today: date, reward: int) -> str:
+    """For the round's post: how the week's Cipher Streak stands."""
+    if streak_broken(solved_days, monday, today):
+        return "This week's streak is broken. A new one starts on Monday."
+    n = streak_count(solved_days, monday)
+    if n == STREAK_DAYS:
+        return f"**{STREAK_DAYS} of {STREAK_DAYS}** days solved. The streak is complete!"
+    return (f"**{n} of {STREAK_DAYS}** days solved. Solve every round from Monday to Sunday and everyone Rank 2 "
+            f"and up gets **{reward}** Cipher Shards.")

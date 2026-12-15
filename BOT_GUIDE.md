@@ -6,6 +6,12 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-15, five more games:** Glitch Hunt, Energy Surge, Data Heist, Recognizer Patrol and the Cipher
+  Streak, all paid in Cipher Shards, each with its own page under **Games** on the admin page (all off
+  until turned on there, except the Cipher Streak, which is on with Decrypt the Grid). Schema v7 adds
+  their settings and tables. New member commands: `/recognizer optout` and `/recognizer optin`. See
+  "More games" below for the rules.
+
 - **2026-12-15, report footer:** the Telemetry Report no longer has the "Report for <day> (Pacific)" footer, since
   the date is already at the top. The sign-off ("End of line.") is the last line. Test posts still say they are tests.
 - **2026-12-15, Stats tab:** a new **Stats** tab in the admin page's top bar, with sub tabs Overview,
@@ -215,6 +221,38 @@ channel, in the layout of Frostgate's Weather Station:
   Energy and counts toward Rank 8's three wins.
 - A round stays open until it's solved or the next round starts; then the word is revealed.
 
+## More games
+
+All of these pay Cipher Shards. Each posts in its own channel when one is set on its admin page, and in
+the game channel otherwise. Every number below is a setting on its page under **Games**.
+
+- **Glitch Hunt:** 2 glitches a day at random times between 10 AM and 10 PM Pacific, at least an hour
+  apart, each in a random channel from the page's list (the game channel when the list is empty). The
+  first member to press **Capture** wins 3 to 8 Cipher Shards (random). A glitch nobody catches fades
+  after 10 minutes. A day's times are drawn when the day starts, so changes apply from the next day.
+  Glitches give Cipher Shards only: they aren't game wins and give no Energy.
+- **Energy Surge:** every Monday at 9 AM Pacific a goal for the Monday to Sunday week posts. It
+  alternates between messages (500) and voice hours (40), and counts only activity that earns Energy,
+  so cooldowns and no-Energy channels apply. The post updates every 10 minutes and the channel hears
+  when the goal is hit. At the next Monday post, if the goal was hit, everyone who earned at least 20
+  Energy that week gets 10 Cipher Shards. The page shows the last four weeks' averages to help pick goals.
+- **Data Heist:** every Monday at 9 AM Pacific a vault opens with 10 Cipher Shards from MCP. Members press
+  **Add Ciphers** to stake up to 50 of their own each week (taken straight away). Friday at 6 PM Pacific
+  MCP rolls: the chance is 40% plus 5% per crew member, at most 80%. A crack pays 150% of the whole vault,
+  split by stake. A failed crack loses the stakes and the vault (Thunder's pick; the page can carry half
+  or all of it over instead). A week with no crew closes quietly.
+- **Recognizer Patrol:** every day at 6 PM Pacific MCP quotes a random message at least 30 days old and
+  offers four possible authors in a menu. Each member gets one guess, and the author can't guess. A right
+  guess pays 3 Cipher Shards straight away, plus 2 for the first right answer. After 6 hours the author is
+  revealed. Quotes only come from channels the member role (General settings) can see, never the game,
+  report, NSFW or no-Energy channels. Messages from bots or opted-out members, or with mentions, links,
+  files or embeds, or under 20 or over 300 characters, are skipped. MCP reads the text from Discord when
+  it posts; the database keeps only the message's ids and author.
+- **Cipher Streak:** when every Decrypt the Grid round from Monday to Sunday is solved (by anyone),
+  everyone at Rank 2 and up who's still in the server gets 10 Cipher Shards, paid the moment Sunday's
+  round is solved. The round's post shows the streak so far. Set the reward to 0 on the Decrypt the Grid
+  page to turn it off.
+
 ## Renames
 
 - `/rename @member name` costs 25 Cipher Shards and lasts 7 days, or until someone else renames that
@@ -239,7 +277,8 @@ channel, in the layout of Frostgate's Weather Station:
 `https://mcp.stormburst.net`, log in with Discord. Members with **Administrator** get in, and so does
 the MCP admin role (picked under Settings, General by an Administrator). Top tabs: Dashboard, Stats
 (sub tabs: Overview, Messages, Voice, Media, Emoji, Channels, Members; see below), Members
-(set rank, upkeep hold, shards), Games (sub tab: Decrypt the Grid), Settings (sub tabs: Ranks, Energy,
+(set rank, upkeep hold, shards), Games (sub tabs: Decrypt the Grid, Glitch Hunt, Energy Surge, Data Heist,
+Recognizer Patrol), Settings (sub tabs: Ranks, Energy,
 Telemetry, Welcome, Renames with the filter tester, terms and active renames, and General) and Audit log.
 Page addresses didn't change, so old bookmarks still work. Every change is audit-logged with "(via the
 web page)". Times on the page are Pacific. The Dashboard's rank band and the
@@ -291,6 +330,7 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 1. Map each rank to its role: `/mcp rank set number:1 role:@Stray Bit`, and so on to Rank 10.
 2. `/mcp config auditlog`, `/mcp config promotions`, `/mcp welcome channel`, `/mcp report channel`,
    `/mcp game channel`, `/mcp rename setup` (or do all of it on the web page).
+   Turn on Glitch Hunt, Energy Surge, Data Heist and Recognizer Patrol on their pages under **Games**.
 3. Exclude spam or bot channels: `/mcp xp exclude`.
 4. Run `/mcp sync` once. It keeps existing rank roles, gives Rank 1 to everyone else, and moves members
    with 5+ past messages to Rank 2.
@@ -322,6 +362,9 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 | No Telemetry post | `/mcp report test`. A day with no activity posts nothing. Is the channel set and can MCP post there? |
 | Decrypt the Grid button says "closed" or is greyed out | That round ended; the newest post has the live button. |
 | Old Decrypt hints didn't disappear | MCP deletes only the hints it saved. If a hint was posted but couldn't be saved (rare), delete it by hand. |
+| No glitch, surge, vault or quiz appears | Is it turned on under **Games**, and is its channel (or the game channel) set? Each page has a button to start it now. Glitch times are drawn at the start of the day, so turning it on mid-day only uses times still left. |
+| Recognizer Patrol says no message was found | It needs channels the member role can see with messages at least 30 days old, and MCP needs Read Message History there. Lower the age on its page if the server is new. |
+| A Data Heist vault didn't open | Vaults open Monday 9 AM to the Friday crack. Turned on after Friday's crack, the next vault opens the following Monday. |
 | `/rename` says it can't change the nickname | MCP needs Manage Nicknames and its role above the member's roles. |
 | Web page "Login failed" | The redirect in the developer portal must be exactly `WEB_BASE_URL/callback`. |
 | `Conflict. The container name "/master-control-program" is already in use` | A container from another compose project has the name. Run `docker rm -f master-control-program` once, then `docker compose up -d --build`. |
