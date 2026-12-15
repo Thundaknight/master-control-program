@@ -12,10 +12,12 @@ counts that day and the six after it, and closes when the next surge posts.
 """
 from __future__ import annotations
 
+import random
 from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Optional
 
 DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+RANDOM_DAY = 7               # the start day setting for "a random day each time"
 KINDS = ("messages", "voice")
 SETTING_KINDS = ("alternate", "messages", "voice", "both")   # both: the week needs both goals
 BAR_CELLS = 20
@@ -36,6 +38,27 @@ def current_start(now: datetime, start_day: int, hour: int, zone: tzinfo) -> dat
     return start
 
 
+def random_next_start(now: datetime, hour: int, zone: tzinfo, previous: Optional[date] = None,
+                      rng: Optional[random.Random] = None) -> date:
+    """With a Random start day: the day the next surge starts. It's a random one of the seven days from the
+    earliest it can start: the day the last surge closes (so two can run back to back), or with no recent surge
+    the first day whose post hour is still to come."""
+    rng = rng or random.Random()
+    today = now.astimezone(zone).date()
+    earliest = today if now < posts_at(today, hour, zone) else today + timedelta(days=1)
+    if previous is not None and last_day(previous) + timedelta(days=1) >= today:
+        earliest = last_day(previous) + timedelta(days=1)
+    return earliest + timedelta(days=rng.randint(0, 6))
+
+
+def next_kind(setting: str, start: date, previous_kind: Optional[str] = None) -> str:
+    """The goal type for a new surge. "alternate" switches from the last surge's type (by the week number when
+    there's no last surge, or it was a "both" week)."""
+    if setting == "alternate" and previous_kind in KINDS:
+        return KINDS[1 - KINDS.index(previous_kind)]
+    return kind_for_week(setting, start)
+
+
 def last_day(start: date) -> date:
     return start + timedelta(days=6)
 
@@ -50,8 +73,9 @@ def hour_text(hour: int) -> str:
 
 
 def schedule_text(start_day: int, hour: int) -> str:
-    """"Monday at 9 AM Pacific"."""
-    return f"{DAY_NAMES[start_day % 7]} at {hour_text(hour)} Pacific"
+    """"Monday at 9 AM Pacific", or "a random day at 9 AM Pacific"."""
+    day = "a random day" if start_day == RANDOM_DAY else DAY_NAMES[start_day % 7]
+    return f"{day} at {hour_text(hour)} Pacific"
 
 
 def kind_for_week(setting: str, monday: date) -> str:

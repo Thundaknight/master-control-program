@@ -8,6 +8,7 @@ Rules live in ../surge.py.
 from __future__ import annotations
 
 import logging
+import random
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
 
@@ -110,10 +111,18 @@ class EnergySurge(commands.Cog):
     def current_start(self, settings, now: Optional[datetime] = None) -> date:
         return rules.current_start(now or utcnow(), settings["surge_start_day"], settings["surge_hour"], grid.ZONE)
 
-    async def tick(self, guild: discord.Guild, now: Optional[datetime] = None) -> None:
+    def ends_at(self, row, hour: int) -> datetime:
+        """When a surge closes: its eighth day, at the post hour."""
+        return rules.posts_at(rules.last_day(date.fromisoformat(row["week"])) + timedelta(days=1), hour, grid.ZONE)
+
+    async def tick(self, guild: discord.Guild, now: Optional[datetime] = None,
+                   rng: Optional[random.Random] = None) -> None:
         now = now or utcnow()
         db = self.bot.db
         settings = await db.get_settings(guild.id)
+        if settings["surge_start_day"] == rules.RANDOM_DAY:
+            await self.tick_random(guild, settings, now, rng)
+            return
         start = self.current_start(settings, now)
         for row in await db.open_surges(guild.id):
             ends = rules.posts_at(rules.last_day(date.fromisoformat(row["week"])) + timedelta(days=1),
@@ -126,6 +135,30 @@ class EnergySurge(commands.Cog):
         for row in await db.open_surges(guild.id):          # this week's, or one still running after a schedule change
             await self.update(guild, row, settings["surge_hour"])
 
+    async def tick_random(self, guild: discord.Guild, settings, now: datetime,
+                          rng: Optional[random.Random] = None) -> None:
+        """A Random start day: each surge runs seven days, and the next starts on a random day in the week after
+        it ends (drawn once and saved, so members can't tell when the next one comes)."""
+        db = self.bot.db
+        hour = settings["surge_hour"]
+        for row in await db.open_surges(guild.id):
+            if now >= self.ends_at(row, hour):
+                await self.close(guild, row, hour)
+        running = await db.open_surges(guild.id)
+        if settings["surge_enabled"] and not running:
+            planned = settings["surge_next_start"]
+            nxt = date.fromisoformat(planned) if planned else None
+            if nxt is None or rules.last_day(nxt) < grid.local_day(now):     # none drawn yet, or missed while down
+                last = (await db.recent_surges(guild.id, 1) or [None])[0]
+                nxt = rules.random_next_start(now, hour, grid.ZONE,
+                                              date.fromisoformat(last["week"]) if last else None, rng)
+                await db.set_setting(guild.id, "surge_next_start", nxt.isoformat())
+            if now >= rules.posts_at(nxt, hour, grid.ZONE):
+                await db.set_setting(guild.id, "surge_next_start", None)
+                await self.start(guild, settings, nxt)
+        for row in await db.open_surges(guild.id):
+            await self.update(guild, row, hour)
+
     async def overlaps(self, guild_id: int, start: date) -> bool:
         """True when an earlier surge's seven days reach into this week (the start day was just moved). The new
         schedule then begins once that surge's week is over."""
@@ -137,6 +170,11 @@ class EnergySurge(commands.Cog):
     async def run_now(self, guild: discord.Guild) -> str:
         """For the admin page: post this week's surge now, if it hasn't posted."""
         settings = await self.bot.db.get_settings(guild.id)
+        if settings["surge_start_day"] == rules.RANDOM_DAY:
+            if await self.bot.db.open_surges(guild.id):
+                return "A surge is already running."
+            await self.bot.db.set_setting(guild.id, "surge_next_start", None)
+            return await self.start(guild, settings, grid.local_day())
         start = self.current_start(settings)
         if await self.overlaps(guild.id, start):
             return "Last week's surge is still running. The new schedule starts when it ends."
@@ -147,7 +185,8 @@ class EnergySurge(commands.Cog):
         channel = game_channel(guild, settings, "surge_channel_id")
         if channel is None:
             return "Energy Surge has no channel. Pick one on the admin page, or set the game channel."
-        kind = rules.kind_for_week(settings["surge_kind"], monday)
+        last = next(iter(r for r in await db.recent_surges(guild.id, 2) if r["week"] < monday.isoformat()), None)
+        kind = rules.next_kind(settings["surge_kind"], monday, last["kind"] if last else None)
         if kind == "both":
             target = rules.target_for("messages", settings["surge_messages"], settings["surge_voice_hours"])
             voice_target = rules.target_for("voice", settings["surge_messages"], settings["surge_voice_hours"])
