@@ -108,6 +108,13 @@ class Rename(commands.Cog):
             return f"{target.mention}'s roles are above mine, so I can't change their nickname."
         return None
 
+    async def shield_problem(self, guild: discord.Guild, target) -> Optional[str]:
+        """A Rewards-shop shield blocks new renames (an existing rename keeps running)."""
+        shield = await self.bot.db.active_shield(guild.id, target.id, iso(utcnow()))
+        if shield is None:
+            return None
+        return f"🛡️ {target.mention} has a shield until {ts(shield['ends_at'], 'f')}."
+
     # ---- doing it -----------------------------------------------------------------------------
     async def set_nick(self, member: discord.Member, nick: Optional[str], reason: str) -> None:
         key = (member.guild.id, member.id)
@@ -135,7 +142,7 @@ class Rename(commands.Cog):
             again = datetime.fromisoformat(last["started_at"]) + RENAME_COOLDOWN
             if again > now:
                 raise BotError(f"You can rename again {ts(iso(again))}.")
-        problem = self.target_problem(guild, renamer, target, settings)
+        problem = self.target_problem(guild, renamer, target, settings) or await self.shield_problem(guild, target)
         if problem:
             raise BotError(problem)
         cost = settings["rename_cost"]

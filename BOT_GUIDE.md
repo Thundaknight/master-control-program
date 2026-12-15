@@ -6,6 +6,18 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-15, Rewards shop:** a new **Rewards** sub tab under Settings replaces the Renames tab (the old
+  address redirects). It has its own sub tabs: **Shop** (shop channel, announcement channel, immune role,
+  **Post shop** and a preview), **Rename** (prices, Gemini check, active renames, name filter), **Mute**,
+  **Shield**, **Decrypt hint** and **Gift**. Admins post one shop embed in a channel; members press its buttons (Rename,
+  Undo rename, Mute, Shield, Decrypt hint, Gift Ciphers, My Ciphers) and finish in private steps. Changing a reward
+  updates the post. New rewards: **Mute** (a Discord timeout, default 40 Cipher Shards for 5 minutes, one
+  per buyer every 24 hours, nobody muted twice within 24 hours), **Shield** (default 30 for 3 days, blocks
+  new renames and mutes), **Decrypt hint** (default 5 per hint: today's next hint early, privately; bought hints
+  don't lower the buyer's reward) and **Gift Ciphers** (free, up to 50 a day per giver). All are off until switched
+  on. Mutes need the new **Timeout Members** permission. New admin commands `/mcp rewards shop|mute|shield|hint|gift`.
+  Schema v9 (settings columns, tables `mutes`, `shields` and `hint_buys`; gifts are logged in `shard_ledger`).
+
 - **2026-12-15, Grid Trivia:** a new game with its own page under **Games** (off until turned on there).
   On the weekdays ticked on that page (every day by default), at 3 PM Pacific, a set of 5 multiple-choice
   questions posts. Members press **Start trivia** and answer privately, 20 seconds a question. Scores and
@@ -288,7 +300,28 @@ the game channel otherwise. Every number below is a setting on its page under **
   as whole words, so names like "Classic" or "Scunthorpe" pass. Names copying MCP, the owner or another
   member are refused. Optionally Gemini gives a second opinion.
 - A blocked name costs nothing and gets a generic private reply. Three blocked names in 24 hours lock
-  `/rename` for that member for a day. Blocked tries show on the web page's Renames tab.
+  `/rename` for that member for a day. Blocked tries show on the web page's Rewards, Rename tab.
+
+## Rewards shop
+
+- An admin picks a shop channel (Settings, Rewards, Shop) and presses **Post shop**, or runs
+  `/mcp rewards shop`. MCP posts one embed listing every reward that's switched on, with a button for each.
+  Pressing Post shop again updates the same post; picking a new channel moves it. Saving a reward's
+  settings updates the post by itself.
+- Buttons keep working after restarts. Every step after the button is private to the member who pressed it.
+- **Rename / Undo rename:** the same rules as `/rename` and `/unrename` (pick a member, then type the name).
+- **Mute:** pick a member, then confirm. MCP puts them in a Discord timeout (no chat, no voice) for the
+  set minutes. Owners, admins, bots, the immune role, shielded members and anyone above MCP's role can't
+  be muted. A buyer waits the set hours between mutes, and the same member can't be muted again for the
+  set protection hours. Admins can end a timeout early in Discord (no refund).
+- **Shield:** blocks new renames and mutes on the buyer for the set days. A rename already running keeps
+  running.
+- **Decrypt hint:** shows the member, privately, the next hint of today's round they haven't seen yet (posted
+  hints count as seen), up to the last one. A bought clue is the same clue the public hint shows later. Bought
+  hints don't lower the buyer's reward: it still uses the hints posted publicly.
+- **Gift Ciphers:** pick a member and type an amount. Each member can gift up to the daily limit in any
+  24 hours.
+- Renames, mutes, shields and gifts are announced in the announcement channel (if set) and audit-logged.
 
 ## Admin web page
 
@@ -296,8 +329,9 @@ the game channel otherwise. Every number below is a setting on its page under **
 the MCP admin role (picked under Settings, General by an Administrator). Top tabs: Dashboard, Stats
 (sub tabs: Overview, Messages, Voice, Media, Emoji, Channels, Members; see below), Members
 (set rank, upkeep hold, shards), Games (sub tabs: Decrypt the Grid, Glitch Hunt, Energy Surge, Data Heist,
-Recognizer Patrol), Settings (sub tabs: Ranks, Energy,
-Telemetry, Welcome, Renames with the filter tester, terms and active renames, and General) and Audit log.
+Recognizer Patrol, Grid Trivia), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Rewards with its own
+Shop, Rename, Mute, Shield, Decrypt hint and Gift tabs (Rename has the filter tester, terms and active renames),
+and General) and Audit log.
 Page addresses didn't change, so old bookmarks still work. Every change is audit-logged with "(via the
 web page)". Times on the page are Pacific. The Dashboard's rank band and the
 Welcome tab's preview are read live from the database and Discord, the same as the tables.
@@ -317,8 +351,9 @@ the voice stays the Telemetry report already logs. Export CSV downloads every ta
 2. Under **Bot → Privileged Gateway Intents**, turn on **Server Members Intent** and **Message Content
    Intent**.
 3. Invite the bot with the `bot` and `applications.commands` scopes and the permissions **Manage
-   Roles**, **Manage Nicknames**, **View Channels**, **Send Messages**, **Embed Links** and **Read
-   Message History**.
+   Roles**, **Manage Nicknames**, **Timeout Members** (for the Mute reward), **View Channels**, **Send
+   Messages**, **Embed Links** and **Read Message History**. A bot invited before the Rewards shop needs
+   Timeout Members added to its role in Server Settings, Roles.
 4. In Server Settings → Roles, drag the MCP role **above every rank role**.
 
 ### Admin web page and Gemini
@@ -347,7 +382,7 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 
 1. Map each rank to its role: `/mcp rank set number:1 role:@Stray Bit`, and so on to Rank 10.
 2. `/mcp config auditlog`, `/mcp config promotions`, `/mcp welcome channel`, `/mcp report channel`,
-   `/mcp game channel`, `/mcp rename setup` (or do all of it on the web page).
+   `/mcp game channel`, `/mcp rename setup`, `/mcp rewards shop` (or do all of it on the web page).
    Turn on Glitch Hunt, Energy Surge, Data Heist and Recognizer Patrol on their pages under **Games**.
 3. Exclude spam or bot channels: `/mcp xp exclude`.
 4. Run `/mcp sync` once. It keeps existing rank roles, gives Rank 1 to everyone else, and moves members
@@ -385,6 +420,8 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 | Recognizer Patrol says no message was found | It needs channels the member role can see with messages at least 30 days old, and MCP needs Read Message History there. Lower the age on its page if the server is new. |
 | A Data Heist vault didn't open | Vaults open Monday 9 AM to the Friday crack. Turned on after Friday's crack, the next vault opens the following Monday. |
 | `/rename` says it can't change the nickname | MCP needs Manage Nicknames and its role above the member's roles. |
+| Mute says it needs Timeout Members | Give MCP's role Timeout Members in Server Settings, Roles. Admins and members above MCP's role can never be muted. |
+| Shop buttons say "This interaction failed" | The bot was offline when pressed, or the post is from an old version: press Post shop again. |
 | Web page "Login failed" | The redirect in the developer portal must be exactly `WEB_BASE_URL/callback`. |
 | `Conflict. The container name "/master-control-program" is already in use` | A container from another compose project has the name. Run `docker rm -f master-control-program` once, then `docker compose up -d --build`. |
 | Scheduled checks happen at the wrong hour | They run on `America/Vancouver`; the image needs tzdata 2026.2 or newer (in `requirements.txt`). |

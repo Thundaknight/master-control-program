@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -497,7 +497,64 @@ CREATE TABLE trivia_results (
 );
 """
 
-MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8}
+# v9: the Rewards shop. An admin posts one shop embed (its channel and message are remembered so it can be
+# updated in place). New rewards: a mute (a Discord timeout) for another member, a shield against renames
+# and mutes, gifts of Cipher Shards (logged in shard_ledger as "gift to <id>" / "gift from <id>"), and
+# Decrypt the Grid hints bought early (hint_buys; bought hints don't lower the winner's reward).
+_SCHEMA_V9 = """
+ALTER TABLE settings ADD COLUMN shop_channel_id INTEGER;
+ALTER TABLE settings ADD COLUMN shop_posted_channel_id INTEGER;
+ALTER TABLE settings ADD COLUMN shop_message_id INTEGER;
+ALTER TABLE settings ADD COLUMN mute_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN mute_cost INTEGER NOT NULL DEFAULT 40;
+ALTER TABLE settings ADD COLUMN mute_minutes INTEGER NOT NULL DEFAULT 5;
+ALTER TABLE settings ADD COLUMN mute_protect_hours INTEGER NOT NULL DEFAULT 24;
+ALTER TABLE settings ADD COLUMN mute_buyer_hours INTEGER NOT NULL DEFAULT 24;
+ALTER TABLE settings ADD COLUMN shield_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN shield_cost INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE settings ADD COLUMN shield_days INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE settings ADD COLUMN gift_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN gift_daily_max INTEGER NOT NULL DEFAULT 50;
+ALTER TABLE settings ADD COLUMN hint_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN hint_cost INTEGER NOT NULL DEFAULT 5;
+
+CREATE TABLE hint_buys (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id  INTEGER NOT NULL,
+    round_id   INTEGER NOT NULL,
+    user_id    INTEGER NOT NULL,
+    hint       INTEGER NOT NULL,
+    cost       INTEGER NOT NULL,
+    created_at TEXT    NOT NULL,
+    UNIQUE (round_id, user_id, hint)
+);
+
+CREATE TABLE shields (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id  INTEGER NOT NULL,
+    user_id    INTEGER NOT NULL,
+    cost       INTEGER NOT NULL,
+    started_at TEXT    NOT NULL,
+    ends_at    TEXT    NOT NULL
+);
+CREATE INDEX idx_shields_user ON shields (server_id, user_id, ends_at);
+
+CREATE TABLE mutes (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id  INTEGER NOT NULL,
+    buyer_id   INTEGER NOT NULL,
+    target_id  INTEGER NOT NULL,
+    cost       INTEGER NOT NULL,
+    minutes    INTEGER NOT NULL,
+    started_at TEXT    NOT NULL,
+    ends_at    TEXT    NOT NULL
+);
+CREATE INDEX idx_mutes_buyer ON mutes (server_id, buyer_id, started_at);
+CREATE INDEX idx_mutes_target ON mutes (server_id, target_id, started_at);
+"""
+
+MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
+              9: _SCHEMA_V9}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -568,6 +625,21 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "trivia_seconds": 20,
     "trivia_reward": 2,
     "trivia_perfect_bonus": 5,
+    "shop_channel_id": None,
+    "shop_posted_channel_id": None,
+    "shop_message_id": None,
+    "mute_enabled": 0,
+    "mute_cost": 40,
+    "mute_minutes": 5,
+    "mute_protect_hours": 24,
+    "mute_buyer_hours": 24,
+    "shield_enabled": 0,
+    "shield_cost": 30,
+    "shield_days": 3,
+    "gift_enabled": 0,
+    "gift_daily_max": 50,
+    "hint_enabled": 0,
+    "hint_cost": 5,
 }
 SETTINGS_EDITABLE = set(SETTINGS_DEFAULTS)
 
@@ -1044,6 +1116,85 @@ class Database:
 
     async def get_rename(self, rename_id: int) -> Optional[aiosqlite.Row]:
         return await self._one("SELECT * FROM renames WHERE id = ?", (rename_id,))
+
+    # ---- mutes (Rewards shop) -------------------------------------------------------------
+    async def start_mute(self, server_id: int, buyer_id: int, target_id: int, cost: int, minutes: int,
+                         started_at: str, ends_at: str) -> int:
+        return await self._run(
+            "INSERT INTO mutes (server_id, buyer_id, target_id, cost, minutes, started_at, ends_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (server_id, buyer_id, target_id, cost, minutes, started_at, ends_at),
+        )
+
+    async def last_mute_by(self, server_id: int, buyer_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one(
+            "SELECT * FROM mutes WHERE server_id = ? AND buyer_id = ? ORDER BY id DESC LIMIT 1", (server_id, buyer_id)
+        )
+
+    async def last_mute_on(self, server_id: int, target_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one(
+            "SELECT * FROM mutes WHERE server_id = ? AND target_id = ? ORDER BY id DESC LIMIT 1", (server_id, target_id)
+        )
+
+    async def recent_mutes(self, server_id: int, limit: int = 20) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM mutes WHERE server_id = ? ORDER BY id DESC LIMIT ?", (server_id, limit))
+
+    # ---- shields and gifts (Rewards shop) -------------------------------------------------
+    async def active_shield(self, server_id: int, user_id: int, at: str) -> Optional[aiosqlite.Row]:
+        return await self._one(
+            "SELECT * FROM shields WHERE server_id = ? AND user_id = ? AND ends_at > ? ORDER BY ends_at DESC LIMIT 1",
+            (server_id, user_id, at),
+        )
+
+    async def start_shield(self, server_id: int, user_id: int, cost: int, started_at: str, ends_at: str) -> int:
+        return await self._run(
+            "INSERT INTO shields (server_id, user_id, cost, started_at, ends_at) VALUES (?, ?, ?, ?, ?)",
+            (server_id, user_id, cost, started_at, ends_at),
+        )
+
+    async def active_shields(self, server_id: int, at: str) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM shields WHERE server_id = ? AND ends_at > ? ORDER BY ends_at",
+                               (server_id, at))
+
+    async def gifted_since(self, server_id: int, user_id: int, since: str) -> int:
+        row = await self._one(
+            "SELECT COALESCE(-SUM(amount), 0) AS n FROM shard_ledger WHERE server_id = ? AND user_id = ? "
+            "AND reason LIKE 'gift to %' AND created_at >= ?", (server_id, user_id, since),
+        )
+        return int(row["n"])
+
+    async def gift(self, server_id: int, giver_id: int, receiver_id: int, amount: int) -> int:
+        """Move shards from one member to another. Returns the giver's new balance, or -1 if they can't afford it."""
+        left = await self.change_shards(server_id, giver_id, -amount, f"gift to {receiver_id}")
+        if left >= 0:
+            await self.change_shards(server_id, receiver_id, amount, f"gift from {giver_id}")
+        return left
+
+    async def recent_gifts(self, server_id: int, limit: int = 20) -> list[aiosqlite.Row]:
+        return await self._all(
+            "SELECT * FROM shard_ledger WHERE server_id = ? AND reason LIKE 'gift to %' ORDER BY id DESC LIMIT ?",
+            (server_id, limit),
+        )
+
+    # ---- Decrypt hints bought early (Rewards shop) -----------------------------------------
+    async def hints_bought(self, round_id: int, user_id: int) -> int:
+        """The highest hint this member has bought for this round (0 for none)."""
+        row = await self._one("SELECT COALESCE(MAX(hint), 0) AS n FROM hint_buys WHERE round_id = ? AND user_id = ?",
+                              (round_id, user_id))
+        return int(row["n"])
+
+    async def buy_hint(self, server_id: int, round_id: int, user_id: int, hint: int, cost: int) -> bool:
+        """Record a bought hint. False if this member already bought it."""
+        return await self._count(
+            "INSERT INTO hint_buys (server_id, round_id, user_id, hint, cost, created_at) VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT DO NOTHING", (server_id, round_id, user_id, hint, cost, now()),
+        ) == 1
+
+    async def recent_hint_buys(self, server_id: int, limit: int = 20) -> list[aiosqlite.Row]:
+        return await self._all(
+            "SELECT h.*, r.day FROM hint_buys h JOIN word_rounds r ON r.id = h.round_id WHERE h.server_id = ? "
+            "ORDER BY h.id DESC LIMIT ?", (server_id, limit),
+        )
 
     async def filter_terms(self, server_id: int) -> list[aiosqlite.Row]:
         return await self._all("SELECT * FROM name_filter_terms WHERE server_id = ? ORDER BY list, term", (server_id,))

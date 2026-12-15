@@ -44,6 +44,7 @@ def web_guild(guild):
         r.position, r.is_default = r.id - 1000, (lambda: False)
     guild.text_channels = [guild.add_channel(Chan(50, "general")), guild.add_channel(Chan(51, "audit"))]
     guild.me.guild_permissions.manage_nicknames = True
+    guild.me.guild_permissions.moderate_members = True
     guild.me.top_role = SimpleNamespace(position=100)
     for m in guild.members:
         m.name = m.display_name
@@ -210,6 +211,31 @@ def test_logo_and_favicon_are_served_without_login():
         for path in ("/logo.png", "/favicon.png", "/favicon.ico"):
             resp = await client.get(path)
             assert resp.status == 200 and (await resp.read())[:4] == b"\x89PNG", path
+        await client.close()
+        await bot.db.close()
+    run(go())
+
+
+def test_rewards_has_a_view_per_reward_and_saves_back_to_it():
+    async def go():
+        bot, guild, client, csrf = await client_for()
+        patch_roles(guild)
+        guild.get_role = guild.roles.get
+        for view in ("shop", "rename", "mute", "shield", "hint", "gift"):
+            page = await (await client.get(f"/s/{guild.id}/rewards?view={view}")).text()
+            assert 'aria-label="Rewards"' in page, view
+        shop = await (await client.get(f"/s/{guild.id}/rewards")).text()
+        assert "Preview in" in shop and "closed" in shop
+        resp = await client.get(f"/s/{guild.id}/renames", allow_redirects=False)
+        assert resp.headers["Location"] == f"/s/{guild.id}/rewards?view=rename"
+        resp = await client.post(f"/s/{guild.id}/save/reward_mute",
+                                 data={"csrf": csrf, "mute_enabled": "1", "mute_cost": "60", "mute_minutes": "10",
+                                       "mute_buyer_hours": "12", "mute_protect_hours": "48"}, allow_redirects=False)
+        assert resp.headers["Location"].startswith(f"/s/{guild.id}/rewards?view=mute&msg=")
+        s = await bot.db.get_settings(guild.id)
+        assert (s["mute_enabled"], s["mute_cost"], s["mute_minutes"], s["mute_buyer_hours"]) == (1, 60, 10, 12)
+        shop = await (await client.get(f"/s/{guild.id}/rewards?view=shop")).text()
+        assert "Mute · 60 Ciphers" in shop and "10 minutes" in shop
         await client.close()
         await bot.db.close()
     run(go())

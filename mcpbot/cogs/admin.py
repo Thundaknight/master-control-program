@@ -61,6 +61,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
     report = app_commands.Group(name="report", description="The daily Telemetry Report")
     game = app_commands.Group(name="game", description="Decrypt the Grid and Cipher Shards")
     renames = app_commands.Group(name="rename", description="Cipher Shard renames and the name filter")
+    rewards = app_commands.Group(name="rewards", description="The Rewards shop and the mute reward")
 
     def __init__(self, bot):
         self.bot = bot
@@ -481,6 +482,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
         warn = ""
         if enabled and not interaction.guild.me.guild_permissions.manage_nicknames:
             warn = "\n⚠️ I don't have Manage Nicknames yet, so renames will fail until I do."
+        await self.refresh_shop(interaction.guild)
         await interaction.response.send_message(f"Renames are {'on' if enabled else 'off'}.{warn}", ephemeral=True)
 
     @renames.command(name="prices", description="Cipher Shards a rename costs, Cipher Shards to undo one, and days it lasts")
@@ -495,6 +497,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
         s = await self.bot.db.get_settings(gid)
         text = f"Rename {s['rename_cost']} Cipher Shards, undo {s['rename_undo_cost']} Cipher Shards, lasts {s['rename_days']} days."
         await audit(self.bot, interaction.guild, interaction.user, "Rename prices", details=text)
+        await self.refresh_shop(interaction.guild)
         await interaction.response.send_message(text, ephemeral=True)
 
     @renames.command(name="immune", description="A role whose members can't be renamed (empty clears it)")
@@ -568,6 +571,95 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
             [f"<@{b['user_id']}> <t:{int(datetime.fromisoformat(b['created_at']).timestamp())}:R>" for b in blocks]
             or ["none"])
         await interaction.response.send_message("\n".join(lines), ephemeral=True, allowed_mentions=NO_PINGS)
+
+    # ---- /mcp rewards ---------------------------------------------------------------
+    async def refresh_shop(self, guild: discord.Guild) -> None:
+        cog = self.bot.get_cog("Rewards")
+        if cog is not None:
+            await cog.refresh_shop(guild)
+
+    @rewards.command(name="shop", description="Post the Rewards shop (or update the post that is already there)")
+    @app_commands.describe(channel="Where the shop goes. Leave empty to use the shop channel already set.")
+    async def rewards_shop(self, interaction: discord.Interaction, channel: Optional[discord.TextChannel] = None):
+        cog = self.bot.get_cog("Rewards")
+        if cog is None:
+            raise BotError("The rewards module isn't loaded.")
+        if channel is not None:
+            check_can_post(channel, interaction.guild.me)
+            await self.bot.db.set_setting(interaction.guild_id, "shop_channel_id", channel.id)
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        result = await cog.post_shop(interaction.guild)
+        await audit(self.bot, interaction.guild, interaction.user, "Rewards shop posted", details=result)
+        await interaction.followup.send(result, ephemeral=True)
+
+    @rewards.command(name="mute", description="Turn the mute reward on or off, and set its price and times")
+    @app_commands.describe(cost="Cipher Shards a mute costs", minutes="How long a mute lasts",
+                           protect_hours="Hours before the same member can be muted again",
+                           buyer_hours="Hours a member waits between mutes they buy")
+    async def rewards_mute(self, interaction: discord.Interaction, enabled: bool,
+                           cost: Optional[app_commands.Range[int, 0, 10000]] = None,
+                           minutes: Optional[app_commands.Range[int, 1, 1440]] = None,
+                           protect_hours: Optional[app_commands.Range[int, 0, 168]] = None,
+                           buyer_hours: Optional[app_commands.Range[int, 0, 168]] = None):
+        gid = interaction.guild_id
+        await self.bot.db.set_setting(gid, "mute_enabled", int(enabled))
+        for key, value in (("mute_cost", cost), ("mute_minutes", minutes), ("mute_protect_hours", protect_hours),
+                           ("mute_buyer_hours", buyer_hours)):
+            if value is not None:
+                await self.bot.db.set_setting(gid, key, value)
+        s = await self.bot.db.get_settings(gid)
+        text = (f"Mutes are {'on' if enabled else 'off'}: {s['mute_cost']} Cipher Shards for {s['mute_minutes']} "
+                f"minutes, one per member every {s['mute_buyer_hours']} hours, and the same member can be muted "
+                f"again after {s['mute_protect_hours']} hours.")
+        if enabled and not interaction.guild.me.guild_permissions.moderate_members:
+            text += "\n⚠️ I don't have Timeout Members yet, so mutes will fail until I do."
+        await audit(self.bot, interaction.guild, interaction.user, "Mute reward", details=text)
+        await self.refresh_shop(interaction.guild)
+        await interaction.response.send_message(text, ephemeral=True)
+
+    @rewards.command(name="shield", description="Turn the shield reward on or off, and set its price and length")
+    @app_commands.describe(cost="Cipher Shards a shield costs", days="How long a shield lasts")
+    async def rewards_shield(self, interaction: discord.Interaction, enabled: bool,
+                             cost: Optional[app_commands.Range[int, 0, 10000]] = None,
+                             days: Optional[app_commands.Range[int, 1, 30]] = None):
+        gid = interaction.guild_id
+        await self.bot.db.set_setting(gid, "shield_enabled", int(enabled))
+        for key, value in (("shield_cost", cost), ("shield_days", days)):
+            if value is not None:
+                await self.bot.db.set_setting(gid, key, value)
+        s = await self.bot.db.get_settings(gid)
+        text = f"Shields are {'on' if enabled else 'off'}: {s['shield_cost']} Cipher Shards for {s['shield_days']} days."
+        await audit(self.bot, interaction.guild, interaction.user, "Shield reward", details=text)
+        await self.refresh_shop(interaction.guild)
+        await interaction.response.send_message(text, ephemeral=True)
+
+    @rewards.command(name="hint", description="Turn buying Decrypt the Grid hints early on or off, and set the price")
+    @app_commands.describe(cost="Cipher Shards each hint costs")
+    async def rewards_hint(self, interaction: discord.Interaction, enabled: bool,
+                           cost: Optional[app_commands.Range[int, 0, 10000]] = None):
+        gid = interaction.guild_id
+        await self.bot.db.set_setting(gid, "hint_enabled", int(enabled))
+        if cost is not None:
+            await self.bot.db.set_setting(gid, "hint_cost", cost)
+        s = await self.bot.db.get_settings(gid)
+        text = f"Decrypt hints are {'on' if enabled else 'off'} at {s['hint_cost']} Cipher Shards each."
+        await audit(self.bot, interaction.guild, interaction.user, "Decrypt hint reward", details=text)
+        await self.refresh_shop(interaction.guild)
+        await interaction.response.send_message(text, ephemeral=True)
+
+    @rewards.command(name="gift", description="Turn gifting Cipher Shards on or off, and set the daily limit")
+    @app_commands.describe(daily_max="Most Cipher Shards one member can gift in 24 hours")
+    async def rewards_gift(self, interaction: discord.Interaction, enabled: bool,
+                           daily_max: Optional[app_commands.Range[int, 1, 10000]] = None):
+        gid = interaction.guild_id
+        await self.bot.db.set_setting(gid, "gift_enabled", int(enabled))
+        if daily_max is not None:
+            await self.bot.db.set_setting(gid, "gift_daily_max", daily_max)
+        s = await self.bot.db.get_settings(gid)
+        text = f"Gifts are {'on' if enabled else 'off'}, up to {s['gift_daily_max']} Cipher Shards a day per member."
+        await audit(self.bot, interaction.guild, interaction.user, "Gift reward", details=text)
+        await self.refresh_shop(interaction.guild)
+        await interaction.response.send_message(text, ephemeral=True)
 
     # ---- /mcp sync -----------------------------------------------------------------
     @app_commands.command(name="sync", description="First-run setup: adopt rank roles, give Rank 1, and backfill Rank 2")

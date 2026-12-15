@@ -21,6 +21,9 @@ The games have no commands: press the buttons on their posts. **Transmit guess**
 Recognizer Patrol quiz, and **Start trivia** on a Grid Trivia round. Energy Surge and the Cipher Streak need nothing from members. Admins start or
 spawn the new games by hand from their pages under **Games** on the admin web page.
 
+The **Rewards shop** has no command either: press a button on the shop post (Rename, Undo rename, Mute,
+Shield, Decrypt hint, Gift Ciphers, My Ciphers). Only the rewards an admin has switched on show up.
+
 ## `/mcp rank`
 
 | Command | What it does |
@@ -94,7 +97,7 @@ spawn the new games by hand from their pages under **Games** on the admin web pa
 | --- | --- |
 | `/mcp rename setup <enabled> [channel]` | Turn renames on or off and pick where they are announced. |
 | `/mcp rename prices [cost] [undo_cost] [days]` | Defaults: 25 Cipher Shards, 10 to undo, 7 days. |
-| `/mcp rename immune [role]` | Members with this role can't be renamed. |
+| `/mcp rename immune [role]` | Members with this role can't be renamed or muted. |
 | `/mcp rename aicheck <enabled>` | Also ask Gemini about each name after the word filter. |
 | `/mcp rename block <term>` | Add a word or phrase to the filter. |
 | `/mcp rename allow <word>` | Allow an ordinary word the filter blocks by mistake. |
@@ -102,6 +105,18 @@ spawn the new games by hand from their pages under **Games** on the admin web pa
 | `/mcp rename test <name>` | Check a name against the filter without renaming anyone. |
 | `/mcp rename end <member>` | End a rename now and restore the old name (no refund). |
 | `/mcp rename list` | Active renames and recent blocked tries. |
+
+## `/mcp rewards`
+
+| Command | What it does |
+| --- | --- |
+| `/mcp rewards shop [channel]` | Post the Rewards shop in that channel (or the shop channel already set), or update the post that is already there. |
+| `/mcp rewards mute <enabled> [cost] [minutes] [protect_hours] [buyer_hours]` | Mute reward (a Discord timeout). Defaults: 40 Cipher Shards, 5 minutes, the same member can't be muted again for 24 hours, one mute per buyer every 24 hours. |
+| `/mcp rewards shield <enabled> [cost] [days]` | Shield reward: blocks new renames and mutes on the buyer. Defaults: 30 Cipher Shards, 3 days. |
+| `/mcp rewards hint <enabled> [cost]` | Let members buy today's next Decrypt the Grid hint early, privately (default 5 Cipher Shards each). Bought hints don't lower the winner's reward. |
+| `/mcp rewards gift <enabled> [daily_max]` | Let members gift Cipher Shards to each other, up to `daily_max` (default 50) per member per 24 hours. |
+
+Rename prices stay under `/mcp rename prices`. Changing any reward updates the shop post.
 
 ## `/mcp sync`
 

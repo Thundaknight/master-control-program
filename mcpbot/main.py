@@ -30,6 +30,7 @@ EXTENSIONS = (
     "mcpbot.cogs.recognizer",
     "mcpbot.cogs.trivia",
     "mcpbot.cogs.rename",
+    "mcpbot.cogs.rewards",
     "mcpbot.cogs.welcome",
     "mcpbot.cogs.admin",
 )

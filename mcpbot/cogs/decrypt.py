@@ -263,16 +263,54 @@ class Decrypt(commands.Cog):
             await db.update_round(round_id, channel_id=channel.id, message_id=message.id)
         return f"Round started in #{channel.name}."
 
+    async def ensure_clue(self, rnd) -> None:
+        """Give the round a clue if it has none (Gemini, else the built-in one). A clue bought early in the
+        Rewards shop is the same one the public hint shows later."""
+        if rnd["clue"]:
+            return
+        text = await gemini_text(rules.clue_prompt(rnd["word"]), temperature=0.9, json_reply=False,
+                                 label="Decrypt clue")
+        await self.bot.db.update_round(rnd["id"], clue=rules.safe_clue(text, rnd["word"]) or fallback_clue(rnd["word"]))
+
+    async def open_round_for(self, guild_id: int):
+        """Today's round in this server, if it's still open."""
+        for rnd in await self.bot.db.open_rounds():
+            if rnd["server_id"] == guild_id and not rnd["winner_id"]:
+                return rnd
+        return None
+
+    async def buy_hint(self, guild: discord.Guild, member, cost: int) -> str:
+        """Sell this member the next hint they haven't seen, privately. Raises BotError when there isn't one."""
+        db = self.bot.db
+        rnd = await self.open_round_for(guild.id)
+        if rnd is None:
+            raise BotError("There's no Decrypt the Grid round running right now.")
+        seen = max(rnd["hints_revealed"], await db.hints_bought(rnd["id"], member.id))
+        total = len(rules.HINT_HOURS)
+        if seen >= total:
+            raise BotError("You've already seen every hint for today's round.")
+        n = seen + 1
+        if await db.change_shards(guild.id, member.id, -cost, f"Decrypt hint {n} round {rnd['id']}") < 0:
+            row = await db.get_member(guild.id, member.id)
+            have = row["cipher_shards"] if row else 0
+            raise BotError(f"A hint costs **{cost}** Cipher Shards and you have **{have}**.")
+        if not await db.buy_hint(guild.id, rnd["id"], member.id, n, cost):
+            await db.change_shards(guild.id, member.id, cost, "Decrypt hint refund")
+            raise BotError("You already have that hint.")
+        if n == 2:
+            await self.ensure_clue(rnd)
+            rnd = await db.get_round(rnd["id"])
+        return (f"📡 **{rules.hint_title(n)}**\n{rules.hint_body(n, rnd['word'], rnd['clue'], rnd['id'])}\n\n"
+                "Only you can see this. You paid for it, so your reward if you win doesn't drop.")
+
     async def reveal_hints(self, guild: discord.Guild, rnd, now: Optional[datetime] = None) -> None:
         """Post every hint that has come due since the last check, each as its own embed."""
         due = rules.hints_due(rules.iso_to_dt(rnd["started_at"]), now or utcnow())
         if due <= rnd["hints_revealed"]:
             return
         db = self.bot.db
-        if due >= 2 and not rnd["clue"]:
-            text = await gemini_text(rules.clue_prompt(rnd["word"]), temperature=0.9, json_reply=False,
-                                     label="Decrypt clue")
-            await db.update_round(rnd["id"], clue=rules.safe_clue(text, rnd["word"]) or fallback_clue(rnd["word"]))
+        if due >= 2:
+            await self.ensure_clue(rnd)
         await db.update_round(rnd["id"], hints_revealed=due)
         rnd = await db.get_round(rnd["id"])
         channel = guild.get_channel(rnd["channel_id"]) if rnd["channel_id"] else None
@@ -448,7 +486,7 @@ class Decrypt(commands.Cog):
         db = self.bot.db
         row = await db.get_member(guild.id, member.id)
         rank = row["current_rank"] if row else 1
-        base = rules.shards_for(rank, rnd["hints_revealed"])
+        base = rules.shards_for(rank, rnd["hints_revealed"])     # bought hints don't lower it: they were paid for
         day = rules.iso_to_dt(rnd["started_at"]).astimezone(grid.ZONE).date()
         week = grid.week_start(day)
         # The win is recorded first, so the streak count includes it.
