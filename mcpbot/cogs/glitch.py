@@ -18,6 +18,7 @@ from discord.ext import commands, tasks
 from .. import glitch as rules
 from .. import grid
 from ..common import NO_PINGS
+from ..trivia import parse_days
 
 log = logging.getLogger("mcp")
 
@@ -123,6 +124,8 @@ class GlitchHunt(commands.Cog):
         """Draw today's glitch times, once a day. Returns how many were added."""
         db = self.bot.db
         today = grid.local_day(now)
+        if today.weekday() not in parse_days(settings["glitch_days"]):
+            return 0                     # not a glitch day (not marked, so turning the day on later still works)
         if not await db.glitch_day_drawn(guild.id, today.isoformat()):
             return 0
         rng = rng or random.Random()
