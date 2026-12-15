@@ -6,6 +6,11 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-15, wide screens:** the admin page now uses up to 1840px of width (most of a 1920x1080
+  screen) and narrows smoothly with the window. The Dashboard puts Modules, Today's Decrypt the Grid and
+  Programs by rank side by side when there's room. Settings forms show their fields in two columns on
+  windows 1400px and wider. Phone and portrait layouts are unchanged.
+
 - **2026-12-15, dashboard:** the rank band shows each rank's Discord role name, and falls back to R1, R2
   and so on where a band is too narrow for the name. Under the 7-day numbers, a second row shows the same
   four for the day the next Telemetry report covers: yesterday before 9 AM Pacific, today so far after. It

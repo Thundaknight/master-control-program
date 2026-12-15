@@ -166,7 +166,7 @@ body{margin:0;font:16px/1.55 var(--bfont);background:var(--bg) radial-gradient(1
 a{color:var(--link)} a:hover{color:#fff}
 :focus-visible{outline:2px solid #fff;outline-offset:2px}
 header.top{background:linear-gradient(180deg,var(--panel2),var(--panel));border-bottom:1px solid var(--line);box-shadow:inset 0 -1px 0 rgba(255,255,255,.03),0 10px 30px rgba(0,0,0,.35)}
-.wrap{max-width:1240px;margin:0 auto;padding-left:clamp(16px,4vw,40px);padding-right:clamp(16px,4vw,40px)}
+.wrap{max-width:1840px;margin:0 auto;padding-left:clamp(16px,3.5vw,64px);padding-right:clamp(16px,3.5vw,64px)}
 .bar{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;padding-top:18px;padding-bottom:14px}
 .brand .logo{flex:none;border-radius:50%;filter:drop-shadow(0 0 8px rgba(255,190,70,.25))}
 .brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--ink)}
@@ -212,7 +212,7 @@ input[type=number]{width:110px} select,input.text{min-width:240px} .field select
 textarea{width:100%;min-height:220px;padding:12px;line-height:1.5;resize:vertical}
 input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent)}
 form.settings{padding:4px 24px 22px;margin-bottom:24px}
-.field{display:grid;grid-template-columns:minmax(200px,1fr) minmax(0,2fr);gap:12px;align-items:center;padding:14px 0;border-top:1px solid var(--rule)}
+.field{display:grid;grid-template-columns:minmax(200px,380px) minmax(0,1fr);gap:12px;align-items:center;padding:14px 0;border-top:1px solid var(--rule)}
 .field:first-child,form.settings>input[type=hidden]+.field{border-top:0}
 form.settings button{margin-top:16px}
 code{background:rgba(255,255,255,.06);color:var(--link);padding:1px 6px;border-radius:4px}
@@ -234,7 +234,8 @@ box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 -12px 18px rgba(0,0,0,.18
 .stats span{color:var(--sub);font-size:15px}
 .stats p.when{grid-column:1/-1;margin:16px 0 0;font-size:13px;font-weight:600;color:var(--muted)}
 .stats+.stats{margin-top:0;border-top:0}
-.split{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:40px;align-items:start}
+.split{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:clamp(24px,3vw,56px);align-items:start}
+
 .module{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:12px 0;border-bottom:1px solid var(--rule)}
 .module b{flex:1;font-weight:500;color:#fff}
 .light{width:10px;height:10px;border-radius:50%;background:var(--edge);flex:none}
@@ -254,6 +255,11 @@ box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 -12px 18px rgba(0,0,0,.18
 .discord b{color:var(--accent)} .discord p{margin:4px 0 0;white-space:pre-line;font-family:system-ui,sans-serif}
 @media (prefers-reduced-motion:no-preference){.light.on{animation:pulse 2.4s ease-in-out infinite}@keyframes pulse{50%{opacity:.4}}}
 @media (min-width:900px){nav.tabs{flex-wrap:wrap;overflow:visible}}
+@media (min-width:1400px){
+main>form.settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:56px;align-items:start}
+main>form.settings .field{border-top:0;border-bottom:1px solid var(--rule);grid-template-columns:minmax(160px,280px) minmax(0,1fr)}
+main>form.settings>button{grid-column:1/-1;justify-self:start}
+}
 @media (max-width:700px){
 main{padding-top:24px;padding-bottom:48px} h2{margin-top:32px}
 .bar{padding-top:12px;padding-bottom:8px;flex-wrap:nowrap;gap:10px} .who{gap:10px;font-size:0} .who button{font-size:14px;padding:0 12px}
@@ -933,10 +939,11 @@ class WebApp:
             state = ("solved by " + member_name(server, rnd["winner_id"])) if rnd["winner_id"] else (
                 "closed" if rnd["closed"] else f"in progress, {rnd['guesses']} guesses")
             game = (f'<p>Today\'s word is <code>{e(rnd["word"])}</code>, {state}.</p>')
+        # Three columns on a wide (16:9) screen, two or one as the window narrows.
         parts.append('<div class="split"><div><h2>Modules</h2>' + "".join(status) + '</div>'
-                     '<div><h2>Today\'s Decrypt the Grid</h2><div class="panel">' + game + '</div></div></div>')
-        parts.append("<h2>Programs by rank</h2>" + table("byrank", [("Rank", None), ("Role", None), ("Members", None)],
-                                                          rows, "No ranks yet.", search=False))
+                     '<div><h2>Today\'s Decrypt the Grid</h2><div class="panel">' + game + '</div></div>'
+                     "<div><h2>Programs by rank</h2>" + table("byrank", [("Rank", None), ("Role", None), ("Members", None)],
+                                                               rows, "No ranks yet.", search=False) + "</div></div>")
         return "".join(parts)
 
     async def tab_ranks(self, server, member, csrf, request) -> str:
