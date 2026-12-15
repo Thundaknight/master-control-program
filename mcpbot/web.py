@@ -3,7 +3,7 @@
 It runs inside the bot (aiohttp comes with discord.py), so it shares the database, Discord's member cache and the
 same rules as the /mcp commands. Login is Discord OAuth2 with only the `identify` scope: Discord says who the
 person is, and every request checks them again in the server. Members with the Administrator permission get in,
-and so does anyone holding the MCP admin role picked on the Settings tab. Only Administrators can change that role.
+and so does anyone holding the MCP admin role picked under Settings, General. Only Administrators can change that role.
 
 Sessions are signed cookies (HMAC-SHA256 with WEB_SESSION_SECRET), HttpOnly, SameSite=Lax, Secure on https.
 Every form carries a CSRF token tied to the session. Secrets (bot token, OAuth secret, Gemini key) live only in
@@ -59,7 +59,11 @@ RANK_RAMP = (
 )
 TABS = (("dashboard", "Dashboard"), ("ranks", "Ranks"), ("members", "Members"), ("activity", "Energy"),
         ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("welcome", "Welcome"), ("renames", "Renames"),
-        ("settings", "Settings"), ("audit", "Audit log"))
+        ("settings", "General"), ("audit", "Audit log"))
+# The top bar: (key, label, pages under it). A group's link opens its first page, which shows a sub tab bar.
+NAV = (("dashboard", "Dashboard", ()), ("members", "Members", ()), ("games", "Games", ("game",)),
+       ("config", "Settings", ("ranks", "activity", "telemetry", "welcome", "renames", "settings")),
+       ("audit", "Audit log", ()))
 
 
 @dataclass
@@ -172,6 +176,13 @@ nav.tabs a::before{content:"";width:8px;height:8px;border-radius:50%;background:
 nav.tabs a:hover{color:var(--ink)} nav.tabs a.active{background:linear-gradient(180deg,transparent,var(--on));color:var(--ink);box-shadow:inset 0 -2px 0 var(--accent)}
 nav.tabs a.active::before{background:var(--accent);box-shadow:0 0 8px var(--glow)}
 main{padding-top:36px;padding-bottom:72px}
+nav.subtabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 0 22px;padding:4px;width:max-content;max-width:100%;
+background:var(--field);border:1px solid var(--line);border-radius:12px;box-shadow:inset 0 2px 4px rgba(0,0,0,.4)}
+nav.subtabs::-webkit-scrollbar{display:none}
+nav.subtabs a{flex:none;white-space:nowrap;display:flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;color:var(--muted);text-decoration:none;font-weight:600;font-size:15px}
+nav.subtabs a:hover{color:var(--ink)}
+nav.subtabs a.active{background:var(--metal);color:var(--btnink);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 2px 8px rgba(0,0,0,.4)}
+td form.inline{flex-wrap:nowrap} td select{min-width:0}
 h1,h2{font-family:var(--hfont);font-weight:600;letter-spacing:-.01em;background:var(--metal);-webkit-background-clip:text;background-clip:text;color:transparent}
 h1{font-size:clamp(28px,3.6vw,40px);line-height:1.15;margin:0 0 10px}
 h2{font-size:21px;line-height:1.2;margin:40px 0 14px}
@@ -228,8 +239,9 @@ box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 -12px 18px rgba(0,0,0,.18
 @media (max-width:700px){
 main{padding-top:24px;padding-bottom:48px} h2{margin-top:32px}
 .bar{padding-top:12px;padding-bottom:8px} .who{gap:10px}
-nav.tabs{scroll-snap-type:x proximity;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent);mask-image:linear-gradient(90deg,#000 85%,transparent)}
-nav.tabs::-webkit-scrollbar{display:none} nav.tabs a{scroll-snap-align:start}
+nav.tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;justify-content:space-between;gap:0;margin:0 -4px}
+nav.tabs a{padding:0 4px;font-size:14px} nav.tabs a::before{display:none}
+nav.subtabs{width:auto;-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
 .spectrum{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));height:auto}
 .spectrum div{min-height:64px;padding:8px 6px;font-size:12px} .spectrum strong{font-size:20px}
 .stats div{padding:14px 12px 14px 0} .stats strong{font-size:28px}
@@ -261,8 +273,11 @@ document.querySelectorAll('table').forEach(function(t){
     Array.prototype.forEach.call(tr.cells, function(td){ td.dataset.l = td.colSpan > 1 ? '' : (heads[i] || ''); i += td.colSpan; });
   });
 });
-var on = document.querySelector('nav.tabs a.active');
-if (on && on.parentNode.scrollWidth > on.parentNode.clientWidth) on.parentNode.scrollLeft = on.offsetLeft - 16;
+document.querySelectorAll('nav.tabs a.active, nav.subtabs a.active').forEach(function(on){
+  var bar = on.parentNode;
+  var x = on.offsetLeft - bar.offsetLeft;
+  if (x + on.offsetWidth > bar.clientWidth - 24) bar.scrollLeft = x - 16;
+});
 document.querySelectorAll('input.search').forEach(function(box){
   box.addEventListener('input', function(){
     var q = box.value.trim().toLowerCase();
@@ -730,16 +745,26 @@ class WebApp:
         if name not in dict(TABS) or render is None:
             raise web.HTTPNotFound()
         csrf = csrf_token(self.config.secret, session)
-        nav = "".join(f'<a href="/s/{server.id}/{key}"'
-                      f'{' class="active" aria-current="page"' if key == name else ""}>{e(label)}</a>'
-                      for key, label in TABS)
-        parts = [] if name == "dashboard" else [f"<h1>{e(dict(TABS)[name])}</h1>"]
+        labels = dict(TABS)
+        nav, sub, group = [], "", ""
+        for key, label, pages in NAV:
+            here = name == key or name in pages
+            nav.append(f'<a href="/s/{server.id}/{pages[0] if pages else key}"'
+                       f'{' class="active" aria-current="page"' if here else ""}>{e(label)}</a>')
+            if here and pages:
+                group = label
+                sub = '<nav class="subtabs" aria-label="' + e(label) + '">' + "".join(
+                    f'<a href="/s/{server.id}/{p}"{' class="active" aria-current="page"' if p == name else ""}>'
+                    f'{e(labels[p])}</a>' for p in pages) + "</nav>"
+        nav = "".join(nav)
+        parts = [] if name == "dashboard" else [sub + f"<h1>{e(labels[name])}</h1>"]
         if request.query.get("msg"):
             parts.append(f'<div class="box">{e(request.query["msg"])}</div>')
         if request.query.get("err"):
             parts.append(f'<div class="box bad">{e(request.query["err"])}</div>')
         parts.append(await render(server, member, csrf, request))
-        return self._page(dict(TABS)[name], "".join(parts), session, server, nav)
+        title = f"{labels[name]} · {group}" if group and group != labels[name] else labels[name]
+        return self._page(title, "".join(parts), session, server, nav)
 
     def settings_form(self, server, section: str, settings, csrf: str, member=None, button: str = "Save") -> str:
         rows = []

@@ -6,6 +6,11 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-14, web page navigation:** the top bar is now Dashboard, Members, Games, Settings and Audit
+  log. Games has a Decrypt the Grid sub tab; Settings has Ranks, Energy, Telemetry, Welcome, Renames and
+  General (the old Settings tab: admin role, audit channel and the like). On the Members tab the Set
+  button sits beside the rank picker instead of under it. On phones all five top tabs fit on one line.
+
 - **2026-12-15, Decrypt the Grid flow:** the round's post now has a **How to play** section with the
   rules and how to guess. Hints are no longer written into the post: each hint is its own embed in the
   game channel (with the new reward and a link back to the round), and hints are deleted once someone
@@ -173,9 +178,10 @@ channel, in the layout of Frostgate's Weather Station:
 ## Admin web page
 
 `https://mcp.stormburst.net`, log in with Discord. Members with **Administrator** get in, and so does
-the MCP admin role (picked on the Settings tab by an Administrator). Tabs: Dashboard, Ranks, Members
-(set rank, upkeep hold, shards), Energy, Telemetry, Decrypt the Grid, Welcome, Renames (filter
-tester, terms, active renames), Settings and Audit log. Every change is audit-logged with "(via the
+the MCP admin role (picked under Settings, General by an Administrator). Top tabs: Dashboard, Members
+(set rank, upkeep hold, shards), Games (sub tab: Decrypt the Grid), Settings (sub tabs: Ranks, Energy,
+Telemetry, Welcome, Renames with the filter tester, terms and active renames, and General) and Audit log.
+Page addresses didn't change, so old bookmarks still work. Every change is audit-logged with "(via the
 web page)". Times on the page are Pacific. The Dashboard's rank band and the
 Welcome tab's preview are read live from the database and Discord, the same as the tables.
 
