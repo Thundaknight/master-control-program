@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -294,7 +294,158 @@ CREATE TABLE stats_emoji (
 );
 """
 
-MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6}
+# v7: five more games (2026-12-15). Glitch Hunt (random Capture buttons), Energy Surge (a weekly server goal),
+# Data Heist (a weekly shared vault), Recognizer Patrol (a daily "who said it?" quiz) and the Cipher Streak (every
+# Decrypt the Grid round of a week solved). Recognizer keeps only message ids and the author, never message text.
+_SCHEMA_V7 = """
+ALTER TABLE settings ADD COLUMN glitch_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN glitch_per_day INTEGER NOT NULL DEFAULT 2;
+ALTER TABLE settings ADD COLUMN glitch_start_hour INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE settings ADD COLUMN glitch_end_hour INTEGER NOT NULL DEFAULT 22;
+ALTER TABLE settings ADD COLUMN glitch_min_reward INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE settings ADD COLUMN glitch_max_reward INTEGER NOT NULL DEFAULT 8;
+ALTER TABLE settings ADD COLUMN glitch_minutes INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE settings ADD COLUMN surge_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN surge_channel_id INTEGER;
+ALTER TABLE settings ADD COLUMN surge_kind TEXT NOT NULL DEFAULT 'alternate';
+ALTER TABLE settings ADD COLUMN surge_messages INTEGER NOT NULL DEFAULT 500;
+ALTER TABLE settings ADD COLUMN surge_voice_hours INTEGER NOT NULL DEFAULT 40;
+ALTER TABLE settings ADD COLUMN surge_payout INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE settings ADD COLUMN surge_min_energy INTEGER NOT NULL DEFAULT 20;
+ALTER TABLE settings ADD COLUMN heist_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN heist_channel_id INTEGER;
+ALTER TABLE settings ADD COLUMN heist_seed INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE settings ADD COLUMN heist_max_stake INTEGER NOT NULL DEFAULT 50;
+ALTER TABLE settings ADD COLUMN heist_base_chance INTEGER NOT NULL DEFAULT 40;
+ALTER TABLE settings ADD COLUMN heist_chance_per_member INTEGER NOT NULL DEFAULT 5;
+ALTER TABLE settings ADD COLUMN heist_max_chance INTEGER NOT NULL DEFAULT 80;
+ALTER TABLE settings ADD COLUMN heist_multiplier INTEGER NOT NULL DEFAULT 150;
+ALTER TABLE settings ADD COLUMN heist_on_fail TEXT NOT NULL DEFAULT 'lose';
+ALTER TABLE settings ADD COLUMN heist_crack_hour INTEGER NOT NULL DEFAULT 18;
+ALTER TABLE settings ADD COLUMN recognizer_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN recognizer_channel_id INTEGER;
+ALTER TABLE settings ADD COLUMN recognizer_hour INTEGER NOT NULL DEFAULT 18;
+ALTER TABLE settings ADD COLUMN recognizer_open_hours INTEGER NOT NULL DEFAULT 6;
+ALTER TABLE settings ADD COLUMN recognizer_reward INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE settings ADD COLUMN recognizer_first_bonus INTEGER NOT NULL DEFAULT 2;
+ALTER TABLE settings ADD COLUMN recognizer_min_age_days INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE settings ADD COLUMN streak_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN streak_reward INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE channel_settings ADD COLUMN glitch_spawn INTEGER NOT NULL DEFAULT 0;
+
+-- Days whose glitch times were already drawn (so a restart doesn't draw them again).
+CREATE TABLE glitch_days (
+    server_id INTEGER NOT NULL,
+    day       TEXT    NOT NULL,
+    PRIMARY KEY (server_id, day)
+);
+
+CREATE TABLE glitches (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id  INTEGER NOT NULL,
+    day        TEXT    NOT NULL,
+    spawn_at   TEXT    NOT NULL,
+    channel_id INTEGER,
+    message_id INTEGER,
+    reward     INTEGER NOT NULL DEFAULT 0,
+    posted_at  TEXT,
+    expires_at TEXT,
+    winner_id  INTEGER,
+    caught_at  TEXT,
+    ended      INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX idx_glitches_open ON glitches (ended, spawn_at);
+
+-- One Energy Surge per Monday-to-Sunday week. kind: messages or voice; target in messages or voice minutes.
+CREATE TABLE surges (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id  INTEGER NOT NULL,
+    week       TEXT    NOT NULL,
+    kind       TEXT    NOT NULL,
+    target     INTEGER NOT NULL,
+    payout     INTEGER NOT NULL,
+    min_energy INTEGER NOT NULL,
+    channel_id INTEGER,
+    message_id INTEGER,
+    hit_at     TEXT,
+    closed     INTEGER NOT NULL DEFAULT 0,
+    paid_count INTEGER,
+    UNIQUE (server_id, week)
+);
+
+-- One Data Heist vault per week. status: open, cracked, failed or empty (nobody staked).
+CREATE TABLE heists (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id    INTEGER NOT NULL,
+    week         TEXT    NOT NULL,
+    seed         INTEGER NOT NULL,
+    carry_in     INTEGER NOT NULL DEFAULT 0,
+    channel_id   INTEGER,
+    message_id   INTEGER,
+    status       TEXT    NOT NULL DEFAULT 'open',
+    chance       INTEGER,
+    roll         INTEGER,
+    payout_total INTEGER,
+    carry_out    INTEGER,
+    resolved_at  TEXT,
+    UNIQUE (server_id, week)
+);
+
+CREATE TABLE heist_stakes (
+    heist_id INTEGER NOT NULL,
+    user_id  INTEGER NOT NULL,
+    amount   INTEGER NOT NULL DEFAULT 0,
+    payout   INTEGER,
+    PRIMARY KEY (heist_id, user_id)
+);
+
+-- One Recognizer Patrol quiz per local day. choices: member ids, space separated, in menu order.
+CREATE TABLE recognizer_rounds (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id         INTEGER NOT NULL,
+    day               TEXT    NOT NULL,
+    source_channel_id INTEGER NOT NULL,
+    source_message_id INTEGER NOT NULL,
+    author_id         INTEGER NOT NULL,
+    choices           TEXT    NOT NULL,
+    channel_id        INTEGER,
+    message_id        INTEGER,
+    started_at        TEXT    NOT NULL,
+    closes_at         TEXT    NOT NULL,
+    first_id          INTEGER,
+    closed            INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (server_id, day)
+);
+
+CREATE TABLE recognizer_guesses (
+    round_id   INTEGER NOT NULL,
+    user_id    INTEGER NOT NULL,
+    choice     INTEGER NOT NULL,
+    correct    INTEGER NOT NULL,
+    shards     INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT    NOT NULL,
+    PRIMARY KEY (round_id, user_id)
+);
+
+-- Members who don't want their messages quoted in Recognizer Patrol.
+CREATE TABLE recognizer_optout (
+    server_id INTEGER NOT NULL,
+    user_id   INTEGER NOT NULL,
+    PRIMARY KEY (server_id, user_id)
+);
+
+-- Weeks whose Cipher Streak was paid. week = the Monday.
+CREATE TABLE cipher_streaks (
+    server_id  INTEGER NOT NULL,
+    week       TEXT    NOT NULL,
+    paid_at    TEXT    NOT NULL,
+    paid_count INTEGER NOT NULL,
+    reward     INTEGER NOT NULL,
+    PRIMARY KEY (server_id, week)
+);
+"""
+
+MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -324,9 +475,43 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "rename_days": 7,
     "rename_ai_check": 0,
     "rename_immune_role_id": None,
+    "glitch_enabled": 0,
+    "glitch_per_day": 2,
+    "glitch_start_hour": 10,
+    "glitch_end_hour": 22,
+    "glitch_min_reward": 3,
+    "glitch_max_reward": 8,
+    "glitch_minutes": 10,
+    "surge_enabled": 0,
+    "surge_channel_id": None,
+    "surge_kind": "alternate",
+    "surge_messages": 500,
+    "surge_voice_hours": 40,
+    "surge_payout": 10,
+    "surge_min_energy": 20,
+    "heist_enabled": 0,
+    "heist_channel_id": None,
+    "heist_seed": 10,
+    "heist_max_stake": 50,
+    "heist_base_chance": 40,
+    "heist_chance_per_member": 5,
+    "heist_max_chance": 80,
+    "heist_multiplier": 150,
+    "heist_on_fail": "lose",
+    "heist_crack_hour": 18,
+    "recognizer_enabled": 0,
+    "recognizer_channel_id": None,
+    "recognizer_hour": 18,
+    "recognizer_open_hours": 6,
+    "recognizer_reward": 3,
+    "recognizer_first_bonus": 2,
+    "recognizer_min_age_days": 30,
+    "streak_enabled": 0,
+    "streak_reward": 10,
 }
 SETTINGS_EDITABLE = set(SETTINGS_DEFAULTS)
 
+CHANNEL_FLAGS = ("excluded_from_xp", "excluded_from_report", "glitch_spawn")
 RANK_FIELDS = ("role_id", "min_messages", "min_xp", "min_energy", "min_wins", "weekly_upkeep")
 
 
@@ -538,7 +723,7 @@ class Database:
 
     # ---- channels ------------------------------------------------------------------
     async def set_channel_flag(self, server_id: int, channel_id: int, flag: str, value: bool) -> None:
-        if flag not in ("excluded_from_xp", "excluded_from_report"):
+        if flag not in CHANNEL_FLAGS:
             raise ValueError(f"unknown channel flag {flag}")
         await self._run(
             f"INSERT INTO channel_settings (server_id, channel_id, {flag}) VALUES (?, ?, ?) "
@@ -547,7 +732,7 @@ class Database:
         )
 
     async def channels_flagged(self, server_id: int, flag: str) -> set[int]:
-        if flag not in ("excluded_from_xp", "excluded_from_report"):
+        if flag not in CHANNEL_FLAGS:
             raise ValueError(f"unknown channel flag {flag}")
         rows = await self._all(
             f"SELECT channel_id FROM channel_settings WHERE server_id = ? AND {flag} = 1", (server_id,)
@@ -938,6 +1123,271 @@ class Database:
             (server_id, first_day, last_day),
         )
         return dict(row)
+
+
+    # ---- Glitch Hunt ----------------------------------------------------------------------------
+    async def glitch_day_drawn(self, server_id: int, day: str) -> bool:
+        """Mark a day's glitch times as drawn. True if this call marked it (it wasn't before)."""
+        cur = await self.conn.execute(
+            "INSERT INTO glitch_days (server_id, day) VALUES (?, ?) ON CONFLICT DO NOTHING", (server_id, day))
+        await self.conn.commit()
+        return cur.rowcount == 1
+
+    async def add_glitch(self, server_id: int, day: str, spawn_at: str, reward: int) -> int:
+        return await self._run(
+            "INSERT INTO glitches (server_id, day, spawn_at, reward) VALUES (?, ?, ?, ?)", (server_id, day, spawn_at, reward))
+
+    async def get_glitch(self, glitch_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM glitches WHERE id = ?", (glitch_id,))
+
+    async def glitch_by_message(self, message_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM glitches WHERE message_id = ?", (message_id,))
+
+    async def due_glitches(self, at: str) -> list[aiosqlite.Row]:
+        """Glitches whose time has come and that haven't posted yet."""
+        return await self._all(
+            "SELECT * FROM glitches WHERE ended = 0 AND posted_at IS NULL AND spawn_at <= ? ORDER BY spawn_at", (at,))
+
+    async def expired_glitches(self, at: str) -> list[aiosqlite.Row]:
+        return await self._all(
+            "SELECT * FROM glitches WHERE ended = 0 AND posted_at IS NOT NULL AND expires_at <= ?", (at,))
+
+    async def update_glitch(self, glitch_id: int, **fields: Any) -> None:
+        allowed = {"channel_id", "message_id", "posted_at", "expires_at", "ended"}
+        bad = set(fields) - allowed
+        if bad:
+            raise ValueError(f"unknown glitch fields {bad}")
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        await self._run(f"UPDATE glitches SET {sets} WHERE id = ?", (*fields.values(), glitch_id))
+
+    async def claim_glitch(self, glitch_id: int, user_id: int, at: str) -> bool:
+        """Record the catcher, only if the glitch is still up. True if this call caught it."""
+        cur = await self.conn.execute(
+            "UPDATE glitches SET winner_id = ?, caught_at = ?, ended = 1 "
+            "WHERE id = ? AND winner_id IS NULL AND ended = 0 AND posted_at IS NOT NULL AND expires_at > ?",
+            (user_id, at, glitch_id, at))
+        await self.conn.commit()
+        return cur.rowcount == 1
+
+    async def recent_glitches(self, server_id: int, limit: int = 20) -> list[aiosqlite.Row]:
+        return await self._all(
+            "SELECT * FROM glitches WHERE server_id = ? AND posted_at IS NOT NULL ORDER BY id DESC LIMIT ?",
+            (server_id, limit))
+
+    async def upcoming_glitches(self, server_id: int) -> list[aiosqlite.Row]:
+        return await self._all(
+            "SELECT * FROM glitches WHERE server_id = ? AND posted_at IS NULL AND ended = 0 ORDER BY spawn_at",
+            (server_id,))
+
+    # ---- Energy Surge ---------------------------------------------------------------------------
+    async def create_surge(self, server_id: int, week: str, kind: str, target: int, payout: int,
+                           min_energy: int) -> Optional[int]:
+        cur = await self.conn.execute(
+            "INSERT INTO surges (server_id, week, kind, target, payout, min_energy) VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT DO NOTHING", (server_id, week, kind, target, payout, min_energy))
+        await self.conn.commit()
+        return cur.lastrowid if cur.rowcount else None
+
+    async def get_surge(self, surge_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM surges WHERE id = ?", (surge_id,))
+
+    async def surge_for_week(self, server_id: int, week: str) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM surges WHERE server_id = ? AND week = ?", (server_id, week))
+
+    async def open_surges(self, server_id: int) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM surges WHERE server_id = ? AND closed = 0 ORDER BY week", (server_id,))
+
+    async def recent_surges(self, server_id: int, limit: int = 12) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM surges WHERE server_id = ? ORDER BY week DESC LIMIT ?", (server_id, limit))
+
+    async def update_surge(self, surge_id: int, **fields: Any) -> None:
+        allowed = {"channel_id", "message_id", "hit_at", "closed", "paid_count"}
+        bad = set(fields) - allowed
+        if bad:
+            raise ValueError(f"unknown surge fields {bad}")
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        await self._run(f"UPDATE surges SET {sets} WHERE id = ?", (*fields.values(), surge_id))
+
+    async def close_surge(self, surge_id: int) -> bool:
+        """Mark a surge closed, once. True if this call closed it (so only one caller pays out)."""
+        cur = await self.conn.execute("UPDATE surges SET closed = 1 WHERE id = ? AND closed = 0", (surge_id,))
+        await self.conn.commit()
+        return cur.rowcount == 1
+
+    # ---- Data Heist -----------------------------------------------------------------------------
+    async def create_heist(self, server_id: int, week: str, seed: int, carry_in: int) -> Optional[int]:
+        cur = await self.conn.execute(
+            "INSERT INTO heists (server_id, week, seed, carry_in) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            (server_id, week, seed, carry_in))
+        await self.conn.commit()
+        return cur.lastrowid if cur.rowcount else None
+
+    async def get_heist(self, heist_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM heists WHERE id = ?", (heist_id,))
+
+    async def heist_for_week(self, server_id: int, week: str) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM heists WHERE server_id = ? AND week = ?", (server_id, week))
+
+    async def heist_by_message(self, message_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM heists WHERE message_id = ?", (message_id,))
+
+    async def open_heists(self, server_id: int) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM heists WHERE server_id = ? AND status = 'open' ORDER BY week",
+                               (server_id,))
+
+    async def last_heist_before(self, server_id: int, week: str) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM heists WHERE server_id = ? AND week < ? ORDER BY week DESC LIMIT 1",
+                               (server_id, week))
+
+    async def recent_heists(self, server_id: int, limit: int = 12) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM heists WHERE server_id = ? ORDER BY week DESC LIMIT ?", (server_id, limit))
+
+    async def update_heist(self, heist_id: int, **fields: Any) -> None:
+        allowed = {"channel_id", "message_id", "chance", "roll", "payout_total", "carry_out", "resolved_at"}
+        bad = set(fields) - allowed
+        if bad:
+            raise ValueError(f"unknown heist fields {bad}")
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        await self._run(f"UPDATE heists SET {sets} WHERE id = ?", (*fields.values(), heist_id))
+
+    async def resolve_heist(self, heist_id: int, status: str) -> bool:
+        """Move an open vault to its result, once. True if this call did it."""
+        cur = await self.conn.execute(
+            "UPDATE heists SET status = ?, resolved_at = ? WHERE id = ? AND status = 'open'", (status, now(), heist_id))
+        await self.conn.commit()
+        return cur.rowcount == 1
+
+    async def heist_stakes(self, heist_id: int) -> dict[int, int]:
+        rows = await self._all("SELECT user_id, amount FROM heist_stakes WHERE heist_id = ? ORDER BY amount DESC, user_id",
+                               (heist_id,))
+        return {r["user_id"]: r["amount"] for r in rows}
+
+    async def add_stake(self, server_id: int, heist_id: int, user_id: int, amount: int, cap: int) -> int:
+        """Take `amount` Cipher Shards from the member into the vault, if they have them and stay under the cap.
+        Returns the member's new total stake, or -1 when it's refused (nothing changes then)."""
+        row = await self._one("SELECT amount FROM heist_stakes WHERE heist_id = ? AND user_id = ?", (heist_id, user_id))
+        already = row["amount"] if row else 0
+        if amount <= 0 or already + amount > cap:
+            return -1
+        if await self.change_shards(server_id, user_id, -amount, f"Data Heist stake (vault {heist_id})") < 0:
+            return -1
+        await self._run(
+            "INSERT INTO heist_stakes (heist_id, user_id, amount) VALUES (?, ?, ?) "
+            "ON CONFLICT(heist_id, user_id) DO UPDATE SET amount = amount + excluded.amount",
+            (heist_id, user_id, amount))
+        return already + amount
+
+    async def set_stake_payout(self, heist_id: int, user_id: int, payout: int) -> None:
+        await self._run("UPDATE heist_stakes SET payout = ? WHERE heist_id = ? AND user_id = ?", (payout, heist_id, user_id))
+
+    # ---- Recognizer Patrol ----------------------------------------------------------------------
+    async def create_quiz(self, server_id: int, day: str, source_channel_id: int, source_message_id: int,
+                          author_id: int, choices: str, started_at: str, closes_at: str) -> Optional[int]:
+        cur = await self.conn.execute(
+            "INSERT INTO recognizer_rounds (server_id, day, source_channel_id, source_message_id, author_id, choices, "
+            "started_at, closes_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            (server_id, day, source_channel_id, source_message_id, author_id, choices, started_at, closes_at))
+        await self.conn.commit()
+        return cur.lastrowid if cur.rowcount else None
+
+    async def get_quiz(self, quiz_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM recognizer_rounds WHERE id = ?", (quiz_id,))
+
+    async def quiz_for_day(self, server_id: int, day: str) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM recognizer_rounds WHERE server_id = ? AND day = ?", (server_id, day))
+
+    async def quiz_by_message(self, message_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM recognizer_rounds WHERE message_id = ?", (message_id,))
+
+    async def open_quizzes(self) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM recognizer_rounds WHERE closed = 0 ORDER BY id")
+
+    async def recent_quizzes(self, server_id: int, limit: int = 14) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM recognizer_rounds WHERE server_id = ? ORDER BY day DESC LIMIT ?",
+                               (server_id, limit))
+
+    async def recent_quiz_sources(self, server_id: int, limit: int = 365) -> set[int]:
+        rows = await self._all("SELECT source_message_id FROM recognizer_rounds WHERE server_id = ? ORDER BY id DESC LIMIT ?",
+                               (server_id, limit))
+        return {r["source_message_id"] for r in rows}
+
+    async def update_quiz(self, quiz_id: int, **fields: Any) -> None:
+        allowed = {"channel_id", "message_id", "first_id", "closed"}
+        bad = set(fields) - allowed
+        if bad:
+            raise ValueError(f"unknown quiz fields {bad}")
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        await self._run(f"UPDATE recognizer_rounds SET {sets} WHERE id = ?", (*fields.values(), quiz_id))
+
+    async def close_quiz(self, quiz_id: int) -> bool:
+        cur = await self.conn.execute("UPDATE recognizer_rounds SET closed = 1 WHERE id = ? AND closed = 0", (quiz_id,))
+        await self.conn.commit()
+        return cur.rowcount == 1
+
+    async def add_quiz_guess(self, quiz_id: int, user_id: int, choice: int, correct: bool) -> bool:
+        """Record a member's one guess. False if they already guessed."""
+        cur = await self.conn.execute(
+            "INSERT INTO recognizer_guesses (round_id, user_id, choice, correct, created_at) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT DO NOTHING", (quiz_id, user_id, choice, int(correct), now()))
+        await self.conn.commit()
+        return cur.rowcount == 1
+
+    async def claim_quiz_first(self, quiz_id: int, user_id: int) -> bool:
+        cur = await self.conn.execute(
+            "UPDATE recognizer_rounds SET first_id = ? WHERE id = ? AND first_id IS NULL", (user_id, quiz_id))
+        await self.conn.commit()
+        return cur.rowcount == 1
+
+    async def set_guess_shards(self, quiz_id: int, user_id: int, shards: int) -> None:
+        await self._run("UPDATE recognizer_guesses SET shards = ? WHERE round_id = ? AND user_id = ?",
+                        (shards, quiz_id, user_id))
+
+    async def quiz_guesses(self, quiz_id: int) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM recognizer_guesses WHERE round_id = ? ORDER BY created_at, user_id",
+                               (quiz_id,))
+
+    async def set_optout(self, server_id: int, user_id: int, out: bool) -> None:
+        if out:
+            await self._run("INSERT INTO recognizer_optout (server_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                            (server_id, user_id))
+        else:
+            await self._run("DELETE FROM recognizer_optout WHERE server_id = ? AND user_id = ?", (server_id, user_id))
+
+    async def optouts(self, server_id: int) -> set[int]:
+        rows = await self._all("SELECT user_id FROM recognizer_optout WHERE server_id = ?", (server_id,))
+        return {r["user_id"] for r in rows}
+
+    # ---- Cipher Streak --------------------------------------------------------------------------
+    async def solved_days(self, server_id: int, first_day: str, last_day: str) -> set[str]:
+        rows = await self._all(
+            "SELECT day FROM word_rounds WHERE server_id = ? AND winner_id IS NOT NULL AND day >= ? AND day <= ?",
+            (server_id, first_day, last_day))
+        return {r["day"] for r in rows}
+
+    async def claim_streak(self, server_id: int, week: str, reward: int) -> bool:
+        """Mark a week's Cipher Streak paid, once. True if this call claimed it."""
+        cur = await self.conn.execute(
+            "INSERT INTO cipher_streaks (server_id, week, paid_at, paid_count, reward) VALUES (?, ?, ?, 0, ?) "
+            "ON CONFLICT DO NOTHING", (server_id, week, now(), reward))
+        await self.conn.commit()
+        return cur.rowcount == 1
+
+    async def set_streak_paid(self, server_id: int, week: str, count: int) -> None:
+        await self._run("UPDATE cipher_streaks SET paid_count = ? WHERE server_id = ? AND week = ?", (count, server_id, week))
+
+    async def streak_for_week(self, server_id: int, week: str) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM cipher_streaks WHERE server_id = ? AND week = ?", (server_id, week))
+
+    async def members_at_least(self, server_id: int, rank: int) -> list[int]:
+        rows = await self._all("SELECT user_id FROM members WHERE server_id = ? AND current_rank >= ? ORDER BY user_id",
+                               (server_id, rank))
+        return [r["user_id"] for r in rows]
+
+    async def active_member_ids(self, server_id: int, first_day: str, last_day: str) -> list[int]:
+        rows = await self._all(
+            "SELECT DISTINCT user_id FROM daily_activity WHERE server_id = ? AND day >= ? AND day <= ? ORDER BY user_id",
+            (server_id, first_day, last_day))
+        return [r["user_id"] for r in rows]
 
 
 def _hours_ago(hours: int) -> str:
