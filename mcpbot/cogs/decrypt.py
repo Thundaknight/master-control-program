@@ -78,10 +78,11 @@ def round_embed(rnd, now: Optional[datetime] = None) -> discord.Embed:
     else:
         embed = discord.Embed(
             title="🔐 Decrypt the Grid",
-            description="An encrypted transmission was intercepted. Decrypt it before anyone else.",
+            description="An encrypted transmission was intercepted. Decrypt the key word before anyone else.",
             colour=COLOUR,
         )
-        embed.add_field(name="Cipher", value=f"```{' '.join(rules.scramble(word, rnd['id']))}```", inline=False)
+        # Only blanks for the length; letters appear here as the letter hints drop.
+        embed.add_field(name="Key", value=f"```{rules.pattern(word, revealed)}```", inline=False)
         embed.add_field(name="Length", value=f"{len(word)} letters")
         embed.add_field(name="Reward", value=f"{rules.base_for(revealed)} Cipher Shards × your rank multiplier (x1 to x{rules.MAX_MULTIPLIER})")
         embed.add_field(name="How to play", value=rules.how_to_play(next_round(rnd)), inline=False)
@@ -102,8 +103,10 @@ def round_embed(rnd, now: Optional[datetime] = None) -> discord.Embed:
 def hint_embed(rnd, n: int, jump_url: Optional[str] = None) -> discord.Embed:
     """Hint n (1-based) as its own post, with the reward from then on. (The next hint's time is on the round's
     post only: here it would go stale once that hint posts.)"""
-    lines = [rules.hint_body(n, rnd["word"], rnd["clue"]), "",
-             f"The reward is now **{rules.base_for(n)}** Cipher Shards × your rank multiplier."]
+    base = rules.base_for(n)
+    now_or_still = "still" if base == rules.base_for(n - 1) else "now"
+    lines = [rules.hint_body(n, rnd["word"], rnd["clue"], rnd["id"]), "",
+             f"The reward is {now_or_still} **{base}** Cipher Shards × your rank multiplier."]
     if jump_url:
         lines.append(f"[Back to the transmission]({jump_url}) to guess.")
     return discord.Embed(title=f"📡 {rules.hint_title(n)}", description="\n".join(lines), colour=HINT_COLOUR)

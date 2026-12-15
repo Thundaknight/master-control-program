@@ -1,11 +1,11 @@
 """Decrypt the Grid: the pure rules of the daily word game (no Discord calls).
 
-Every day at noon Pacific a word from the list is scrambled and posted. Members press "Transmit guess" and type
-the word in a pop-up. The first correct guess wins a base of 4 Cipher Shards (3, 2 or 1 once hints show) times
+Every day at noon Pacific a round posts showing only how many letters the hidden word has. Members press
+"Transmit guess" and type the word in a pop-up. The first correct guess wins a base of 4 Cipher Shards (3, 2 or 1 once hints show) times
 the winner's rank multiplier (x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from Rank 9).
 
-Hints come on a clock from the start of the round: the first letter after 2 hours, a clue after 4 hours and the
-last letter after 6 hours. Each hint is its own post in the game channel, removed when the round ends. A round
+Hints come on a clock from the start of the round: the first letter after 2 hours, a clue after 4 hours, the
+last letter after 6 hours and the middle letters, scrambled, after 10 hours. Each hint is its own post in the game channel, removed when the round ends. A round
 stays open until it's solved or the next round starts.
 """
 from __future__ import annotations
@@ -16,8 +16,8 @@ from datetime import date, datetime, time, timedelta, tzinfo
 from importlib import resources
 from typing import Iterable, Optional
 
-HINT_HOURS = (2, 4, 6)                 # hint n (1-based) is due this many hours after the start
-BASE_BY_HINTS = (4, 3, 2, 1)           # base shards with 0, 1, 2 or 3 hints showing, times the rank multiplier
+HINT_HOURS = (2, 4, 6, 10)             # hint n (1-based) is due this many hours after the start
+BASE_BY_HINTS = (4, 3, 2, 1, 1)        # base shards with 0 to 4 hints showing, times the rank multiplier
 BASE_SHARDS = BASE_BY_HINTS[0]
 MAX_MULTIPLIER = 5                     # Ranks 1-2 x1, 3-4 x2, 5-6 x3, 7-8 x4, 9 and up x5
 STREAK_WINS = 3                        # wins in one Monday-Sunday week that earn the streak bonus, once
@@ -26,7 +26,7 @@ REUSE_DAYS = 90
 MIN_LEN, MAX_LEN = 4, 10
 GUESS_COOLDOWN = 30                    # seconds between one member's guesses
 ROUND_HOUR = 12                        # the round starts at noon, local time
-HINT_NAMES = ("first letter", "clue", "last letter")
+HINT_NAMES = ("first letter", "clue", "last letter", "scrambled middle letters")
 
 
 def load_words() -> list[tuple[str, Optional[str]]]:
@@ -113,10 +113,19 @@ def hint_title(n: int) -> str:
     return f"Hint {n} of {len(HINT_HOURS)}: {HINT_NAMES[n - 1]}"
 
 
-def hint_body(n: int, word: str, clue: Optional[str]) -> str:
-    """What hint n shows: the word's pattern for letter hints, the clue for hint 2."""
+def middle_scrambled(word: str, seed: int) -> str:
+    """The letters between the first and last, shuffled: CIPHER -> "HEPI" (never in their real order when it can)."""
+    return scramble(word[1:-1], seed)
+
+
+def hint_body(n: int, word: str, clue: Optional[str], seed: int = 0) -> str:
+    """What hint n shows: the word's pattern for letter hints, the clue for hint 2, and for hint 4 the middle
+    letters scrambled, between the first and last letter."""
     if n == 2:
         return f"*{clue}*" if clue else "No clue today."
+    if n == 4:
+        middle = " ".join(middle_scrambled(word, seed))
+        return f"`{word[0]}` `{middle}` `{word[-1]}`\nThe middle letters are scrambled."
     return f"`{pattern(word, n)}`"
 
 
@@ -124,7 +133,7 @@ def how_to_play(next_round: datetime) -> str:
     """The rules on the round's post. `next_round` is shown as a Discord timestamp."""
     hours = ", ".join(str(h) for h in HINT_HOURS[:-1]) + f" and {HINT_HOURS[-1]}"
     return (
-        "1. Unscramble the cipher to find the key word.\n"
+        "1. Work out the hidden key word. You only know how many letters it has until the hints drop.\n"
         "2. Press **Transmit guess** below and type your answer in the window that opens.\n"
         f"3. You can guess once every {GUESS_COOLDOWN} seconds. Only you see the reply, with how many letters "
         "are in the right place.\n"
