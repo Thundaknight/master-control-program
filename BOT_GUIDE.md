@@ -6,6 +6,16 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-15, Stats tab:** a new **Stats** tab in the admin page's top bar, with sub tabs Overview,
+  Messages, Voice, Media, Emoji, Channels and Members. Each has a 7, 14, 30 or 90 day or All time range,
+  charts you can hover, tables you can search and sort, and Export CSV. Click a member for their own
+  charts, favourite channel, favourite emoji and busiest hour. To feed it, MCP now counts every message
+  (no cooldown), every minute in voice (muted and alone included, not the AFK channel), images, GIFs,
+  videos and other files separately, emoji typed in messages and emoji reactions, all per Pacific hour,
+  member and channel (schema v6, tables `stats_hourly` and `stats_emoji`; only counts, never text).
+  Energy and ranks are unchanged. Channels left out of the Telemetry report are left out of the stats.
+  The stats start counting on the day this version is installed.
+
 - **2026-12-15, wide screens:** the admin page now uses up to 1840px of width (most of a 1920x1080
   screen) and narrows smoothly with the window. The Dashboard puts Modules, Today's Decrypt the Grid and
   Programs by rank side by side when there's room. Settings forms show their fields in two columns on
@@ -225,12 +235,20 @@ channel, in the layout of Frostgate's Weather Station:
 ## Admin web page
 
 `https://mcp.stormburst.net`, log in with Discord. Members with **Administrator** get in, and so does
-the MCP admin role (picked under Settings, General by an Administrator). Top tabs: Dashboard, Members
+the MCP admin role (picked under Settings, General by an Administrator). Top tabs: Dashboard, Stats
+(sub tabs: Overview, Messages, Voice, Media, Emoji, Channels, Members; see below), Members
 (set rank, upkeep hold, shards), Games (sub tab: Decrypt the Grid), Settings (sub tabs: Ranks, Energy,
 Telemetry, Welcome, Renames with the filter tester, terms and active renames, and General) and Audit log.
 Page addresses didn't change, so old bookmarks still work. Every change is audit-logged with "(via the
 web page)". Times on the page are Pacific. The Dashboard's rank band and the
 Welcome tab's preview are read live from the database and Discord, the same as the tables.
+
+**Stats** counts differently from Energy: every message with no cooldown, and every minute anyone spends
+in voice (except the AFK channel). Images, GIFs (including Tenor and Giphy links), videos and other files
+are counted by a post's first attachment. Emoji are counted when typed in a message and when added as a
+reaction; server emoji show their live name and picture. Channels and categories left out of the
+Telemetry report are left out of the stats too. Sessions and Longest sessions on the Voice tab come from
+the voice stays the Telemetry report already logs. Export CSV downloads every table on the current tab.
 
 ## Setup
 
@@ -297,6 +315,8 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 | Ranks don't change | `/mcp rank list`: is the next rank's role mapped? Is the MCP role above the rank roles? The audit channel shows a warning when Discord refuses a role change. |
 | Images don't earn the image Energy | Message Content Intent is off. |
 | Voice time isn't counting | Voice Energy needs two people in the channel, unmuted and undeafened, not in the AFK channel or an excluded channel. |
+| Stats tab is empty or starts recently | Stats are counted from the day the Stats version was installed; nothing earlier exists. |
+| Emoji or reactions don't show up on Stats | Message Content Intent must be on for emoji in messages; reactions need nothing extra. Excluded channels are left out. |
 | No Telemetry post | `/mcp report test`. A day with no activity posts nothing. Is the channel set and can MCP post there? |
 | Decrypt the Grid button says "closed" or is greyed out | That round ended; the newest post has the live button. |
 | Old Decrypt hints didn't disappear | MCP deletes only the hints it saved. If a hint was posted but couldn't be saved (rare), delete it by hand. |

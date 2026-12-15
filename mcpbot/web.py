@@ -35,7 +35,7 @@ import discord
 from aiohttp import web
 
 from . import decrypt as rules
-from . import grid, namefilter
+from . import grid, namefilter, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, audit, hierarchy_warnings, is_admin,
                      rank_role_name, render_welcome)
 from .cogs.decrypt import round_embed
@@ -59,11 +59,16 @@ RANK_RAMP = (
     ("#555C67", "#FFFFFF"), ("#727A86", "#FFFFFF"), ("#959DA8", "#0B0C0E"), ("#B8BFC8", "#0B0C0E"),
     ("#D7DCE2", "#0B0C0E"), ("#F3F5F8", "#0B0C0E"),
 )
-TABS = (("dashboard", "Dashboard"), ("ranks", "Ranks"), ("members", "Members"), ("activity", "Energy"),
+TABS = (("dashboard", "Dashboard"), ("stats", "Overview"), ("stats_messages", "Messages"), ("stats_voice", "Voice"),
+        ("stats_media", "Media"), ("stats_emoji", "Emoji"), ("stats_channels", "Channels"), ("stats_members", "Members"),
+        ("ranks", "Ranks"), ("members", "Members"), ("activity", "Energy"),
         ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("welcome", "Welcome"), ("renames", "Renames"),
         ("settings", "General"), ("audit", "Audit log"))
 # The top bar: (key, label, pages under it). A group's link opens its first page, which shows a sub tab bar.
-NAV = (("dashboard", "Dashboard", ()), ("members", "Members", ()), ("games", "Games", ("game",)),
+NAV = (("dashboard", "Dashboard", ()),
+       ("stats", "Stats", ("stats", "stats_messages", "stats_voice", "stats_media", "stats_emoji", "stats_channels",
+                           "stats_members")),
+       ("members", "Members", ()), ("games", "Games", ("game",)),
        ("config", "Settings", ("ranks", "activity", "telemetry", "welcome", "renames", "settings")),
        ("audit", "Audit log", ()))
 
@@ -292,7 +297,7 @@ FONTS = ('<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="
 JS = """
 document.querySelectorAll('table').forEach(function(t){
   var heads = t.tHead ? Array.prototype.map.call(t.tHead.rows[0].cells, function(c){ return c.textContent.trim(); }) : [];
-  if (heads.length < 4) return;
+  if (heads.length < 4 || t.classList.contains('keep')) return;
   t.classList.add('stack');
   Array.prototype.forEach.call(t.tBodies[0] ? t.tBodies[0].rows : [], function(tr){
     var i = 0;
@@ -330,21 +335,26 @@ document.querySelectorAll('table.sortable th[data-type]').forEach(function(th){
 """
 
 
-def table(table_id: str, headers: list[tuple[str, Optional[str]]], rows: list[list[tuple[str, Any]]],
-          empty: str, search: bool = True) -> str:
-    """A table whose columns sort on click. `headers` are (title, "text" | "num" | None); each row is a list of
-    (cell html, sort value). Cell html must already be escaped."""
-    head = "".join(f'<th data-type="{kind}">{e(title)}</th>' if kind else f"<th>{e(title)}</th>" for title, kind in headers)
+def table(table_id: str, headers: list[tuple], rows: list[list[tuple[str, Any]]],
+          empty: str, search: bool = True, cls: str = "", placeholder: str = "Search…") -> str:
+    """A table whose columns sort on click. `headers` are (title, "text" | "num" | None) with an optional third
+    item, a class for that column's cells ("n" right-aligns numbers, "opt" hides the column on a phone); each row
+    is a list of (cell html, sort value). Cell html must already be escaped."""
+    heads = [(h[0], h[1], h[2] if len(h) > 2 else "") for h in headers]
+    head = "".join(f'<th{f" class={chr(34)}{c}{chr(34)}" if c else ""}'
+                   f'{f" data-type={chr(34)}{kind}{chr(34)}" if kind else ""}>{e(title)}</th>' for title, kind, c in heads)
     body = []
     for cells in rows:
-        text = " ".join(str(v) for (_, v), (_, kind) in zip(cells, headers) if kind == "text").lower()
-        tds = "".join(f'<td data-sort="{e(str(v))}">{h}</td>' for h, v in cells)
+        text = " ".join(str(v) for (_, v), (_, kind, _c) in zip(cells, heads) if kind == "text").lower()
+        tds = "".join(f'<td{f" class={chr(34)}{c}{chr(34)}" if c else ""} data-sort="{e(str(v))}">{h}</td>'
+                      for (h, v), (_t, _k, c) in zip(cells, heads))
         body.append(f'<tr data-search="{e(text)}">{tds}</tr>')
     if not body:
         body.append(f'<tr><td colspan="{len(headers)}" class="muted">{e(empty)}</td></tr>')
-    box = (f'<input class="search" data-table="{table_id}" type="search" placeholder="Search…" aria-label="Search">'
+    box = (f'<input class="search" data-table="{table_id}" type="search" placeholder="{e(placeholder)}" aria-label="{e(placeholder)}">'
            if search and len(rows) > 8 else "")
-    return f'{box}<table class="sortable" id="{table_id}"><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table>'
+    return (f'{box}<table class="sortable {cls}" id="{table_id}"><thead><tr>{head}</tr></thead>'
+            f'<tbody>{"".join(body)}</tbody></table>')
 
 
 LOGO = '<img class="logo" src="/logo.png" width="44" height="44" alt="">'
@@ -855,7 +865,7 @@ class WebApp:
                     f'<a href="/s/{server.id}/{p}"{' class="active" aria-current="page"' if p == name else ""}>'
                     f'{e(labels[p])}</a>' for p in pages) + "</nav>"
         nav = "".join(nav)
-        parts = [] if name == "dashboard" else [sub + f"<h1>{e(labels[name])}</h1>"]
+        parts = [] if name == "dashboard" else [sub] if name.startswith("stats") else [sub + f"<h1>{e(labels[name])}</h1>"]
         if request.query.get("msg"):
             parts.append(f'<div class="box">{e(request.query["msg"])}</div>')
         if request.query.get("err"):
@@ -945,6 +955,27 @@ class WebApp:
                      "<div><h2>Programs by rank</h2>" + table("byrank", [("Rank", None), ("Role", None), ("Members", None)],
                                                                rows, "No ranks yet.", search=False) + "</div></div>")
         return "".join(parts)
+
+    async def tab_stats(self, server, member, csrf, request) -> str:
+        return await webstats.render(self.bot, server, "overview", request)
+
+    async def tab_stats_messages(self, server, member, csrf, request) -> str:
+        return await webstats.render(self.bot, server, "messages", request)
+
+    async def tab_stats_voice(self, server, member, csrf, request) -> str:
+        return await webstats.render(self.bot, server, "voice", request)
+
+    async def tab_stats_media(self, server, member, csrf, request) -> str:
+        return await webstats.render(self.bot, server, "media", request)
+
+    async def tab_stats_emoji(self, server, member, csrf, request) -> str:
+        return await webstats.render(self.bot, server, "emoji", request)
+
+    async def tab_stats_channels(self, server, member, csrf, request) -> str:
+        return await webstats.render(self.bot, server, "channels", request)
+
+    async def tab_stats_members(self, server, member, csrf, request) -> str:
+        return await webstats.render(self.bot, server, "members", request)
 
     async def tab_ranks(self, server, member, csrf, request) -> str:
         db = self.bot.db

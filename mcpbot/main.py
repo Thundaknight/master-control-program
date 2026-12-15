@@ -20,6 +20,7 @@ log = logging.getLogger("mcp")
 EXTENSIONS = (
     "mcpbot.cogs.voice",
     "mcpbot.cogs.activity",
+    "mcpbot.cogs.stats",
     "mcpbot.cogs.ranks",
     "mcpbot.cogs.telemetry",
     "mcpbot.cogs.decrypt",
