@@ -287,10 +287,8 @@ class Decrypt(commands.Cog):
         if n == 2:
             await self.ensure_clue(rnd)
             rnd = await db.get_round(rnd["id"])
-        base = rules.base_for(n)
         return (f"📡 **{rules.hint_title(n)}**\n{rules.hint_body(n, rnd['word'], rnd['clue'], rnd['id'])}\n\n"
-                f"Only you can see this. If you win today, your reward is **{base}** Cipher Shards × your rank "
-                "multiplier.")
+                "Only you can see this. You paid for it, so your reward if you win doesn't drop.")
 
     async def reveal_hints(self, guild: discord.Guild, rnd, now: Optional[datetime] = None) -> None:
         """Post every hint that has come due since the last check, each as its own embed."""
@@ -433,8 +431,7 @@ class Decrypt(commands.Cog):
         db = self.bot.db
         row = await db.get_member(guild.id, member.id)
         rank = row["current_rank"] if row else 1
-        seen = max(rnd["hints_revealed"], await db.hints_bought(rnd["id"], member.id))   # bought hints count
-        base = rules.shards_for(rank, seen)
+        base = rules.shards_for(rank, rnd["hints_revealed"])     # bought hints don't lower it: they were paid for
         day = rules.iso_to_dt(rnd["started_at"]).astimezone(grid.ZONE).date()
         week = grid.week_start(day)
         # The win is recorded first, so the streak count includes it.
@@ -454,7 +451,7 @@ class Decrypt(commands.Cog):
             await self.bot.engine.check_promotion(member)
         except Exception:
             log.exception("Decrypt the Grid: promotion check failed for %s", member.id)
-        return Win(total, bonus, balance, rules.base_for(seen), rules.rank_multiplier(rank),
+        return Win(total, bonus, balance, rules.base_for(rnd["hints_revealed"]), rules.rank_multiplier(rank),
                    energy, total_wins)
 
 

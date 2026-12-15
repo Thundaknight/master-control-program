@@ -278,7 +278,7 @@ def test_hints_reveal_on_the_clock_with_a_clue():
     run(go())
 
 
-def test_bought_hints_are_private_in_order_and_lower_the_reward():
+def test_bought_hints_are_private_in_order_and_keep_the_reward():
     import pytest
     from mcpbot.common import BotError
 
@@ -294,12 +294,12 @@ def test_bought_hints_are_private_in_order_and_lower_the_reward():
             await game.buy_hint(guild, player, 5)
         await bot.db.change_shards(guild.id, 7, 12, "test")
         first = await game.buy_hint(guild, player, 5)
-        assert "Hint 1 of 4" in first and "`C _ _ _ _ _`" in first and "3** Cipher" in first
+        assert "Hint 1 of 4" in first and "`C _ _ _ _ _`" in first and "doesn't drop" in first
         second = await game.buy_hint(guild, player, 5)
         assert "Hint 2 of 4" in second and "Scrambles a message" in second
         assert (await bot.db.get_member(guild.id, 7))["cipher_shards"] == 2
         assert len(channel.messages) == 1                   # nothing posted in the channel
         win = await game.award(guild, player, await bot.db.get_round(rnd["id"]))
-        assert win.base == 3 - 1                            # two hints seen: base 2
+        assert win.base == 4                                # paid-for hints keep the full base
         await bot.db.close()
     run(go())

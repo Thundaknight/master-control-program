@@ -297,7 +297,7 @@ CREATE TABLE stats_emoji (
 # v7: the Rewards shop. An admin posts one shop embed (its channel and message are remembered so it can be
 # updated in place). New rewards: a mute (a Discord timeout) for another member, a shield against renames
 # and mutes, gifts of Cipher Shards (logged in shard_ledger as "gift to <id>" / "gift from <id>"), and
-# Decrypt the Grid hints bought early (hint_buys; a winner's reward counts the hints they bought).
+# Decrypt the Grid hints bought early (hint_buys; bought hints don't lower the winner's reward).
 _SCHEMA_V7 = """
 ALTER TABLE settings ADD COLUMN shop_channel_id INTEGER;
 ALTER TABLE settings ADD COLUMN shop_posted_channel_id INTEGER;

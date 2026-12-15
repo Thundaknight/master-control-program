@@ -629,8 +629,8 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("shield_days", "Days a shield lasts", "", "int:1:30"),
     ],
     "reward_hint": [
-        ("hint_enabled", "Decrypt hints", "Sell today's next Decrypt the Grid hint early, privately. A winner's "
-         "reward counts the hints they bought.", "bool"),
+        ("hint_enabled", "Decrypt hints", "Sell today's next Decrypt the Grid hint early, privately. Bought hints "
+         "don't lower the buyer's reward.", "bool"),
         ("hint_cost", "Hint cost", "Cipher Shards each hint costs.", "int:0:10000"),
     ],
     "reward_gift": [
@@ -1269,8 +1269,8 @@ class WebApp:
         return (self.settings_form(server, "reward_hint", settings, csrf)
                 + '<p class="muted">Each press buys the next hint the member hasn\'t seen yet (hints already posted '
                   'count as seen), up to the last one. The clue hint uses the same clue the public hint shows later. '
-                  'Members who buy hints and win get the reward for the hints they saw: for example, buying hint 1 '
-                  'drops the base from 4 to 3 Cipher Shards.</p>'
+                  'Bought hints don\'t lower the reward: a member who buys hint 1 and wins still gets the base for '
+                  'the hints posted publicly.</p>'
                 + "<h2>Recent hints bought</h2>" + table("hints", [("Member", None), ("Round", None), ("Hint", None),
                                                                    ("Ciphers", None), ("When (Pacific)", None)], rows,
                                                          "No hints bought yet.", search=False))

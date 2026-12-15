@@ -9,7 +9,7 @@ Mute is a Discord timeout (no chat, no voice), so MCP needs the Timeout Members 
 mute every mute_buyer_hours; a muted member can't be muted again for mute_protect_hours. The immune role covers
 mutes too. Shield blocks new renames and mutes on its owner for shield_days. Gift moves Cipher Shards to another
 member, up to gift_daily_max a day per giver. Decrypt hint sells the next hint of today's round early, privately
-(the Decrypt cog does the work, and a winner's reward counts the hints they bought).
+(the Decrypt cog does the work; bought hints don't lower the winner's reward).
 """
 from __future__ import annotations
 
