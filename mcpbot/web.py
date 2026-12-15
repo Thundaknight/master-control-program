@@ -180,6 +180,7 @@ main{padding-top:36px;padding-bottom:72px}
 nav.subtabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 0 22px;padding:4px;width:max-content;max-width:100%;
 background:var(--field);border:1px solid var(--line);border-radius:12px;box-shadow:inset 0 2px 4px rgba(0,0,0,.4)}
 nav.subtabs::-webkit-scrollbar{display:none}
+nav.subtabs.views{margin:-6px 0 20px;padding:3px;border-radius:10px} nav.subtabs.views a{min-height:36px;font-size:14px;padding:0 16px}
 nav.subtabs a{flex:none;white-space:nowrap;display:flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;color:var(--muted);text-decoration:none;font-weight:600;font-size:15px}
 nav.subtabs a:hover{color:var(--ink)}
 nav.subtabs a.active{background:var(--metal);color:var(--btnink);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 2px 8px rgba(0,0,0,.4)}
@@ -731,7 +732,8 @@ class WebApp:
         return server, member, form
 
     def _back(self, server, tab: str, msg: str, bad: bool = False) -> web.HTTPFound:
-        return web.HTTPFound(f"/s/{server.id}/{tab}?{'err' if bad else 'msg'}={quote(msg)}")
+        join = "&" if "?" in tab else "?"
+        return web.HTTPFound(f"/s/{server.id}/{tab}{join}{'err' if bad else 'msg'}={quote(msg)}")
 
     # ---- login ----
     async def login(self, request: web.Request) -> web.StreamResponse:
@@ -1057,7 +1059,19 @@ class WebApp:
         preview = embed_html(round_embed(rnd, now), server, ("🔐 Transmit guess",), now=rules.iso_to_dt(rnd["started_at"]))
         game_channel = server.get_channel(settings["game_channel_id"]) if settings["game_channel_id"] else None
         where = f"#{game_channel.name}" if game_channel is not None else "the game channel"
-        return ('<div class="split"><div>' + self.settings_form(server, "game", settings, csrf)
+        plays = request.query.get("view") == "plays"
+        views = ('<nav class="subtabs views" aria-label="Decrypt the Grid">'
+                 + "".join(f'<a href="/s/{server.id}/game{q}"{' class="active" aria-current="page"' if on else ""}>{label}</a>'
+                           for label, q, on in (("Settings", "", not plays), ("Plays", "?view=plays", plays)))
+                 + "</nav>")
+        if plays:
+            return (views + "<h2 style=\"margin-top:8px\">Recent rounds</h2>"
+                    + table("rounds", [("Day", "text"), ("Word", "text"), ("Winner", None), ("Guesses", "num"),
+                                       ("Shards", "num")], rounds, "No rounds yet.", search=False)
+                    + f"<h2>Word list ({len(words)})</h2><p class='muted'>Words aren't reused for 90 days.</p>" + add
+                    + table("words", [("Word", "text"), ("Clue", "text"), ("Last used", "text"), ("", None)], word_rows,
+                            "The list is empty; the built-in words load with the first round."))
+        return (views + '<div class="split"><div>' + self.settings_form(server, "game", settings, csrf)
                 + f'<form class="inline" method="post" action="/s/{server.id}/run">{self.hidden(csrf, action="game_start")}'
                   '<button class="plain">Start today\'s round now</button></form></div>'
                 + f'<div><h2 style="margin-top:0">Preview in {e(where)}</h2><div class="discord"><div class="av"></div>'
@@ -1066,13 +1080,7 @@ class WebApp:
                 + '<p class="muted">Rewards: a base of 4 Cipher Shards (3 after the first letter at 2 hours, 2 after the clue '
                   'at 4 hours, 1 after the last letter at 6 hours) times the winner\'s rank multiplier: x1 for Ranks 1-2, '
                   'x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from Rank 9. A third win in one week adds 5. Every win '
-                  'also gives Energy.</p>'
-                + "<h2>Recent rounds</h2>" + table("rounds", [("Day", "text"), ("Word", "text"), ("Winner", None),
-                                                             ("Guesses", "num"), ("Shards", "num")], rounds,
-                                                  "No rounds yet.", search=False)
-                + f"<h2>Word list ({len(words)})</h2><p class='muted'>Words aren't reused for 90 days.</p>" + add
-                + table("words", [("Word", "text"), ("Clue", "text"), ("Last used", "text"), ("", None)], word_rows,
-                        "The list is empty; the built-in words load with the first round."))
+                  'also gives Energy.</p>')
 
     async def tab_welcome(self, server, member, csrf, request) -> str:
         settings = await self.bot.db.get_settings(server.id)
@@ -1365,17 +1373,17 @@ class WebApp:
         if form.get("action") == "remove":
             if await db.remove_word(server.id, word):
                 await self.log(server, member, "Decrypt word removed", word)
-            raise self._back(server, "game", f"Removed {word}.")
+            raise self._back(server, "game?view=plays", f"Removed {word}.")
         problem = rules.valid_word(str(form.get("word", "")))
         clue = " ".join(str(form.get("clue", "")).split())[:100] or None
         if problem:
-            raise self._back(server, "game", problem, bad=True)
+            raise self._back(server, "game?view=plays", problem, bad=True)
         if clue and word in rules.normalize(clue):
-            raise self._back(server, "game", "The clue gives the word away.", bad=True)
+            raise self._back(server, "game?view=plays", "The clue gives the word away.", bad=True)
         if not await db.seed_words(server.id, [(word, clue)]):
-            raise self._back(server, "game", f"{word} is already on the list.", bad=True)
+            raise self._back(server, "game?view=plays", f"{word} is already on the list.", bad=True)
         await self.log(server, member, "Decrypt word added", word)
-        raise self._back(server, "game", f"Added {word}.")
+        raise self._back(server, "game?view=plays", f"Added {word}.")
 
     async def term_action(self, request: web.Request) -> web.StreamResponse:
         server, member, form = await self._post(request)

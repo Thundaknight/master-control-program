@@ -6,6 +6,10 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-14, Decrypt the Grid views:** the game's page has two views. **Settings** holds the on/off
+  switch, game channel, the round preview, Start today's round and the rewards. **Plays** holds Recent rounds
+  and the word list; adding or removing a word returns you to Plays.
+
 - **2026-12-14, game preview and Welcome fix:** Games, Decrypt the Grid now shows a Discord-style preview
   of the round post beside its settings (sample word, the real embed text and the Transmit guess button).
   Channel pickers on the web page no longer spill past their box when a channel name is long.

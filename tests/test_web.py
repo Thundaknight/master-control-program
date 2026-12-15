@@ -161,3 +161,21 @@ def test_game_preview_draws_the_round_embed():
     assert "Decrypt the Grid" in out and "Transmit guess" in out and "<pre>" in out
     assert "<t:" not in out and "**" not in out and "CIRCUIT" not in out
     assert "<strong>Transmit guess</strong>" in out
+
+
+def test_game_has_settings_and_plays_views():
+    async def go():
+        bot, guild, client, csrf = await client_for()
+        patch_roles(guild)
+        guild.get_role = guild.roles.get
+        await bot.db.seed_words(guild.id, [("NEON", "Glowing gas")])
+        settings = await (await client.get(f"/s/{guild.id}/game")).text()
+        assert "Preview in" in settings and "Word list" not in settings
+        plays = await (await client.get(f"/s/{guild.id}/game?view=plays")).text()
+        assert "Word list (1)" in plays and "Recent rounds" in plays and "Preview in" not in plays
+        resp = await client.post(f"/s/{guild.id}/word", data={"csrf": csrf, "action": "add", "word": "Laser"},
+                                 allow_redirects=False)
+        assert resp.headers["Location"].startswith(f"/s/{guild.id}/game?view=plays&msg=")
+        await client.close()
+        await bot.db.close()
+    run(go())
