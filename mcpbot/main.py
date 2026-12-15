@@ -25,6 +25,7 @@ EXTENSIONS = (
     "mcpbot.cogs.telemetry",
     "mcpbot.cogs.decrypt",
     "mcpbot.cogs.rename",
+    "mcpbot.cogs.rewards",
     "mcpbot.cogs.welcome",
     "mcpbot.cogs.admin",
 )

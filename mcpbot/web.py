@@ -36,9 +36,11 @@ from aiohttp import web
 
 from . import decrypt as rules
 from . import grid, namefilter, webstats
-from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, audit, hierarchy_warnings, is_admin,
+from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
                      rank_role_name, render_welcome)
 from .cogs.decrypt import round_embed
+from .cogs.rewards import shop_embed
+from .rewards import on_sale
 from .telemetry import WATCH_KINDS, parse_thresholds
 
 log = logging.getLogger("mcp")
@@ -62,14 +64,14 @@ RANK_RAMP = (
 TABS = (("dashboard", "Dashboard"), ("stats", "Overview"), ("stats_messages", "Messages"), ("stats_voice", "Voice"),
         ("stats_media", "Media"), ("stats_emoji", "Emoji"), ("stats_channels", "Channels"), ("stats_members", "Members"),
         ("ranks", "Ranks"), ("members", "Members"), ("activity", "Energy"),
-        ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("welcome", "Welcome"), ("renames", "Renames"),
+        ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("welcome", "Welcome"), ("rewards", "Rewards"),
         ("settings", "General"), ("audit", "Audit log"))
 # The top bar: (key, label, pages under it). A group's link opens its first page, which shows a sub tab bar.
 NAV = (("dashboard", "Dashboard", ()),
        ("stats", "Stats", ("stats", "stats_messages", "stats_voice", "stats_media", "stats_emoji", "stats_channels",
                            "stats_members")),
        ("members", "Members", ()), ("games", "Games", ("game",)),
-       ("config", "Settings", ("ranks", "activity", "telemetry", "welcome", "renames", "settings")),
+       ("config", "Settings", ("ranks", "activity", "telemetry", "welcome", "rewards", "settings")),
        ("audit", "Audit log", ()))
 
 
@@ -256,7 +258,7 @@ box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 -12px 18px rgba(0,0,0,.18
 .embed pre{margin:4px 0 0;padding:8px 10px;background:#1E1F22;border:1px solid #1A1B1E;border-radius:4px;font:14px/1.3 ui-monospace,Consolas,monospace;white-space:pre-wrap;color:#DBDEE1}
 .embed code{background:#1E1F22;color:#DBDEE1;font:13px ui-monospace,Consolas,monospace}
 .embed .efoot{margin-top:12px;font-size:12px;color:#B5BAC1}
-.dbtns{display:flex;gap:8px;margin-top:8px} .dbtn{display:inline-flex;align-items:center;min-height:32px;padding:0 16px;border-radius:4px;background:#5865F2;color:#fff;font:500 14px system-ui,sans-serif}
+.dbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px} .dbtn{display:inline-flex;align-items:center;min-height:32px;padding:0 16px;border-radius:4px;background:#5865F2;color:#fff;font:500 14px system-ui,sans-serif;white-space:nowrap}
 .discord b{color:var(--accent)} .discord p{margin:4px 0 0;white-space:pre-line;font-family:system-ui,sans-serif}
 @media (prefers-reduced-motion:no-preference){.light.on{animation:pulse 2.4s ease-in-out infinite}@keyframes pulse{50%{opacity:.4}}}
 @media (min-width:900px){nav.tabs{flex-wrap:wrap;overflow:visible}}
@@ -563,6 +565,9 @@ def sample_round(now: datetime) -> dict:
 
 
 # ---- settings sections: (key, label, help, kind) ------------------------------------------------
+# The Rewards tab's views, and the page each Rewards section saves back to.
+REWARD_VIEWS = (("shop", "Shop"), ("rename", "Rename"), ("mute", "Mute"), ("shield", "Shield"), ("gift", "Gift"))
+SECTION_PAGES = {f"reward_{key}": f"rewards?view={key}" for key, _ in REWARD_VIEWS}
 # kinds: post (text channel MCP posts in), channel (any channel), role, bool, int:low:high, choice:a|b, text, thresholds
 SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
     "settings": [
@@ -593,14 +598,39 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("game_enabled", "Decrypt the Grid", "Post a round every day at noon Pacific.", "bool"),
         ("game_channel_id", "Game channel", "", "post"),
     ],
-    "renames": [
-        ("rename_enabled", "Renames", "Let members spend Cipher Shards on /rename.", "bool"),
-        ("rename_channel_id", "Announcement channel", "Where renames and undos are announced. Empty means none.", "post"),
+    "reward_shop": [
+        ("shop_channel_id", "Shop channel", "Where the shop post goes. Press Post shop after picking one.", "post"),
+        ("rename_channel_id", "Announcement channel", "Where renames, mutes, shields and gifts are announced. Empty "
+         "means none.", "post"),
+        ("rename_immune_role_id", "Immune role", "Members with this role can't be renamed or muted.", "role"),
+    ],
+    "reward_rename": [
+        ("rename_enabled", "Renames", "Sell renames in the shop and allow /rename.", "bool"),
         ("rename_cost", "Rename cost", "Cipher Shards a rename costs.", "int:0:10000"),
         ("rename_undo_cost", "Undo cost", "Cipher Shards the renamed member pays to undo it.", "int:0:10000"),
         ("rename_days", "Days a rename lasts", "", "int:1:60"),
-        ("rename_immune_role_id", "Immune role", "Members with this role can't be renamed.", "role"),
         ("rename_ai_check", "Gemini name check", "Also ask Gemini about each name after the word filter.", "bool"),
+    ],
+    "reward_mute": [
+        ("mute_enabled", "Mutes", "Sell mutes (a Discord timeout: no chat, no voice) in the shop. MCP needs the "
+         "Timeout Members permission.", "bool"),
+        ("mute_cost", "Mute cost", "Cipher Shards a mute costs.", "int:0:10000"),
+        ("mute_minutes", "Timeout length", "Minutes a mute lasts.", "int:1:1440"),
+        ("mute_buyer_hours", "Hours between buys", "How long a member waits before buying another mute. 0 means "
+         "no wait.", "int:0:168"),
+        ("mute_protect_hours", "Hours of protection", "How long before the same member can be muted again. 0 "
+         "means no protection.", "int:0:168"),
+    ],
+    "reward_shield": [
+        ("shield_enabled", "Shields", "Sell shields in the shop. A shield blocks new renames and mutes on its owner.",
+         "bool"),
+        ("shield_cost", "Shield cost", "Cipher Shards a shield costs.", "int:0:10000"),
+        ("shield_days", "Days a shield lasts", "", "int:1:30"),
+    ],
+    "reward_gift": [
+        ("gift_enabled", "Gifts", "Let members send their Cipher Shards to each other from the shop.", "bool"),
+        ("gift_daily_max", "Daily gift limit", "Most Cipher Shards one member can gift in 24 hours.",
+         "int:1:10000"),
     ],
 }
 
@@ -849,6 +879,8 @@ class WebApp:
             return self._login_page()
         server, member = await self.require_server(request, session)
         name = request.match_info.get("tab", "dashboard")
+        if name == "renames":       # the old Renames tab is now Rewards > Rename
+            raise web.HTTPFound(f"/s/{server.id}/rewards?view=rename")
         render = getattr(self, f"tab_{name}", None)
         if name not in dict(TABS) or render is None:
             raise web.HTTPNotFound()
@@ -1177,9 +1209,63 @@ class WebApp:
                 '<details><summary><strong>Placeholders</strong> (Server Hub, Events and Members have no link '
                 f'Discord lets bots post)</summary><table>{rows}</table></details></div></div>')
 
-    async def tab_renames(self, server, member, csrf, request) -> str:
+    async def tab_rewards(self, server, member, csrf, request) -> str:
+        view = request.query.get("view", "shop")
+        if view not in dict(REWARD_VIEWS):
+            view = "shop"
+        views = ('<nav class="subtabs views" aria-label="Rewards">'
+                 + "".join(f'<a href="/s/{server.id}/rewards?view={key}"'
+                           f'{' class="active" aria-current="page"' if key == view else ""}>{label}</a>'
+                           for key, label in REWARD_VIEWS) + "</nav>")
+        settings = await self.bot.db.get_settings(server.id)
+        body = await getattr(self, f"rewards_{view}")(server, settings, csrf, request)
+        return views + body
+
+    async def rewards_shop(self, server, settings, csrf, request) -> str:
+        channel = server.get_channel(settings["shop_channel_id"]) if settings["shop_channel_id"] else None
+        where = f"#{channel.name}" if channel is not None else "the shop channel"
+        buttons = tuple(f"{r.emoji} {r.label}" for r in on_sale(settings))
+        preview = embed_html(shop_embed(settings), server, buttons)
+        posted = server.get_channel(settings["shop_posted_channel_id"]) if settings["shop_posted_channel_id"] else None
+        state = (f"The shop is posted in #{e(posted.name)}. Saving a change here updates that post."
+                 if posted is not None and settings["shop_message_id"] else "The shop isn't posted yet.")
+        return ('<div class="split"><div>' + self.settings_form(server, "reward_shop", settings, csrf)
+                + f'<form class="inline" method="post" action="/s/{server.id}/run">{self.hidden(csrf, action="shop_post")}'
+                  '<button class="plain">Post shop (or update the post)</button></form>'
+                + f'<p class="muted">{state} Turn each reward on and set its price on its own tab above.</p></div>'
+                + f'<div><h2 style="margin-top:0">Preview in {e(where)}</h2><div class="discord"><div class="av"></div>'
+                  '<div class="dmsg"><b>Master Control Program</b>' + preview + '</div></div>'
+                  '<p class="muted">Pressing a button opens private steps only that member sees.</p></div></div>')
+
+    async def rewards_mute(self, server, settings, csrf, request) -> str:
+        rows = [[(member_name(server, m["target_id"]), m["target_id"]), (member_name(server, m["buyer_id"]), m["buyer_id"]),
+                 (f"{m['minutes']} min", m["minutes"]), (str(m["cost"]), m["cost"]), (pacific(m["started_at"]), m["started_at"])]
+                for m in await self.bot.db.recent_mutes(server.id, 20)]
+        warn = ("" if server.me.guild_permissions.moderate_members else
+                '<div class="box bad">MCP doesn\'t have the Timeout Members permission, so mutes will fail.</div>')
+        return (warn + self.settings_form(server, "reward_mute", settings, csrf)
+                + "<h2>Recent mutes</h2>" + table("mutes", [("Member", None), ("By", None), ("Length", None),
+                                                           ("Ciphers", None), ("When (Pacific)", None)], rows,
+                                                  "No mutes yet.", search=False))
+
+    async def rewards_shield(self, server, settings, csrf, request) -> str:
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        rows = [[(member_name(server, r["user_id"]), r["user_id"]), (pacific(r["ends_at"]), r["ends_at"])]
+                for r in await self.bot.db.active_shields(server.id, now)]
+        return (self.settings_form(server, "reward_shield", settings, csrf)
+                + "<h2>Active shields</h2>" + table("shields", [("Member", None), ("Ends (Pacific)", None)], rows,
+                                                    "No active shields.", search=False))
+
+    async def rewards_gift(self, server, settings, csrf, request) -> str:
+        rows = [[(member_name(server, g["user_id"]), g["user_id"]),
+                 (member_name(server, int(g["reason"].split()[-1])), 0), (str(-g["amount"]), -g["amount"]),
+                 (pacific(g["created_at"]), g["created_at"])] for g in await self.bot.db.recent_gifts(server.id, 20)]
+        return (self.settings_form(server, "reward_gift", settings, csrf)
+                + "<h2>Recent gifts</h2>" + table("gifts", [("From", None), ("To", None), ("Ciphers", None),
+                                                           ("When (Pacific)", None)], rows, "No gifts yet.", search=False))
+
+    async def rewards_rename(self, server, settings, csrf, request) -> str:
         db = self.bot.db
-        settings = await db.get_settings(server.id)
         active = await db.list_renames(server.id, active_only=True, limit=100)
         rows = [[(member_name(server, r["target_id"]), r["target_id"]), (e(r["new_name"]), r["new_name"]),
                  (member_name(server, r["renamer_id"]), r["renamer_id"]), (pacific(r["expires_at"]), r["expires_at"]),
@@ -1197,7 +1283,7 @@ class WebApp:
         add_term = (f'<form class="inline" method="post" action="/s/{server.id}/term">{self.hidden(csrf, action="add")}'
                     '<input class="text" name="term" placeholder="Word or phrase" maxlength="60" required>'
                     f'{select("list", [("block", "Block it"), ("allow", "Allow it")], "block")}<button>Add</button></form>')
-        tester = (f'<form class="inline" method="get" action="/s/{server.id}/renames">'
+        tester = (f'<form class="inline" method="get" action="/s/{server.id}/rewards"><input type="hidden" name="view" value="rename">'
                   f'<input class="text" name="try" placeholder="Try a name" maxlength="40" value="{e(request.query.get("try", ""))}">'
                   '<button class="plain">Check</button></form>')
         tried = request.query.get("try", "").strip()
@@ -1208,7 +1294,7 @@ class WebApp:
             v = namefilter.check(tried, lists, [m.display_name for m in server.members])
             verdict = ('<div class="box">Allowed.</div>' if v.ok else
                        f'<div class="box bad">Blocked: {e(v.reason)}{f" ({e(v.term)})" if v.term else ""}</div>')
-        return (self.settings_form(server, "renames", settings, csrf)
+        return (self.settings_form(server, "reward_rename", settings, csrf)
                 + "<h2>Active renames</h2>" + table("renames", [("Member", None), ("Name", None), ("By", None),
                                                                ("Ends (Pacific)", None), ("", None)], rows,
                                                     "No active renames.", search=False)
@@ -1276,9 +1362,15 @@ class WebApp:
         if changed:
             await self.log(server, member, f"Settings changed: {section}", details=", ".join(changed))
         msg = ("Saved: " + ", ".join(changed) + ".") if changed else "Nothing changed."
+        page = SECTION_PAGES.get(section, section)
+        if changed and section.startswith("reward_"):
+            cog = self.bot.get_cog("Rewards")
+            note = await cog.refresh_shop(server) if cog else None
+            if note:
+                msg += " " + note
         if problems:
-            raise self._back(server, section, msg + " Not saved: " + " ".join(problems), bad=True)
-        raise self._back(server, section, msg)
+            raise self._back(server, page, msg + " Not saved: " + " ".join(problems), bad=True)
+        raise self._back(server, page, msg)
 
     async def save_ranks(self, request: web.Request) -> web.StreamResponse:
         server, member, form = await self._post(request)
@@ -1467,15 +1559,15 @@ class WebApp:
         term = " ".join(str(form.get("term", "")).split()).casefold()[:60]
         list_name = form.get("list")
         if list_name not in ("block", "allow") or len(term) < 2:
-            raise self._back(server, "renames", "Enter a word or phrase of 2 or more characters.", bad=True)
+            raise self._back(server, "rewards?view=rename", "Enter a word or phrase of 2 or more characters.", bad=True)
         if form.get("action") == "remove":
             await self.bot.db.remove_filter_term(server.id, term, list_name)
             await self.log(server, member, f"Name filter: removed from {list_name} list")
-            raise self._back(server, "renames", "Removed.")
+            raise self._back(server, "rewards?view=rename", "Removed.")
         await self.bot.db.add_filter_term(server.id, term, list_name)
         await self.log(server, member, f"Name filter: added to {list_name} list",
                        details=term if list_name == "allow" else f"{len(term)} characters")
-        raise self._back(server, "renames", "Added.")
+        raise self._back(server, "rewards?view=rename", "Added.")
 
     async def end_rename(self, request: web.Request) -> web.StreamResponse:
         server, member, form = await self._post(request)
@@ -1483,10 +1575,10 @@ class WebApp:
         rename = await self.bot.db.get_rename(int(raw)) if raw.isdigit() else None
         cog = self.bot.get_cog("Rename")
         if rename is None or rename["server_id"] != server.id or rename["ended_at"] or cog is None:
-            raise self._back(server, "renames", "That rename has already ended.", bad=True)
+            raise self._back(server, "rewards?view=rename", "That rename has already ended.", bad=True)
         await cog.end(server, rename, "ended by an admin")
         await self.log(server, member, "Rename ended", f"<@{rename['target_id']}>")
-        raise self._back(server, "renames", "Rename ended and the old name restored.")
+        raise self._back(server, "rewards?view=rename", "Rename ended and the old name restored.")
 
     async def run_action(self, request: web.Request) -> web.StreamResponse:
         server, member, form = await self._post(request)
@@ -1503,6 +1595,16 @@ class WebApp:
                 raise self._back(server, "welcome", "Set an audit channel first: the test is posted there.", bad=True)
             await cog.send_welcome(member, channel=channel, test=True)
             raise self._back(server, "welcome", f"Posted a test welcome in #{channel.name}, with you as the new member.")
+        if action == "shop_post":
+            cog = self.bot.get_cog("Rewards")
+            if cog is None:
+                raise self._back(server, "rewards?view=shop", "The rewards module isn't loaded.", bad=True)
+            try:
+                result = await cog.post_shop(server)
+            except BotError as exc:
+                raise self._back(server, "rewards?view=shop", str(exc), bad=True)
+            await self.log(server, member, "Rewards shop posted", details=result)
+            raise self._back(server, "rewards?view=shop", result)
         if action == "game_start":
             cog = self.bot.get_cog("Decrypt")
             result = await cog.start_round(server, force=True) if cog else "The game module isn't loaded."
