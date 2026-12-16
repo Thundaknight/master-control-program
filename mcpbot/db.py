@@ -1685,6 +1685,12 @@ class Database:
     async def streak_for_week(self, server_id: int, week: str) -> Optional[aiosqlite.Row]:
         return await self._one("SELECT * FROM cipher_streaks WHERE server_id = ? AND week = ?", (server_id, week))
 
+    async def top_shards(self, server_id: int, limit: int = 10) -> list[aiosqlite.Row]:
+        """The members holding the most Cipher Shards right now (none with zero)."""
+        return await self._all(
+            "SELECT user_id, cipher_shards FROM members WHERE server_id = ? AND cipher_shards > 0 "
+            "ORDER BY cipher_shards DESC, user_id LIMIT ?", (server_id, limit))
+
     async def members_at_least(self, server_id: int, rank: int) -> list[int]:
         rows = await self._all("SELECT user_id FROM members WHERE server_id = ? AND current_rank >= ? ORDER BY user_id",
                                (server_id, rank))

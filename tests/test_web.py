@@ -265,3 +265,30 @@ def test_rewards_has_a_view_per_reward_and_saves_back_to_it():
         await client.close()
         await bot.db.close()
     run(go())
+
+
+def test_dashboard_lists_modules_games_and_rotating_leaders():
+    async def go():
+        from mcpbot import grid
+        bot, guild, client, csrf = await client_for()
+        patch_roles(guild)
+        guild.get_role = guild.roles.get
+        db, sid = bot.db, guild.id
+        today = grid.local_day().isoformat()
+        await db.set_setting(sid, "game_enabled", 1)
+        await db.add_activity(sid, 2, 50, today, messages=3, energy=42)
+        await db.change_shards(sid, 1, 77, "test")
+        await db.create_round(sid, today, "CIRCUIT")
+        page = await (await client.get(f"/s/{sid}/dashboard")).text()
+        assert "animation:pulse" not in page                       # lights stay steady
+        assert page.count('class="light on"') == 1                  # only Decrypt is on
+        for name in ("Telemetry report", "Glitch Hunt", "Grid Trivia", "Cipher Streak", "Mute", "Decrypt hints"):
+            assert f">{name}</a>" in page
+        assert '<span class="spoiler"' in page and "<code>CIRCUIT</code>" in page
+        assert "Off: Glitch Hunt, Energy Surge" in page
+        assert 'class="rotator" data-every="30"' in page
+        assert "Top Energy today" in page and ">42<" in page
+        assert "Top Cipher Shard holders" in page and ">77<" in page
+        await client.close()
+        await bot.db.close()
+    run(go())
