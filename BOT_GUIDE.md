@@ -6,6 +6,12 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-16, glitch tidy-up and report line:** a Glitch Hunt post is deleted 60 minutes after it's captured
+  or fades. "Remove the post after" on the Glitch Hunt page changes that, and 0 keeps posts. The daily
+  Telemetry Report has a new line for the day's glitches, like "👾 **2 programs** found glitches. Congrats to
+  @a and @b (x2)!", where (x2) means that member caught two. The mentions don't ping, and Gemini only gets
+  the number. Schema v17.
+
 - **2026-12-16, Stats panel tooltips:** the short note beside each Stats panel's title (for example "Every
   message in the channels the stats count" or "Top six and everyone else") is now a **?** beside the title.
   No schema change.
@@ -311,7 +317,8 @@ channel, in the layout of Frostgate's Weather Station:
   (`/mcp report thresholds`).
 - New members, voice (people, total time, busiest channel, peak), rank upgrades, Monday's demotions,
   Go Live streams, sector watches, the busiest channel, the most reacted message and yesterday's
-  Decrypt the Grid result. Lines with nothing to say are left out; a day with nothing posts nothing.
+  Decrypt the Grid result, and who caught Glitch Hunt glitches (with "(x2)" for more than one). Lines
+  with nothing to say are left out; a day with nothing posts nothing.
 - Every channel MCP can read counts toward the status, except excluded ones and the audit channel.
   Only channels @everyone (or the report's member role) can see are ever named.
 - Gemini writes the opener, a one-line summary and the sign-off. It gets numbers and public channel
@@ -351,7 +358,8 @@ the game channel otherwise. Every number below is a setting on its page under **
 - **Glitch Hunt:** on the days ticked on its page (every day by default), 2 glitches a day at random times
   between 10 AM and 10 PM Pacific, at least an hour apart, each in a random channel from the page's list (the game channel when the list is empty). The
   first member to press **Capture** wins 3 to 8 Cipher Shards (random). A glitch nobody catches fades
-  after 10 minutes. A day's times are drawn when the day starts, so changes apply from the next day.
+  after 10 minutes. Either way, the post is deleted 60 minutes later (0 on the page keeps it), and the next
+  Telemetry Report congratulates the day's catchers. A day's times are drawn when the day starts, so changes apply from the next day.
   Glitches give Cipher Shards only: they aren't game wins and give no Energy.
 - **Energy Surge:** every week, on the start day and post hour picked on its page (Monday at 9 AM Pacific by
   default), a goal for the next seven days posts. It alternates between messages (500) and voice hours (40),

@@ -108,7 +108,7 @@ def test_glitch_uses_the_admin_channel_list_and_skips_missed_ones():
         assert len(other.messages) == 1 and not channel.messages
         # The bot was down for the second: it's skipped, not posted late.
         await hunt.tick(guild, now=datetime.fromisoformat(second["spawn_at"]) + timedelta(minutes=30))
-        assert (await db.get_glitch(second["id"]))["ended"] == 1 and len(other.messages) == 1
+        assert (await db.get_glitch(second["id"]))["ended"] == 1 and len(other.sent) == 1    # never posted
         await db.close()
     run(go())
 
@@ -576,3 +576,47 @@ def test_random_start_day_surges_run_a_week_then_redraw():
         assert second is not None and second["kind"] != first["kind"]            # alternate still alternates
         await db.close()
     run(go())
+
+
+def test_glitch_posts_are_removed_an_hour_after_they_end():
+    async def go():
+        bot, guild, channel = await setup()
+        db = bot.db
+        hunt = glitch_cog.GlitchHunt(bot)
+        await db.set_setting(guild.id, "glitch_enabled", 1)
+        await db.set_setting(guild.id, "glitch_days", "")                    # no drawn glitches: only these two
+        at = local(2026, 12, 15, 12).astimezone(timezone.utc)
+        caught = await db.add_glitch(guild.id, "2026-12-15", glitch_cog.iso(at), 5)
+        faded = await db.add_glitch(guild.id, "2026-12-15", glitch_cog.iso(at), 4)
+        await hunt.tick(guild, now=at)
+        caught_row, faded_row = await db.get_glitch(caught), await db.get_glitch(faded)
+        await hunt.capture(interaction(guild, guild.add_member(7), caught_row["message_id"]), now=at + timedelta(minutes=2))
+        await hunt.tick(guild, now=at + timedelta(minutes=11))                  # the other fades at 10 minutes
+        assert len(channel.messages) == 2
+        await hunt.tick(guild, now=at + timedelta(minutes=62))                  # 60 min after the capture
+        assert caught_row["message_id"] in channel.deleted and faded_row["message_id"] in channel.messages
+        await hunt.tick(guild, now=at + timedelta(minutes=70))                  # 60 min after the fade
+        assert faded_row["message_id"] in channel.deleted and not channel.messages
+        assert (await db.get_glitch(faded))["removed_at"] is not None
+        await hunt.tick(guild, now=at + timedelta(minutes=80))                  # nothing is deleted twice
+        assert len(channel.deleted) == 2
+        await db.set_setting(guild.id, "glitch_delete_minutes", 0)
+        kept = await db.add_glitch(guild.id, "2026-12-15", glitch_cog.iso(at + timedelta(hours=3)), 3)
+        await hunt.tick(guild, now=at + timedelta(hours=3))
+        await hunt.tick(guild, now=at + timedelta(hours=6))
+        assert (await db.get_glitch(kept))["message_id"] in channel.messages     # 0 keeps it
+        await db.close()
+    run(go())
+
+
+def test_telemetry_glitch_line():
+    from mcpbot import telemetry
+    line = telemetry.glitch_line([(5, 1), (6, 2)])
+    assert line.text == "👾 **2 programs** found glitches. Congrats to <@5> and <@6> (x2)!"
+    assert telemetry.glitch_line([(5, 1)]).text == "👾 **1 program** found a glitch. Congrats to <@5>!"
+    assert telemetry.glitch_line([(5, 3)]).text == "👾 **1 program** found glitches. Congrats to <@5> (x3)!"
+    stats = telemetry.Stats(glitch_catchers=[(5, 1), (6, 1), (7, 1)])
+    lines = telemetry.build_lines(stats)
+    assert lines[-1].key == "glitches" and "<@5>, <@6> and <@7>" in lines[-1].text
+    facts = telemetry.facts_for_ai(lines, stats, date(2026, 12, 15))
+    assert facts["facts"]["glitches"] == 3 and "<@" not in str(facts)           # Gemini gets the count only
