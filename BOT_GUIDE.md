@@ -11,7 +11,9 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
   into a **?** beside the Games heading. The second stats row is labelled just "Today" (or "Yesterday"
   before 9 AM), with a **?** that says which Telemetry report it goes into. On the Stats pages, "Stats
   counted since" moved into a **?** beside the sub tabs, and the notes under the Emoji, Channels and Members
-  titles moved into a **?** beside each title. No schema change.
+  titles moved into a **?** beside each title. Under Settings, the notes on Ranks, Energy and Welcome moved
+  into a **?** beside the page title, and the Sector watches note on Telemetry into a **?** beside that
+  heading. No schema change.
 
 - **2026-12-16, Energy Surge wording and payout time:** the surge post has new text ("Energy is surging
   through the Grid, we need to collect it. Reach 40 voice hours between Dec 14 to 20.", and a reworded How it
