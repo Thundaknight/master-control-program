@@ -8,6 +8,11 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-16, Decrypt the Grid tidies up:** when the noon round posts, MCP deletes the last round's post and
+  its "Grid decrypted" post, so the game channel only holds today's round (Cipher Streak posts stay). A post
+  that was already deleted by hand is skipped; one MCP can't delete is tried again at the next round.
+  "Grid decrypted" posts from before this update weren't saved, so delete those by hand once. Schema v18.
+
 - **2026-12-16, server-neutral docs:** the README is rewritten as a general introduction with features,
   installation, usage and a screenshot of the admin page's Stats tab (`docs/images/admin-stats.png`, made
   up names). This guide, `COMMANDS.md`, `.env.example` and `docker-compose.yml`'s comments no longer name
@@ -360,7 +365,8 @@ channel:
   and x5 from Rank 9 (with no hints: 4, 8, 12, 16 or 20 shards), plus **5** on a member's third win in
   one Monday to Sunday week. A win also gives 20
   Energy and counts toward Rank 8's three wins.
-- A round stays open until it's solved or the next round starts; then the word is revealed.
+- A round stays open until it's solved or the next round starts. When the next round posts, MCP deletes the
+  last round's post and its "Grid decrypted" post, so the channel only shows today's round.
 
 ## More games
 
@@ -554,6 +560,7 @@ doesn't pick up changes).
 | Grid Trivia questions always come from the built-in list | The page's Recent rounds table says where each round's questions came from. "Built-in" means Gemini wasn't reached or its answer wasn't usable: check `GEMINI_API_KEY` and the log for `Grid Trivia:` lines. |
 | No Telemetry post | `/mcp report test`. A day with no activity posts nothing. Is the channel set and can MCP post there? |
 | Decrypt the Grid button says "closed" or is greyed out | That round ended; the newest post has the live button. |
+| Yesterday's Decrypt post is still there | MCP deletes it when the next round posts. A "Grid decrypted" post from before 2026-12-16 wasn't saved: delete it by hand. Otherwise check the log for `couldn't delete round` lines. |
 | No thought under MCP's name | Settings, Bot status: is Daily thought on? Discord only shows it while MCP is online, and the member list can take a minute to update. A thought from the built-in list every day means Gemini wasn't reached: check `GEMINI_API_KEY` and the log for `Status:` lines. |
 | Old Decrypt hints didn't disappear | MCP deletes only the hints it saved. If a hint was posted but couldn't be saved (rare), delete it by hand. |
 | No glitch, surge, vault or quiz appears | Is it turned on under **Games**, and is its channel (or the game channel) set? Each page has a button to start it now. Glitch times are drawn at the start of the day, so turning it on mid-day only uses times still left. |

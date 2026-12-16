@@ -159,13 +159,36 @@ def test_round_starts_once_and_closes_the_last_one():
         assert "already" in await game.start_round(guild, today=date(2026, 12, 11))
         first = await bot.db.round_for_day(guild.id, "2026-12-11")
         assert first["word"] == "CIPHER" and first["message_id"] in channel.messages
+        old_post = first["message_id"]
         await game.start_round(guild, today=date(2026, 12, 12))
         first = await bot.db.get_round(first["id"])
         assert first["closed"] == 1
-        old = channel.messages[first["message_id"]]
-        assert "CIPHER" in old.embed.description
-        assert [b.disabled for b in old.view.children] == [True]          # greyed out, not removed
+        assert old_post in channel.deleted and old_post not in channel.messages    # yesterday's post is gone
+        assert first["message_id"] is None
         assert len(await bot.db.open_rounds()) == 1
+        assert len(channel.messages) == 1
+        await bot.db.close()
+    run(go())
+
+
+def test_next_round_deletes_the_solved_post_and_winner_post():
+    async def go():
+        bot, guild, channel, game = await setup_game()
+        await game.start_round(guild, today=date(2026, 12, 11))
+        rnd = (await bot.db.open_rounds())[0]
+        player = guild.add_member(7, roles=[guild.get_role(1001)])
+        await bot.db.ensure_member(guild.id, 7)
+        await game.handle_guess(interaction(guild, player), rnd["id"], "cipher")
+        rnd = await bot.db.get_round(rnd["id"])
+        assert rnd["winner_id"] == 7 and rnd["winner_message_id"] in channel.messages
+        winner_post, round_post = rnd["winner_message_id"], rnd["message_id"]
+        assert "already" in await game.start_round(guild, today=date(2026, 12, 11))
+        assert winner_post in channel.messages                                   # same day: nothing deleted
+        await game.start_round(guild, today=date(2026, 12, 12))
+        assert {round_post, winner_post} <= set(channel.deleted)
+        rnd = await bot.db.get_round(rnd["id"])
+        assert rnd["message_id"] is None and rnd["winner_message_id"] is None
+        assert len(channel.messages) == 1                                        # only today's round
         await bot.db.close()
     run(go())
 
@@ -275,10 +298,10 @@ def test_hints_reveal_on_the_clock_with_a_clue():
         await game.reveal_hints(guild, rnd, now=start + timedelta(hours=4, minutes=6))
         assert len(cog.hint_ids(await bot.db.get_round(rnd["id"]))) == 2   # nothing new due: no repost
 
-        # The next day's round closes this one and removes its hints.
-        await game.start_round(guild, today=date(2026, 12, 13))
-        assert channel.deleted == ids
+        # The next day's round closes this one (word revealed), removes its hints, then deletes its post.
         old = channel.messages[rnd["message_id"]]
+        await game.start_round(guild, today=date(2026, 12, 13))
+        assert channel.deleted == ids + [old.id]
         assert "transmission lost" in old.embed.title and old.view.children[0].disabled
         await bot.db.close()
     run(go())

@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -636,9 +636,16 @@ ALTER TABLE settings ADD COLUMN glitch_delete_minutes INTEGER NOT NULL DEFAULT 6
 ALTER TABLE glitches ADD COLUMN removed_at TEXT;
 """
 
+# v18: Decrypt the Grid deletes the last round's post and its "Grid decrypted" post when the next round starts
+# (Thunder, 2026-12-16). winner_message_id is that winner post; both ids are set to NULL once deleted.
+_SCHEMA_V18 = """
+ALTER TABLE word_rounds ADD COLUMN winner_message_id INTEGER;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
-              13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17}
+              13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
+              18: _SCHEMA_V18}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1148,13 +1155,21 @@ class Database:
     async def open_rounds(self) -> list[aiosqlite.Row]:
         return await self._all("SELECT * FROM word_rounds WHERE closed = 0 ORDER BY id")
 
+    async def rounds_with_posts(self, server_id: int, before_day: str) -> list[aiosqlite.Row]:
+        """Rounds before this day whose round post or winner post is still up."""
+        return await self._all(
+            "SELECT * FROM word_rounds WHERE server_id = ? AND day < ? "
+            "AND (message_id IS NOT NULL OR winner_message_id IS NOT NULL) ORDER BY day", (server_id, before_day)
+        )
+
     async def recent_rounds(self, server_id: int, limit: int = 30) -> list[aiosqlite.Row]:
         return await self._all(
             "SELECT * FROM word_rounds WHERE server_id = ? ORDER BY day DESC LIMIT ?", (server_id, limit)
         )
 
     async def update_round(self, round_id: int, **fields: Any) -> None:
-        allowed = {"channel_id", "message_id", "hints_revealed", "clue", "closed", "shards_awarded", "hint_message_ids"}
+        allowed = {"channel_id", "message_id", "hints_revealed", "clue", "closed", "shards_awarded", "hint_message_ids",
+                   "winner_message_id"}
         bad = set(fields) - allowed
         if bad:
             raise ValueError(f"unknown round fields {bad}")
