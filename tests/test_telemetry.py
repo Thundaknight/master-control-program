@@ -235,3 +235,12 @@ def test_greetings_use_the_servers_own_name():
     prompt = t.prompt_for(lines, t.Stats(), friday, server="Neon Harbor")
     assert "called Neon Harbor" in prompt and "greeting Neon Harbor" in prompt
     assert "community's Discord. The server's theme" in t.prompt_for(lines, t.Stats(), friday)
+
+
+def test_watch_kinds_fold_to_all():
+    assert t.watch_rows(["voice", "images"]) == ["images", "voice"]
+    assert t.watch_rows(["images", "videos", "messages", "voice"]) == ["all"]
+    assert t.watch_rows(["all", "bogus"]) == ["all"]
+    assert t.watch_rows([]) == []
+    assert t.watch_label(["all"]) == "All (images, videos, messages, voice)"
+    assert t.watch_label(["messages", "images"]) == "Images, Messages"
