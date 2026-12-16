@@ -4,7 +4,8 @@ The round is one embed in the game channel with the rules and a "Transmit guess"
 pop-up; every guess gets a reply only the guesser sees, and one member can guess once every 30 seconds. Hints are
 their own embeds in the same channel, deleted when the round is solved or closed. The first right guess wins
 Cipher Shards and Energy: the round's button is greyed out until the next round, the channel gets a winner embed
-(with the winner's total wins, no pings) and the winner gets a private note with their shards and balance.
+(with the winner's total wins, no pings) and the winner gets a private note with their shards and balance. When the
+next round posts, the last round's post and its winner embed are deleted, so the channel holds only today's round.
 
 The button's custom_id is fixed, so it keeps working after a restart. Rules live in ../decrypt.py.
 """
@@ -237,8 +238,9 @@ class Decrypt(commands.Cog):
             for old in await db.open_rounds():
                 if old["server_id"] == guild.id:
                     await db.update_round(old["id"], closed=1)
-                    await self.refresh(guild, old["id"])
+                    await self.refresh(guild, old["id"])        # reveals the word if the post can't be deleted
                     await self.clear_hints(guild, old["id"])
+            await self.clear_old_posts(guild, today)
             words = await db.list_words(guild.id)
             if not words:
                 await db.seed_words(guild.id, rules.load_words())
@@ -340,6 +342,28 @@ class Decrypt(commands.Cog):
                 except discord.HTTPException as exc:
                     log.warning("Decrypt the Grid: couldn't delete hint %s: %s", message_id, exc)
         await self.bot.db.update_round(round_id, hint_message_ids=None)
+
+    async def clear_old_posts(self, guild: discord.Guild, today) -> None:
+        """Delete earlier rounds' posts and their "Grid decrypted" posts. An id is forgotten once its post is gone
+        (or was deleted by hand); one that fails for another reason is kept and tried again next round."""
+        db = self.bot.db
+        for rnd in await db.rounds_with_posts(guild.id, today.isoformat()):
+            channel = guild.get_channel(rnd["channel_id"]) if rnd["channel_id"] else None
+            if channel is None:
+                continue
+            gone = {}
+            for column in ("message_id", "winner_message_id"):
+                if not rnd[column]:
+                    continue
+                try:
+                    await channel.get_partial_message(rnd[column]).delete()
+                    gone[column] = None
+                except discord.NotFound:
+                    gone[column] = None
+                except discord.HTTPException as exc:
+                    log.warning("Decrypt the Grid: couldn't delete round %s's post %s: %s", rnd["id"], rnd[column], exc)
+            if gone:
+                await db.update_round(rnd["id"], **gone)
 
     async def refresh(self, guild: discord.Guild, round_id: int) -> None:
         """Edit the round's embed to match the database. Solved and closed rounds get a greyed-out button."""
@@ -471,8 +495,9 @@ class Decrypt(commands.Cog):
         channel = guild.get_channel(rnd["channel_id"])
         if channel is not None:
             try:
-                await channel.send(embed=winner_embed(user.mention, rnd["word"], win.total_wins, win.guesses),
-                                   allowed_mentions=NO_PINGS)
+                posted = await channel.send(embed=winner_embed(user.mention, rnd["word"], win.total_wins, win.guesses),
+                                            allowed_mentions=NO_PINGS)
+                await db.update_round(round_id, winner_message_id=posted.id)
             except discord.HTTPException:
                 pass
         try:
