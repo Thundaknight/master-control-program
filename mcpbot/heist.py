@@ -95,10 +95,15 @@ def parse_amount(text: str) -> Optional[int]:
 
 def how_it_works(cap: int, base: int, per_member: int, maximum: int, multiplier_pct: int, fail_mode: str,
                  crack: datetime) -> str:
+    if fail_mode == "keep" or fail_mode == "half":
+        fail = f"the charging process consumes the staked Ciphers, and {FAIL_TEXT[fail_mode]}"
+    else:
+        fail = "the charging process consumes all the Ciphers and the whole vault is lost"
+    when = f"<t:{int(crack.timestamp())}:F>"
     return (
-        f"1. Press **Add Ciphers** to stake your own Cipher Shards, up to {cap} each this week.\n"
-        f"2. The crack <t:{int(crack.timestamp())}:F> has a {base}% chance, plus {per_member}% for every crew member, "
-        f"up to {maximum}%. Bring friends.\n"
-        f"3. If it cracks, the vault pays out {multiplier_pct}%, split by how much each member staked.\n"
-        f"4. If it fails, the crew loses their stakes and {FAIL_TEXT.get(fail_mode, FAIL_TEXT['lose'])}."
+        f"1. Press **Add Ciphers** to add your own Cipher Shards to charge the overload, up to {cap} each this week.\n"
+        f"2. The overload will go off at {when} and it has a {base}% chance, plus {per_member}% for every crew "
+        f"member, up to {maximum}%. Bring friends.\n"
+        f"3. If the overload works, the vault pays out {multiplier_pct}%, split by how much each member staked.\n"
+        f"4. If it fails, {fail}."
     )

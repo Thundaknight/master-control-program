@@ -2,7 +2,7 @@
 
 Every day at 6 PM Pacific MCP picks a random old message from a public channel and quotes it. Members pick its author
 from a short menu, one guess each, while the quiz is open. Everyone right wins Cipher Shards, and the first right
-answer earns a bonus. The author can't guess on their own message.
+answer earns a bonus. The author may guess on their own message, but earns no Cipher Shards for it.
 
 Only messages that are safe to quote are used: old enough, from a channel the member role can see, no mentions,
 links or files, not too short or long, not from a bot or a member who opted out. MCP reads the text from Discord when
@@ -74,10 +74,10 @@ def payout(correct: bool, first: bool, reward: int, first_bonus: int) -> int:
 
 def how_to_play(reward: int, first_bonus: int, closes: datetime) -> str:
     return (
-        "1. Read the intercepted transmission above. It's a real message from this server.\n"
-        "2. Pick who you think sent it from the menu below. You get **one** guess, and the author can't guess.\n"
-        f"3. Everyone who's right wins **{reward}** Cipher Shards, and the first right answer gets **{first_bonus}** more.\n"
-        f"4. The answer is revealed <t:{int(closes.timestamp())}:R>."
+        "1. Pick who you think sent the message from the menu below. You get **one** guess.\n"
+        f"2. Everyone who's right wins **{reward}** Cipher Shards, and the first right answer gets **{first_bonus}** more.\n"
+        f"3. The answer is revealed <t:{int(closes.timestamp())}:R>.\n"
+        "*The original author is welcome to guess but they are ineligible for Cipher Shards this time.*"
     )
 
 

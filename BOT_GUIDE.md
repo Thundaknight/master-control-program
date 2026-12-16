@@ -6,6 +6,17 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-16, Energy Surge wording and payout time:** the surge post has new text ("Energy is surging
+  through the Grid, we need to collect it. Reach 40 voice hours between Dec 14 to 20.", and a reworded How it
+  works ending "Payouts land when the surge subsides."). A surge now ends and pays out the moment its seven
+  days are over (midnight Pacific after the last day) instead of waiting for the next surge's post. The
+  "Ends" countdown shows that time. The Data Heist post is reworded too ("Pooling Cipher Shards we can
+  attempt to overload the vault lock on Friday", and How it works talks about charging the overload; a
+  failed overload "consumes all the Ciphers and the whole vault is lost"). Recognizer Patrol's How to play
+  is now three steps plus a note, and the message's author may now guess on their own quote, but earns no
+  Cipher Shards, can't take the first-right bonus and isn't counted in the reveal. Grid Trivia's post now opens "It's Trivia Night in the Grid! Can you answer
+  the questions in time?" with a reworded How to play and a Rewards line. No schema or command change.
+
 - **2026-12-16, dashboard panels:** Modules now lists every module in three groups (Server, Games,
   Rewards), each linking to its page, with a steady light: solid white when on, dark grey when off (the
   old flashing is gone). Beside it, a Games panel shows today's state of each game that's on (Decrypt word,
@@ -311,8 +322,8 @@ the game channel otherwise. Every number below is a setting on its page under **
   default), a goal for the next seven days posts. It alternates between messages (500) and voice hours (40),
   or can be fixed to one of them or to **both** (both goals in the same week). It counts only activity that
   earns Energy, so cooldowns and no-Energy channels apply. The post updates every 10 minutes and the channel
-  hears when the goal is hit. At the next surge's post, if the goal was hit, everyone who earned at least 20
-  Energy that week gets 10 Cipher Shards. The page shows the last four weeks' averages to help pick goals. Moving the
+  hears when the goal is hit. The surge ends at midnight Pacific after its seventh day, and right then, if the
+  goal was hit, everyone who earned at least 20 Energy that week gets 10 Cipher Shards. The page shows the last four weeks' averages to help pick goals. Moving the
   start day lets the running surge finish its seven days, and the new schedule starts after it. With a
   **Random** start day, each surge runs seven days and the next starts on a random day up to six days
   after it closes (shown only on the admin page).
@@ -323,7 +334,7 @@ the game channel otherwise. Every number below is a setting on its page under **
   split by stake. A failed crack loses the stakes and the vault (Thunder's pick; the page can carry half
   or all of it over instead). A week with no crew closes quietly.
 - **Recognizer Patrol:** on the days ticked on its page (every day by default), at 6 PM Pacific, MCP quotes a random message at least 30 days old and
-  offers four possible authors in a menu. Each member gets one guess, and the author can't guess. A right
+  offers four possible authors in a menu. Each member gets one guess. The author may guess too, but earns no Cipher Shards and can't take the first-right bonus. A right
   guess pays 3 Cipher Shards straight away, plus 2 for the first right answer. After 6 hours the author is
   revealed. Quotes only come from channels the member role (General settings) can see, never the game,
   report, NSFW or no-Energy channels. Messages from bots or opted-out members, or with mentions, links,

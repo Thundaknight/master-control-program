@@ -1,7 +1,8 @@
 """Energy Surge: a weekly goal the whole server works toward together.
 
 On the admin's chosen day and hour (Monday at 9 AM Pacific by default) the week's surge posts (in its own channel,
-or the game channel) with the goal and a progress bar, and last week's surge is closed: if it hit its goal, everyone who earned enough Energy that week is paid. The
+or the game channel) with the goal and a progress bar. It ends at midnight after its seventh day: if it hit its goal,
+everyone who earned enough Energy that week is paid right then. The
 post updates every 10 minutes while progress changes, and the channel hears about it the moment the goal is hit.
 Rules live in ../surge.py.
 """
@@ -45,8 +46,8 @@ def goals_of(row) -> dict[str, int]:
 
 
 def surge_embed(row, progress: dict[str, int], hour: int = OPEN_HOUR) -> discord.Embed:
-    """The surge post. `progress` is by unit (messages, voice minutes); `hour` is when the next surge posts, the end
-    of this one."""
+    """The surge post. `progress` is by unit (messages, voice minutes). `hour` is kept for callers; the surge ends
+    at midnight after its seventh day."""
     start = date.fromisoformat(row["week"])       # the week's first day (a Monday unless the admin changed it)
     goals = goals_of(row)
     hit = rules.all_hit(progress, goals)
@@ -58,8 +59,8 @@ def surge_embed(row, progress: dict[str, int], hour: int = OPEN_HOUR) -> discord
         colour = HIT_COLOUR if hit else COLOUR
     embed = discord.Embed(
         title=title,
-        description=f"This week the whole Grid works together: reach **{rules.goals_text(goals)}** "
-                    f"between {rules.week_label(start)}.",
+        description=f"Energy is surging through the Grid, we need to collect it. Reach "
+                    f"**{rules.goals_text(goals)}** between {rules.week_label(start)}.",
         colour=colour)
     lines = []
     for unit, target in goals.items():
@@ -71,7 +72,7 @@ def surge_embed(row, progress: dict[str, int], hour: int = OPEN_HOUR) -> discord
         embed.add_field(name="Result", value=rules.result_line(hit, row["paid_count"] or 0, row["payout"]),
                         inline=False)
     else:
-        ends = rules.posts_at(start + timedelta(days=7), hour, grid.ZONE)
+        ends = rules.ends_at(start, grid.ZONE)
         embed.add_field(name="Reward", value=f"**{row['payout']}** Cipher Shards each")
         embed.add_field(name="Ends", value=f"<t:{int(ends.timestamp())}:R>")
         embed.add_field(name="How it works", value=rules.how_it_works(row["kind"], row["payout"], row["min_energy"], start),
@@ -111,9 +112,9 @@ class EnergySurge(commands.Cog):
     def current_start(self, settings, now: Optional[datetime] = None) -> date:
         return rules.current_start(now or utcnow(), settings["surge_start_day"], settings["surge_hour"], grid.ZONE)
 
-    def ends_at(self, row, hour: int) -> datetime:
-        """When a surge closes: its eighth day, at the post hour."""
-        return rules.posts_at(rules.last_day(date.fromisoformat(row["week"])) + timedelta(days=1), hour, grid.ZONE)
+    def ends_at(self, row, hour: int = OPEN_HOUR) -> datetime:
+        """When a surge closes and pays: midnight at the end of its seventh day."""
+        return rules.ends_at(date.fromisoformat(row["week"]), grid.ZONE)
 
     async def tick(self, guild: discord.Guild, now: Optional[datetime] = None,
                    rng: Optional[random.Random] = None) -> None:
@@ -125,9 +126,7 @@ class EnergySurge(commands.Cog):
             return
         start = self.current_start(settings, now)
         for row in await db.open_surges(guild.id):
-            ends = rules.posts_at(rules.last_day(date.fromisoformat(row["week"])) + timedelta(days=1),
-                                  settings["surge_hour"], grid.ZONE)
-            if row["week"] < start.isoformat() and now >= ends:
+            if now >= self.ends_at(row):                      # pays the moment its seven days are over
                 await self.close(guild, row, settings["surge_hour"])
         if settings["surge_enabled"] and grid.local_day(now) <= rules.last_day(start) \
                 and await db.surge_for_week(guild.id, start.isoformat()) is None and not await self.overlaps(guild.id, start):
@@ -216,7 +215,7 @@ class EnergySurge(commands.Cog):
                         title="⚡ Surge goal reached!",
                         description=(f"The Grid hit **{rules.goals_text(goals_of(row))}** this week. "
                                      f"Everyone with at least {row['min_energy']} Energy this week gets "
-                                     f"**{row['payout']}** Cipher Shards when next week's surge posts. "
+                                     f"**{row['payout']}** Cipher Shards when the surge subsides. "
                                      "Keep the Energy flowing!"),
                         colour=HIT_COLOUR), allowed_mentions=NO_PINGS)
                 except discord.HTTPException as exc:

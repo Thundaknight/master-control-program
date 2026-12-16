@@ -205,3 +205,13 @@ def test_parse_answer_id():
     assert trivia_cog.parse_answer_id("mcp:trivia:a:4:2:3") == (4, 2, 3)
     assert trivia_cog.parse_answer_id("mcp:trivia:a:x") is None
     assert trivia_cog.parse_answer_id("mcp:decrypt:guess") is None
+
+
+def test_how_to_play_wording():
+    from datetime import datetime, timezone
+    from mcpbot import trivia as rules
+    closes = datetime(2026, 12, 17, 8, tzinfo=timezone.utc)
+    text = rules.how_to_play(5, 20, 2, 5, closes)
+    assert "Answer 5 multiple-choice questions" in text and "**20 seconds**" in text
+    assert "one try per run" in text and f"<t:{int(closes.timestamp())}:R>" in text
+    assert "**Rewards:** 2 Cipher Shards for each right answer, and 5 more for a perfect score." in text
