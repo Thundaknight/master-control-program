@@ -26,7 +26,7 @@ import re
 import secrets
 import time
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from datetime import time as clock_time
 from typing import Any, Optional
 from urllib.parse import quote, urlencode
@@ -269,6 +269,13 @@ box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 -12px 18px rgba(0,0,0,.18
 .gcard h3{margin:0 0 6px;font:600 16px/1.3 var(--hfont)} .gcard h3 a{color:#fff;text-decoration:none} .gcard h3 a:hover{text-decoration:underline}
 .gcard p{margin:4px 0;color:var(--sub);font-size:15px} .gcard code{font-size:14px}
 .gcard details{margin-top:6px} .gcard summary{cursor:pointer;color:var(--link)} .gcard ol{margin:8px 0 0;padding-left:22px} .gcard li{margin:0 0 8px}
+.qtip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-left:8px;vertical-align:middle;border:1px solid var(--edge);border-radius:50%;font:600 12px/1 var(--bfont);letter-spacing:0;text-transform:none;color:var(--sub);-webkit-text-fill-color:var(--sub);background:rgba(255,255,255,.04);cursor:help}
+.qtip:hover,.qtip:focus{color:#fff;-webkit-text-fill-color:#fff;border-color:var(--sub)}
+.qtip::after{content:attr(data-tip);position:absolute;left:-10px;bottom:calc(100% + 8px);width:max-content;max-width:min(320px,80vw);padding:7px 10px;border-radius:6px;background:#1E2126;border:1px solid var(--line);box-shadow:0 8px 20px rgba(0,0,0,.45);font:500 13px/1.35 var(--bfont);color:var(--ink);-webkit-text-fill-color:var(--ink);white-space:normal;text-align:left;opacity:0;pointer-events:none;transition:opacity .12s;z-index:5}
+.qtip:hover::after,.qtip:focus::after{opacity:1}
+.qtip.down::after{bottom:auto;top:calc(100% + 8px)}
+h1 .qtip{width:22px;height:22px;margin-left:12px;font-size:14px}
+.subrow{display:flex;align-items:center;gap:12px;margin:0 0 22px} .subrow nav.subtabs{margin:0;min-width:0} .subrow .qtip{margin:0;flex:none}
 .spoiler{display:inline-block;padding:0 6px;border-radius:4px;background:#2B2D31;color:transparent;cursor:pointer;user-select:none;transition:background .12s}
 .spoiler:hover{background:#3A3C42} .spoiler:not(.shown) *{visibility:hidden}
 .spoiler.shown{background:rgba(255,255,255,.08);color:inherit;user-select:text}
@@ -592,6 +599,11 @@ def short_name(guild, uid: Optional[int]) -> str:
     if m is None:
         return f'<span class="muted">left ({uid})</span>' if uid else "—"
     return f'<span title="{e(str(m))}">{e(m.display_name)}</span>'
+
+
+def qtip(text: str, down: bool = False) -> str:
+    """A small ? that shows `text` on hover, tap or keyboard focus (above it, or below with `down`)."""
+    return f'<span class="qtip{" down" if down else ""}" tabindex="0" role="note" aria-label="{e(text)}" data-tip="{e(text)}">?</span>'
 
 
 def spoiler(inner_html: str) -> str:
@@ -1224,12 +1236,22 @@ class WebApp:
                     f'<a href="/s/{server.id}/{p}"{' class="active" aria-current="page"' if p == name else ""}>'
                     f'{e(labels[p])}</a>' for p in pages) + "</nav>"
         nav = "".join(nav)
-        parts = [] if name == "dashboard" else [sub] if name.startswith("stats") else [sub + f"<h1>{e(labels[name])}</h1>"]
+        if name.startswith("stats"):
+            first = await self.bot.db.stats_first_day(server.id)
+            if first:
+                since = date.fromisoformat(first[:10])
+                sub = (f'<div class="subrow">{sub}'
+                       + qtip(f"Stats counted since {since:%b} {since.day}, {since.year}.", down=True) + "</div>")
+        parts = [] if name == "dashboard" else [sub] if name.startswith("stats") else [sub + "<h1>{title}</h1>"]
         if request.query.get("msg"):
             parts.append(f'<div class="box">{e(request.query["msg"])}</div>')
         if request.query.get("err"):
             parts.append(f'<div class="box bad">{e(request.query["err"])}</div>')
-        parts.append(await render(server, member, csrf, request))
+        out = await render(server, member, csrf, request)
+        tip, out = out if isinstance(out, tuple) else ("", out)      # a tab may return (title tooltip, body)
+        if parts and parts[0].endswith("<h1>{title}</h1>"):
+            parts[0] = parts[0].replace("<h1>{title}</h1>", f"<h1>{e(labels[name])}{qtip(tip) if tip else ''}</h1>")
+        parts.append(out)
         title = f"{labels[name]} · {group}" if group and group != labels[name] else labels[name]
         return self._page(title, "".join(parts), session, server, nav)
 
@@ -1268,13 +1290,13 @@ class WebApp:
         before_report = now.time() < clock_time(9, 0)
         report_day = today - timedelta(days=1) if before_report else today
         day = await db.activity_totals(server.id, report_day.isoformat(), report_day.isoformat())
-        day_label = ("Yesterday, in today's 9 AM Telemetry report" if before_report
-                     else "Today so far, in tomorrow's 9 AM Telemetry report")
+        day_label, day_tip = (("Yesterday", "Included in today's 9 AM Telemetry report") if before_report
+                              else ("Today", "To be included in Telemetry report tomorrow"))
 
-        def stat_row(label: str, totals: dict) -> str:
+        def stat_row(label: str, totals: dict, tip: str = "") -> str:
             cells = [("Messages", totals["messages"]), ("In voice", f'{round(totals["voice_minutes"] / 60, 1)} h'),
                      ("Active programs", totals["people"]), ("Active renames", len(active))]
-            return (f'<div class="stats"><p class="when">{e(label)}</p>'
+            return (f'<div class="stats"><p class="when">{e(label)}{qtip(tip) if tip else ""}</p>'
                     + "".join(f"<div><strong>{e(str(v))}</strong><span>{e(t)}</span></div>" for t, v in cells) + "</div>")
         segments = []
         for r in ranks:
@@ -1288,11 +1310,9 @@ class WebApp:
         parts = [f'<p class="muted" style="margin:0 0 6px">Grid status for the last 7 days, Pacific time.</p>'
                  f'<h1>{members} programs on the Grid, {week["people"]} active this week</h1>'
                  f'<div class="spectrum" role="img" aria-label="Members per rank, from Rank 1 up">{"".join(segments)}</div>'
-                 f'<p class="muted" style="margin:0">Each band is one rank, sized by how many members hold it. '
-                 f'Rank {settings["demotion_floor"]} is the demotion floor.</p>'
-                 + stat_row("Last 7 days", week) + stat_row(day_label, day)]
+                 + stat_row("Last 7 days", week) + stat_row(day_label, day, day_tip)]
         parts.append('<div class="split dash"><div><h2>Modules</h2>' + self.dash_modules(server, settings) + "</div>"
-                     "<div><h2>Games</h2>" + await self.dash_games(server, settings, today, rnd) + "</div>"
+                     "<div><h2>Games" + qtip("Click a dark bar to show what it hides.") + "</h2>" + await self.dash_games(server, settings, today, rnd) + "</div>"
                      + await self.dash_rotator(server, ranks, counts, today) + "</div>")
         return "".join(parts)
 
@@ -1335,7 +1355,7 @@ class WebApp:
         db = self.bot.db
         sid = server.id
         day = today.isoformat()
-        cards, off = [], []
+        cards = []
 
         def card(name: str, link: str, lines: list[str]) -> str:
             return (f'<div class="gcard"><h3><a href="/s/{sid}/{link}">{e(name)}</a></h3>'
@@ -1357,8 +1377,6 @@ class WebApp:
                 solved = await db.solved_days(sid, monday.isoformat(), (monday + timedelta(days=6)).isoformat())
                 lines.append(f"Cipher Streak: {len(solved)} of 7 days solved this week.")
             cards.append(card("Decrypt the Grid", "game", lines))
-        else:
-            off.append("Decrypt the Grid")
 
         if settings["glitch_enabled"]:
             posted = [g for g in await db.recent_glitches(sid, 20) if g["day"] == day]
@@ -1371,8 +1389,6 @@ class WebApp:
             if waiting:
                 lines.append("Still to come: " + spoiler(e(", ".join(clock(g["spawn_at"]) for g in waiting))))
             cards.append(card("Glitch Hunt", "glitch", lines or ["No glitches left today."]))
-        else:
-            off.append("Glitch Hunt")
 
         if settings["surge_enabled"]:
             running = await db.open_surges(sid)
@@ -1388,8 +1404,6 @@ class WebApp:
             else:
                 lines = ["No surge running right now."]
             cards.append(card("Energy Surge", "surge", lines))
-        else:
-            off.append("Energy Surge")
 
         if settings["heist_enabled"]:
             open_now = await db.open_heists(sid)
@@ -1404,8 +1418,6 @@ class WebApp:
             else:
                 lines = ["No vault open right now."]
             cards.append(card("Data Heist", "heist", lines))
-        else:
-            off.append("Data Heist")
 
         if settings["recognizer_enabled"]:
             quiz = await db.quiz_for_day(sid, day)
@@ -1419,8 +1431,6 @@ class WebApp:
                          f"{right} of {len(guesses)} guessed right, " + ("revealed." if quiz["closed"]
                                                                           else f"open until {clock(quiz['closes_at'])}.")]
             cards.append(card("Recognizer Patrol", "recognizer", lines))
-        else:
-            off.append("Recognizer Patrol")
 
         if settings["trivia_enabled"]:
             tr = await db.trivia_for_day(sid, day)
@@ -1435,14 +1445,10 @@ class WebApp:
                 qa = "".join(f"<li>{e(q.text)}<br>{spoiler(e(q.choices[q.answer]))}</li>" for q in questions)
                 lines.append(f"<details><summary>Questions and answers</summary><ol>{qa}</ol></details>")
             cards.append(card("Grid Trivia", "trivia", lines))
-        else:
-            off.append("Grid Trivia")
 
         if not cards:
             cards.append('<p class="muted">No games are on.</p>')
-        tail = (f'<p class="muted">Off: {e(", ".join(off))}.</p>' if off else "")
-        hint = '<p class="muted">Click a dark bar to show what it hides.</p>' if "spoiler" in "".join(cards) else ""
-        return "".join(cards) + tail + hint
+        return "".join(cards)
 
     async def dash_rotator(self, server, ranks, counts, today) -> str:
         """Programs by rank, top Energy today and top Cipher Shard holders, turning every 30 seconds."""
@@ -1461,7 +1467,7 @@ class WebApp:
                                                 rank_rows, "No ranks yet.", search=False)),
             ("Top Energy today", "Energy", table("topenergy", [("#", None), ("Program", None), ("Energy", None, "n")],
                                                  energy_rows, "No Energy earned yet today.", search=False)
-             + '<p class="muted">Energy earned since midnight Pacific.</p>'),
+),
             ("Top Cipher Shard holders", "Ciphers", table("topshards", [("#", None), ("Program", None), ("Ciphers", None, "n")],
                                                           shard_rows, "Nobody holds any Cipher Shards yet.", search=False)),
         )
@@ -1493,7 +1499,7 @@ class WebApp:
     async def tab_stats_members(self, server, member, csrf, request) -> str:
         return await webstats.render(self.bot, server, "members", request)
 
-    async def tab_ranks(self, server, member, csrf, request) -> str:
+    async def tab_ranks(self, server, member, csrf, request) -> tuple[str, str]:
         db = self.bot.db
         ranks = await db.list_ranks(server.id)
         settings = await db.get_settings(server.id)
@@ -1508,9 +1514,9 @@ class WebApp:
                                   for k in ("min_messages", "min_energy", "min_wins", "weekly_upkeep"))
                         + "</tr>")
         return (
-            '<p class="sub">Role names always come from Discord. Ranks 1 to 5 are permanent once reached; ranks with '
+            "Role names always come from Discord. Ranks 1 to 5 are permanent once reached; ranks with "
             f'weekly upkeep drop one rank on Monday if it was missed, never below Rank {settings["demotion_floor"]}. '
-            'Energy counts everything: messages, images, voice, Go Live and game wins.</p>'
+            "Energy counts everything: messages, images, voice, Go Live and game wins.", (
             f'<form method="post" action="/s/{server.id}/ranks">{self.hidden(csrf)}<table><thead><tr>{head}</tr></thead>'
             f'<tbody>{"".join(body)}</tbody></table><button>Save ranks</button></form>'
             '<div class="row" style="margin-top:20px">'
@@ -1518,7 +1524,7 @@ class WebApp:
             '<button class="plain">Add a rank</button></form>'
             f'<form class="inline" method="post" action="/s/{server.id}/ranks/remove">{self.hidden(csrf)}'
             '<button class="warn">Remove the highest rank</button></form></div>'
-        )
+        ))
 
     async def tab_members(self, server, member, csrf, request) -> str:
         db = self.bot.db
@@ -1559,7 +1565,7 @@ class WebApp:
                                   ("Wins", "num"), ("Ciphers", "num"), ("Hold until", "text")], rows,
                       "Nobody yet. Run /mcp sync in Discord first.") + tools)
 
-    async def tab_activity(self, server, member, csrf, request) -> str:
+    async def tab_activity(self, server, member, csrf, request) -> tuple[str, str]:
         db = self.bot.db
         w = grid.weights(await db.get_xp_weights(server.id))
 
@@ -1582,9 +1588,8 @@ class WebApp:
             field("Energy for a Decrypt the Grid win", "", number("game_win", w["game_win"], 0, 10000)),
         ])
         excluded = await db.channels_flagged(server.id, "excluded_from_xp")
-        return (f'<p class="sub">Voice counts while unmuted, undeafened, outside the AFK channel and with someone else '
-                'in the channel.</p>'
-                f'<form class="settings" method="post" action="/s/{server.id}/weights">{self.hidden(csrf)}{rows}'
+        return ("Voice counts while unmuted, undeafened, outside the AFK channel and with someone else "
+                "in the channel.", f'<form class="settings" method="post" action="/s/{server.id}/weights">{self.hidden(csrf)}{rows}'
                 '<button>Save weights</button></form>'
                 + self.flag_section(server, csrf, "excluded_from_xp", excluded, "Channels that earn no Energy",
                                     "activity"))
@@ -1624,8 +1629,8 @@ class WebApp:
         return (self.settings_form(server, "telemetry", settings, csrf)
                 + f'<form class="inline" method="post" action="/s/{server.id}/run">{self.hidden(csrf, action="report_test")}'
                   '<button class="plain">Post a test report in the audit channel</button></form>'
-                + "<h2>Sector watches</h2><p class='muted'>Count images, videos, messages or voice in one channel or "
-                  "category. They count even in channels left out of the report.</p>"
+                + "<h2>Sector watches" + qtip("Count images, videos, messages or voice in one channel or "
+                                                "category. They count even in channels left out of the report.") + "</h2>"
                 + table("watches", [("Where", None), ("Counts", None), ("", None)], rows, "No watches.", search=False)
                 + add
                 + self.flag_section(server, csrf, "excluded_from_report", excluded, "Left out of the report", "telemetry"))
@@ -1898,15 +1903,14 @@ class WebApp:
                                    ("Perfect", "num"), ("Ciphers paid", "num"), ("", None)],
                         rows, "No rounds yet.", search=False))
 
-    async def tab_welcome(self, server, member, csrf, request) -> str:
+    async def tab_welcome(self, server, member, csrf, request) -> tuple[str, str]:
         settings = await self.bot.db.get_settings(server.id)
         rows = "".join(f"<tr><td><code>{e(p)}</code></td><td>{e(what)}</td></tr>"
                        for p, what in (*WELCOME_PLACEHOLDERS[:3], *SERVER_PAGE_HELP))
         channel = server.get_channel(settings["welcome_channel_id"]) if settings["welcome_channel_id"] else None
         where = f"#{channel.name}" if channel is not None else "the welcome channel"
         preview = welcome_preview(server, settings["welcome_template"])
-        return ('<p class="sub">New members get Rank 1 and this message, which pings only them.</p>'
-                '<div class="split"><div>'
+        return ("New members get Rank 1 and this message, which pings only them.", '<div class="split"><div>'
                 + self.settings_form(server, "welcome", settings, csrf, button="Save welcome")
                 + f'<form class="inline" method="post" action="/s/{server.id}/run">{self.hidden(csrf, action="welcome_test")}'
                   '<button class="plain">Post a test welcome in the audit channel</button></form></div>'

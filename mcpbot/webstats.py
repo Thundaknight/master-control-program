@@ -613,8 +613,8 @@ async def emoji(p: Page, w) -> str:
     unused_html = ("".join(
         f'<span class="chip"><img class="cem" src="{e(stats.emoji_url(x.id, getattr(x, "animated", False)))}" alt="">'
         f':{e(x.name)}:</span>' for x in unused) if unused else '<p class="muted">Every server emoji got used.</p>')
-    return (f'{p.tools()}<h1>Emoji</h1><p class="sub" style="margin:0">Emoji typed in messages and emoji reactions, '
-            "standard and this server's own. Only counts are kept.</p>"
+    return (f'{p.tools()}<h1>Emoji' + w.qtip("Emoji typed in messages and emoji reactions, standard and this "
+                                       "server's own. Only counts are kept.") + "</h1>"
             + kpis([(n1(in_m), "Emoji in messages", delta(in_m, p_in, p.days)),
                     (n1(reac), "Reactions", delta(reac, p_re, p.days)),
                     (n1(len(pairs)), "Different emoji", ""),
@@ -657,8 +657,8 @@ async def channels(p: Page, w) -> str:
                      (n1(r["voice_minutes"] / 60), round(r["voice_minutes"] / 60, 2)), (str(r["people"]), r["people"]),
                      (spark, 0)])
     rows.sort(key=lambda row: -(row[2][1] + row[4][1] * 6))
-    return (f'{p.tools()}<h1>Channels</h1><p class="sub" style="margin:0">Every channel the stats count. Channels left out '
-            "of the Telemetry report (Settings, Telemetry) are left out here too.</p>"
+    return (f'{p.tools()}<h1>Channels' + w.qtip("Every channel the stats count. Channels left out of the Telemetry "
+                                          "report (Settings, Telemetry) are left out here too.") + "</h1>"
             + '<div class="tw" style="margin-top:16px">' + w.table(
                 "sallchannels", [("Channel", "text"), ("Type", "text", "opt"), ("Messages", "num", "n"),
                                  ("Media", "num", "n opt"), ("Voice h", "num", "n"), ("Members", "num", "n opt"),
@@ -702,8 +702,7 @@ async def members(p: Page, w) -> str:
         uid = None
     if uid is not None:
         profile = await member_profile(p, uid)
-    return (f'{p.tools({"member": uid})}<h1>Members</h1><p class="sub" style="margin:0">Search, sort, or click a member '
-            "to see their own stats.</p>" + profile
+    return (f'{p.tools({"member": uid})}<h1>Members' + w.qtip("Search, sort, or click a member to see their own stats.") + "</h1>" + profile
             + '<div class="tw" style="margin-top:16px">' + w.table(
                 "sallmembers", [("Member", "text"), ("Messages", "num", "n"), ("Voice h", "num", "n"),
                                 ("Images", "num", "n opt"), ("GIFs", "num", "n opt"), ("Emoji", "num", "n opt"),
@@ -759,8 +758,6 @@ async def render(bot, guild, view: str, request) -> str:
     if p.first is None:
         note = ('<div class="box">Stats start counting from the day this version of MCP was installed, so these '
                 "pages fill in as people chat and join voice.</div>")
-    elif p.days == 0 or p.first > p.start:
-        note = f'<p class="muted" style="margin:0 0 12px">Stats counted since {p.first.strftime("%b %-d, %Y")}.</p>'
     else:
-        note = ""
+        note = ""                     # "Stats counted since" is a ? beside the sub tabs (web.py)
     return f'<style>{CSS}</style><div id="stats">{note}{body}</div><div id="stip" role="status"></div><script>{JS}</script>'

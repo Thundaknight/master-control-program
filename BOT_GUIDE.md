@@ -6,6 +6,15 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-16, dashboard tidy-up:** the "Each band is one rank" note under the rank band, the "Off:"
+  list of games under Games, and the "Energy earned since midnight" note are gone. The spoiler hint moved
+  into a **?** beside the Games heading. The second stats row is labelled just "Today" (or "Yesterday"
+  before 9 AM), with a **?** that says which Telemetry report it goes into. On the Stats pages, "Stats
+  counted since" moved into a **?** beside the sub tabs, and the notes under the Emoji, Channels and Members
+  titles moved into a **?** beside each title. Under Settings, the notes on Ranks, Energy and Welcome moved
+  into a **?** beside the page title, and the Sector watches note on Telemetry into a **?** beside that
+  heading. No schema change.
+
 - **2026-12-16, editable game posts:** every game page (Decrypt the Grid, Glitch Hunt, Energy Surge, Data
   Heist, Recognizer Patrol, Grid Trivia) has an **Edit text** box under its preview. The whole post is one
   block of text: a first line starting `# ` is the title, `## Name` starts a full-width section and `### Name`

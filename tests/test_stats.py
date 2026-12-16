@@ -126,6 +126,9 @@ def test_stats_tabs_render_with_data():
             text = await resp.text()
             assert resp.status == 200, (path, text)
             assert expect in text, path
+            assert 'class="subrow"' in text and "Stats counted since" in text, path
+        text = await (await client.get(f"/s/{guild.id}/stats_emoji")).text()
+        assert '<h1>Emoji<span class="qtip"' in text and "Only counts are kept." in text
         await client.close()
         await bot.db.close()
     run(go())
