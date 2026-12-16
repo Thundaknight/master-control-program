@@ -269,6 +269,10 @@ box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 -12px 18px rgba(0,0,0,.18
 .gcard h3{margin:0 0 6px;font:600 16px/1.3 var(--hfont)} .gcard h3 a{color:#fff;text-decoration:none} .gcard h3 a:hover{text-decoration:underline}
 .gcard p{margin:4px 0;color:var(--sub);font-size:15px} .gcard code{font-size:14px}
 .gcard details{margin-top:6px} .gcard summary{cursor:pointer;color:var(--link)} .gcard ol{margin:8px 0 0;padding-left:22px} .gcard li{margin:0 0 8px}
+.qtip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-left:8px;vertical-align:middle;border:1px solid var(--edge);border-radius:50%;font:600 12px/1 var(--bfont);letter-spacing:0;text-transform:none;color:var(--sub);-webkit-text-fill-color:var(--sub);background:rgba(255,255,255,.04);cursor:help}
+.qtip:hover,.qtip:focus{color:#fff;-webkit-text-fill-color:#fff;border-color:var(--sub)}
+.qtip::after{content:attr(data-tip);position:absolute;left:-10px;bottom:calc(100% + 8px);width:max-content;max-width:240px;padding:7px 10px;border-radius:6px;background:#1E2126;border:1px solid var(--line);box-shadow:0 8px 20px rgba(0,0,0,.45);font:500 13px/1.35 var(--bfont);color:var(--ink);-webkit-text-fill-color:var(--ink);white-space:normal;text-align:left;opacity:0;pointer-events:none;transition:opacity .12s;z-index:5}
+.qtip:hover::after,.qtip:focus::after{opacity:1}
 .spoiler{display:inline-block;padding:0 6px;border-radius:4px;background:#2B2D31;color:transparent;cursor:pointer;user-select:none;transition:background .12s}
 .spoiler:hover{background:#3A3C42} .spoiler:not(.shown) *{visibility:hidden}
 .spoiler.shown{background:rgba(255,255,255,.08);color:inherit;user-select:text}
@@ -559,6 +563,11 @@ def short_name(guild, uid: Optional[int]) -> str:
     if m is None:
         return f'<span class="muted">left ({uid})</span>' if uid else "—"
     return f'<span title="{e(str(m))}">{e(m.display_name)}</span>'
+
+
+def qtip(text: str) -> str:
+    """A small ? that shows `text` on hover, tap or keyboard focus."""
+    return f'<span class="qtip" tabindex="0" role="note" aria-label="{e(text)}" data-tip="{e(text)}">?</span>'
 
 
 def spoiler(inner_html: str) -> str:
@@ -1218,13 +1227,13 @@ class WebApp:
         before_report = now.time() < clock_time(9, 0)
         report_day = today - timedelta(days=1) if before_report else today
         day = await db.activity_totals(server.id, report_day.isoformat(), report_day.isoformat())
-        day_label = ("Yesterday, in today's 9 AM Telemetry report" if before_report
-                     else "Today so far, in tomorrow's 9 AM Telemetry report")
+        day_label, day_tip = (("Yesterday", "Included in today's 9 AM Telemetry report") if before_report
+                              else ("Today", "To be included in Telemetry report tomorrow"))
 
-        def stat_row(label: str, totals: dict) -> str:
+        def stat_row(label: str, totals: dict, tip: str = "") -> str:
             cells = [("Messages", totals["messages"]), ("In voice", f'{round(totals["voice_minutes"] / 60, 1)} h'),
                      ("Active programs", totals["people"]), ("Active renames", len(active))]
-            return (f'<div class="stats"><p class="when">{e(label)}</p>'
+            return (f'<div class="stats"><p class="when">{e(label)}{qtip(tip) if tip else ""}</p>'
                     + "".join(f"<div><strong>{e(str(v))}</strong><span>{e(t)}</span></div>" for t, v in cells) + "</div>")
         segments = []
         for r in ranks:
@@ -1238,11 +1247,9 @@ class WebApp:
         parts = [f'<p class="muted" style="margin:0 0 6px">Grid status for the last 7 days, Pacific time.</p>'
                  f'<h1>{members} programs on the Grid, {week["people"]} active this week</h1>'
                  f'<div class="spectrum" role="img" aria-label="Members per rank, from Rank 1 up">{"".join(segments)}</div>'
-                 f'<p class="muted" style="margin:0">Each band is one rank, sized by how many members hold it. '
-                 f'Rank {settings["demotion_floor"]} is the demotion floor.</p>'
-                 + stat_row("Last 7 days", week) + stat_row(day_label, day)]
+                 + stat_row("Last 7 days", week) + stat_row(day_label, day, day_tip)]
         parts.append('<div class="split dash"><div><h2>Modules</h2>' + self.dash_modules(server, settings) + "</div>"
-                     "<div><h2>Games</h2>" + await self.dash_games(server, settings, today, rnd) + "</div>"
+                     "<div><h2>Games" + qtip("Click a dark bar to show what it hides.") + "</h2>" + await self.dash_games(server, settings, today, rnd) + "</div>"
                      + await self.dash_rotator(server, ranks, counts, today) + "</div>")
         return "".join(parts)
 
@@ -1285,7 +1292,7 @@ class WebApp:
         db = self.bot.db
         sid = server.id
         day = today.isoformat()
-        cards, off = [], []
+        cards = []
 
         def card(name: str, link: str, lines: list[str]) -> str:
             return (f'<div class="gcard"><h3><a href="/s/{sid}/{link}">{e(name)}</a></h3>'
@@ -1307,8 +1314,6 @@ class WebApp:
                 solved = await db.solved_days(sid, monday.isoformat(), (monday + timedelta(days=6)).isoformat())
                 lines.append(f"Cipher Streak: {len(solved)} of 7 days solved this week.")
             cards.append(card("Decrypt the Grid", "game", lines))
-        else:
-            off.append("Decrypt the Grid")
 
         if settings["glitch_enabled"]:
             posted = [g for g in await db.recent_glitches(sid, 20) if g["day"] == day]
@@ -1321,8 +1326,6 @@ class WebApp:
             if waiting:
                 lines.append("Still to come: " + spoiler(e(", ".join(clock(g["spawn_at"]) for g in waiting))))
             cards.append(card("Glitch Hunt", "glitch", lines or ["No glitches left today."]))
-        else:
-            off.append("Glitch Hunt")
 
         if settings["surge_enabled"]:
             running = await db.open_surges(sid)
@@ -1338,8 +1341,6 @@ class WebApp:
             else:
                 lines = ["No surge running right now."]
             cards.append(card("Energy Surge", "surge", lines))
-        else:
-            off.append("Energy Surge")
 
         if settings["heist_enabled"]:
             open_now = await db.open_heists(sid)
@@ -1354,8 +1355,6 @@ class WebApp:
             else:
                 lines = ["No vault open right now."]
             cards.append(card("Data Heist", "heist", lines))
-        else:
-            off.append("Data Heist")
 
         if settings["recognizer_enabled"]:
             quiz = await db.quiz_for_day(sid, day)
@@ -1369,8 +1368,6 @@ class WebApp:
                          f"{right} of {len(guesses)} guessed right, " + ("revealed." if quiz["closed"]
                                                                           else f"open until {clock(quiz['closes_at'])}.")]
             cards.append(card("Recognizer Patrol", "recognizer", lines))
-        else:
-            off.append("Recognizer Patrol")
 
         if settings["trivia_enabled"]:
             tr = await db.trivia_for_day(sid, day)
@@ -1385,14 +1382,10 @@ class WebApp:
                 qa = "".join(f"<li>{e(q.text)}<br>{spoiler(e(q.choices[q.answer]))}</li>" for q in questions)
                 lines.append(f"<details><summary>Questions and answers</summary><ol>{qa}</ol></details>")
             cards.append(card("Grid Trivia", "trivia", lines))
-        else:
-            off.append("Grid Trivia")
 
         if not cards:
             cards.append('<p class="muted">No games are on.</p>')
-        tail = (f'<p class="muted">Off: {e(", ".join(off))}.</p>' if off else "")
-        hint = '<p class="muted">Click a dark bar to show what it hides.</p>' if "spoiler" in "".join(cards) else ""
-        return "".join(cards) + tail + hint
+        return "".join(cards)
 
     async def dash_rotator(self, server, ranks, counts, today) -> str:
         """Programs by rank, top Energy today and top Cipher Shard holders, turning every 30 seconds."""
@@ -1411,7 +1404,7 @@ class WebApp:
                                                 rank_rows, "No ranks yet.", search=False)),
             ("Top Energy today", "Energy", table("topenergy", [("#", None), ("Program", None), ("Energy", None, "n")],
                                                  energy_rows, "No Energy earned yet today.", search=False)
-             + '<p class="muted">Energy earned since midnight Pacific.</p>'),
+),
             ("Top Cipher Shard holders", "Ciphers", table("topshards", [("#", None), ("Program", None), ("Ciphers", None, "n")],
                                                           shard_rows, "Nobody holds any Cipher Shards yet.", search=False)),
         )

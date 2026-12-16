@@ -285,7 +285,8 @@ def test_dashboard_lists_modules_games_and_rotating_leaders():
         for name in ("Telemetry report", "Glitch Hunt", "Grid Trivia", "Cipher Streak", "Mute", "Decrypt hints"):
             assert f">{name}</a>" in page
         assert '<span class="spoiler"' in page and "<code>CIRCUIT</code>" in page
-        assert "Off: Glitch Hunt, Energy Surge" in page
+        assert "Off: " not in page and "Each band is one rank" not in page
+        assert "Click a dark bar to show what it hides." in page and 'class="qtip"' in page
         assert 'class="rotator" data-every="30"' in page
         assert "Top Energy today" in page and ">42<" in page
         assert "Top Cipher Shard holders" in page and ">77<" in page
