@@ -12,7 +12,9 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
   days are over (midnight Pacific after the last day) instead of waiting for the next surge's post. The
   "Ends" countdown shows that time. The Data Heist post is reworded too ("Pooling Cipher Shards we can
   attempt to overload the vault lock on Friday", and How it works talks about charging the overload; a
-  failed overload "consumes all the Ciphers and the whole vault is lost"). No schema or command change.
+  failed overload "consumes all the Ciphers and the whole vault is lost"). Recognizer Patrol's How to play
+  is now three steps plus a note, and the message's author may now guess on their own quote, but earns no
+  Cipher Shards, can't take the first-right bonus and isn't counted in the reveal. No schema or command change.
 
 - **2026-12-16, dashboard panels:** Modules now lists every module in three groups (Server, Games,
   Rewards), each linking to its page, with a steady light: solid white when on, dark grey when off (the
@@ -331,7 +333,7 @@ the game channel otherwise. Every number below is a setting on its page under **
   split by stake. A failed crack loses the stakes and the vault (Thunder's pick; the page can carry half
   or all of it over instead). A week with no crew closes quietly.
 - **Recognizer Patrol:** on the days ticked on its page (every day by default), at 6 PM Pacific, MCP quotes a random message at least 30 days old and
-  offers four possible authors in a menu. Each member gets one guess, and the author can't guess. A right
+  offers four possible authors in a menu. Each member gets one guess. The author may guess too, but earns no Cipher Shards and can't take the first-right bonus. A right
   guess pays 3 Cipher Shards straight away, plus 2 for the first right answer. After 6 hours the author is
   revealed. Quotes only come from channels the member role (General settings) can see, never the game,
   report, NSFW or no-Energy channels. Messages from bots or opted-out members, or with mentions, links,

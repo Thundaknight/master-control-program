@@ -237,10 +237,7 @@ class RecognizerPatrol(commands.Cog):
             await interaction.response.send_message("This quiz has closed.", ephemeral=True)
             return
         user = interaction.user
-        if user.id == row["author_id"]:
-            await interaction.response.send_message("That one's yours, so you can't guess. No spoilers!",
-                                                    ephemeral=True)
-            return
+        own = user.id == row["author_id"]           # the author may guess, but earns nothing for it
         if choice not in choice_ids(row):
             await interaction.response.send_message("Pick a name from the menu.", ephemeral=True)
             return
@@ -249,7 +246,12 @@ class RecognizerPatrol(commands.Cog):
             await interaction.response.send_message("You've already made your one guess today.", ephemeral=True)
             return
         closes = datetime.fromisoformat(row["closes_at"])
-        if not correct:
+        if own:
+            note = "✅ That's you, nice memory!" if correct else "❌ Not a match... even though it's your own message."
+            await interaction.response.send_message(
+                f"{note} The original author doesn't earn Cipher Shards this time. Keep it secret until the reveal "
+                f"<t:{int(closes.timestamp())}:R>.", ephemeral=True)
+        elif not correct:
             await interaction.response.send_message(
                 f"❌ Not a match. The sender is revealed <t:{int(closes.timestamp())}:R>.", ephemeral=True)
         else:
@@ -290,7 +292,7 @@ class RecognizerPatrol(commands.Cog):
         if not await db.close_quiz(row["id"]):
             return
         guesses = await db.quiz_guesses(row["id"])
-        right = [g["user_id"] for g in guesses if g["correct"]]
+        right = [g["user_id"] for g in guesses if g["correct"] and g["user_id"] != row["author_id"]]
         result = rules.result_line(right, row["first_id"])
         answer = f"It was sent by <@{row['author_id']}>."
         message = await self._own_message(guild, row)

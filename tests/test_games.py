@@ -302,7 +302,8 @@ def test_recognizer_quiz_guesses_and_reveal():
 
         own = interaction(guild, author, quiz["message_id"])
         await cog.guess(own, 5, now=start)
-        assert "yours" in own.response.sent[0]
+        assert "doesn't earn Cipher Shards" in own.response.sent[0]       # the author may guess, unpaid
+        assert (await db.get_member(guild.id, 5) or {"cipher_shards": 0})["cipher_shards"] == 0
         right = interaction(guild, a, quiz["message_id"])
         await cog.guess(right, 5, now=start)
         assert "**5** Cipher Shards" in right.response.sent[0]               # 3 + 2 for the first
