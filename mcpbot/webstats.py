@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
@@ -41,7 +42,7 @@ CSS = """
 .card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:10px;padding:18px 18px 12px;min-width:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 12px 32px rgba(0,0,0,.35)}
 .card>h3{font:600 17px var(--hfont);margin:0;color:#fff}
 .card .hd{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;justify-content:space-between;margin:0 0 4px}
-.card .hd h3{font:600 17px var(--hfont);margin:0;color:#fff}
+.card .hd h3{font:600 17px var(--hfont);margin:0;color:#fff;display:flex;align-items:center} .card .hd h3 .qtip{margin-left:10px}
 .card .hd p{margin:0;font-size:14px;color:var(--muted)}
 .card .hd a{font-size:13px;font-weight:600;color:var(--muted);text-decoration:none} .card .hd a:hover{color:#fff}
 .card table{margin:8px 0 0;box-shadow:none}
@@ -195,8 +196,10 @@ def donut(items: list[tuple[str, float]], unit: str) -> str:
 
 
 def card(title: str, body: str, sub: str = "", link: str = "") -> str:
-    return (f'<div class="card"><div class="hd"><h3>{title}</h3>{f"<p>{sub}</p>" if sub else ""}{link}</div>'
-            f'{body}</div>')
+    """A panel. `sub` (a short note on what it counts) shows as a ? tooltip beside the title."""
+    from .web import qtip                               # web imports this module, so import here
+    tip = qtip(html.unescape(re.sub(r"<[^>]+>", "", sub))) if sub else ""
+    return f'<div class="card"><div class="hd"><h3>{title}{tip}</h3>{link}</div>{body}</div>'
 
 
 def kpis(items: list[tuple]) -> str:

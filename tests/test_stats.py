@@ -129,6 +129,8 @@ def test_stats_tabs_render_with_data():
             assert 'class="subrow"' in text and "Stats counted since" in text, path
         text = await (await client.get(f"/s/{guild.id}/stats_emoji")).text()
         assert '<h1>Emoji<span class="qtip"' in text and "Only counts are kept." in text
+        text = await (await client.get(f"/s/{guild.id}/stats")).text()
+        assert '<h3>Messages per day<span class="qtip"' in text and "<p>Every message in the channels" not in text
         await client.close()
         await bot.db.close()
     run(go())

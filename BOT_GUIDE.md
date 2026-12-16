@@ -6,6 +6,10 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-16, Stats panel tooltips:** the short note beside each Stats panel's title (for example "Every
+  message in the channels the stats count" or "Top six and everyone else") is now a **?** beside the title.
+  No schema change.
+
 - **2026-12-16, dashboard tidy-up:** the "Each band is one rank" note under the rank band, the "Off:"
   list of games under Games, and the "Energy earned since midnight" note are gone. The spoiler hint moved
   into a **?** beside the Games heading. The second stats row is labelled just "Today" (or "Yesterday"
