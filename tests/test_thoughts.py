@@ -151,3 +151,8 @@ def test_status_page_saves_thoughts_and_fixed_message():
         await client.close()
         await bot.db.close()
     run(go())
+
+
+def test_prompt_names_the_server_from_discord():
+    assert "Discord server called Neon Harbor." in thoughts.prompt_for(thoughts.BUILTIN, [], "Neon Harbor")
+    assert "Discord server. Members" in thoughts.prompt_for(thoughts.BUILTIN, [])

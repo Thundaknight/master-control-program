@@ -221,3 +221,17 @@ def test_deleted_temp_voice_channel_still_counts_in_its_category():
         assert (watch.voice_seconds, watch.voice_people) == (7200, 2)
         await bot.db.close()
     run(go())
+
+
+def test_greetings_use_the_servers_own_name():
+    lines = [t.Line("activity", "x", 2)]
+    friday = date(2026, 12, 18)
+    assert t.builtin_quips(lines, friday, "Neon Harbor")["opener"].endswith("Good morning, Neon Harbor.")
+    assert t.builtin_quips(lines, friday, "")["opener"].endswith("Good morning, programs.")
+    assert t.builtin_quips(lines, friday, "**@Bad**`")["opener"].endswith("Good morning, Bad.")
+    openers = {t.builtin_quips(lines, date(2026, 12, 1) + timedelta(days=i), "Neon Harbor")["opener"]
+               for i in range(60)}
+    assert not any("{server}" in o for o in openers)
+    prompt = t.prompt_for(lines, t.Stats(), friday, server="Neon Harbor")
+    assert "called Neon Harbor" in prompt and "greeting Neon Harbor" in prompt
+    assert "community's Discord. The server's theme" in t.prompt_for(lines, t.Stats(), friday)

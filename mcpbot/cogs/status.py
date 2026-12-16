@@ -81,7 +81,7 @@ class BotStatus(commands.Cog):
         yesterday = settings["status_today"]
         thought = None
         if settings["status_ai"]:
-            reply = await gemini_text(thoughts.prompt_for(lines, [yesterday]), label="Status")
+            reply = await gemini_text(thoughts.prompt_for(lines, [yesterday], guild.name), label="Status")
             thought = thoughts.clean_reply(reply)
             if thought is None:
                 log.info("Status: no usable Gemini thought, using the built-in list")

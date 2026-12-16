@@ -82,13 +82,16 @@ def pick_fallback(lines: Sequence[str], day: date, avoid: Optional[str] = None) 
     return random.Random(day.toordinal()).choice(choices)
 
 
-def prompt_for(examples: Sequence[str], avoid: Iterable[str] = ()) -> str:
-    """The Gemini prompt. Only the theme and example thoughts go in, nothing about members."""
+def prompt_for(examples: Sequence[str], avoid: Iterable[str] = (), server: str = "") -> str:
+    """The Gemini prompt. Only the theme, the server's own name and example thoughts go in, nothing about
+    members."""
+    name = " ".join(str(server or "").split())[:100]
+    called = f" called {name}" if name else ""
     shown = "\n".join(f"- {t}" for t in list(examples)[:8])
     skip = [t for t in avoid if t]
     return (
         "You are Master Control Program (MCP), the AI that runs the Grid: a Tron-style digital world that is a "
-        "Discord server called Stormburst Network. Members earn Energy by chatting and talking in voice, climb "
+        f"Discord server{called}. Members earn Energy by chatting and talking in voice, climb "
         "ranks 1 to 10, and win Cipher Shards in games like Decrypt the Grid. Write today's status thought: one "
         "short line Discord shows under MCP's name. Dry, a little smug, playful, safe for work. "
         f"At most {AI_MAX_LEN} characters, no hashtags, no emoji, no quotes around it, no @mentions, no links. "

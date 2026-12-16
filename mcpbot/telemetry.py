@@ -1,4 +1,4 @@
-"""The daily StormBurst Grid Telemetry report: yesterday's activity, written up as a Grid diagnostic.
+"""The daily Telemetry Report: yesterday's activity, written up as a Grid diagnostic.
 
 Ported from Frostgate's Arctic Academy Weather Station (bot/weather.py) and re-themed: the temperature becomes a
 Grid status, guild joins become rank upgrades, and the Decrypt the Grid result is added.
@@ -293,24 +293,33 @@ DAY_QUIPS: tuple[tuple[str, ...], ...] = (
     ("The Grid lit up. Light trails everywhere.", "Energy levels climbing. The Recognizers are taking notes."),
     ("Power surge! The Grid is running hot.", "Overclocked and glowing. Someone check the cooling."),
 )
+# {server} is the server's live Discord name ("programs" when there's none).
 OPENERS = (
-    "Good morning, Stormburst Network. Grid diagnostics complete.",
+    "Good morning, {server}. Grid diagnostics complete.",
     "Greetings, programs. Here is your daily Grid diagnostic.",
-    "Systems online. Good morning, Stormburst Network.",
+    "Systems online. Good morning, {server}.",
     "Rise and compile, programs. Telemetry is in.",
 )
 WEEKDAY_OPENERS = {
     0: "Monday. The Grid reboots, whether you like it or not. Good morning, programs.",
-    4: "It's Friday. Light cycles are fueled and ready. Good morning, Stormburst Network.",
+    4: "It's Friday. Light cycles are fueled and ready. Good morning, {server}.",
 }
 SIGNOFFS = ("End of line.", "See you on the Grid.", "Keep your disc close. End of line.", "Stay in the light. End of line.")
 
 
-def builtin_quips(lines: list[Line], today: date) -> dict[str, str]:
-    """{"opener", "summary", "signoff"}: the same day always gives the same picks."""
+def server_label(name: Any) -> str:
+    """A server's name made safe for a one-line post or prompt: one line, no markdown, mention or link
+    characters, at most 100 characters. Empty when there's nothing usable."""
+    return clean(name, 100)
+
+
+def builtin_quips(lines: list[Line], today: date, server: str = "") -> dict[str, str]:
+    """{"opener", "summary", "signoff"}: the same day always gives the same picks. `server` is the
+    server's Discord name, used in the greetings."""
     rng = random.Random(today.toordinal())
     band = next((line.count for line in lines if line.key == "activity"), 0)
-    opener = WEEKDAY_OPENERS.get(today.weekday()) or rng.choice(OPENERS)
+    opener = (WEEKDAY_OPENERS.get(today.weekday()) or rng.choice(OPENERS)).replace(
+        "{server}", server_label(server) or "programs")
     summary = rng.choice(DAY_QUIPS[min(band, len(DAY_QUIPS) - 1)])
     return {"opener": opener, "summary": summary, "signoff": rng.choice(SIGNOFFS)}
 
@@ -358,14 +367,19 @@ def facts_for_ai(lines: list[Line], stats: Stats, today: date,
     return {"today": f"{today:%A %B} {today.day}", "facts": facts}
 
 
-def prompt_for(lines: list[Line], stats: Stats, today: date, thresholds: tuple[int, ...] = DEFAULT_THRESHOLDS) -> str:
+def prompt_for(lines: list[Line], stats: Stats, today: date, thresholds: tuple[int, ...] = DEFAULT_THRESHOLDS,
+               server: str = "") -> str:
+    """The Gemini prompt. Besides the counts, only the server's own name goes in."""
+    name = server_label(server)
+    called = f" called {name}" if name else ""
+    greet = name or "the server's members"
     return (
         "You write the flavour text for 'Telemetry Report', a daily morning post in a friendly gaming "
-        "community's Discord called Stormburst Network. The server's theme is computer networks and the movie Tron: "
+        f"community's Discord{called}. The server's theme is computer networks and the movie Tron: "
         "members are programs on the Grid, the bot is the Master Control Program. The post reports yesterday's "
         "activity as a Grid diagnostic. The bot lists every number itself.\n"
         "Reply with JSON only, shaped {\"opener\": str, \"summary\": str, \"signoff\": str}.\n"
-        "- opener: one sentence greeting Stormburst Network for the morning, in the Grid's voice.\n"
+        f"- opener: one sentence greeting {greet} for the morning, in the Grid's voice.\n"
         "- summary: one playful sentence under 140 characters about how the day felt, as Grid telemetry. It must fit "
         "the status: a dormant day is dark and still, a power surge is bright and wild.\n"
         "- signoff: a short closing line; 'End of line.' style endings are welcome.\n"
@@ -421,10 +435,10 @@ async def gemini_text(prompt: str, *, temperature: float = 1.0, json_reply: bool
 
 
 async def gemini_quips(lines: list[Line], stats: Stats, today: date, thresholds: tuple[int, ...] = DEFAULT_THRESHOLDS,
-                       session: Optional[aiohttp.ClientSession] = None) -> Optional[dict[str, str]]:
+                       session: Optional[aiohttp.ClientSession] = None, server: str = "") -> Optional[dict[str, str]]:
     if not lines:
         return None
-    text = await gemini_text(prompt_for(lines, stats, today, thresholds), session=session, label="Telemetry")
+    text = await gemini_text(prompt_for(lines, stats, today, thresholds, server), session=session, label="Telemetry")
     if text is None:
         return None
     result = parse_ai(text)

@@ -12,7 +12,11 @@ For a short overview and quick install, see [README.md](README.md); every comman
   installation, usage and a screenshot of the admin page's Stats tab (`docs/images/admin-stats.png`, made
   up names). This guide, `COMMANDS.md`, `.env.example` and `docker-compose.yml`'s comments no longer name
   a particular server, domain or host: setup now says "your domain" and "your reverse proxy". The fixed
-  `/mcp xp exclude` in setup step 3 now reads `/mcp energy exclude`. No code, schema or command change.
+  `/mcp xp exclude` in setup step 3 now reads `/mcp energy exclude`. The bot itself no longer has a server
+  name built in: the Telemetry Report's greetings ("Good morning, <server>."), the Gemini prompts for the
+  report and the daily thought, and the admin page's header and login page all use the server's name as
+  Discord gives it, live. With no name (or, on the login page, with the bot in more than one server) the
+  greeting says "programs" and the page leaves the name out. No schema or command change.
 
 - **2026-12-16, glitch tidy-up and report line:** a Glitch Hunt post is deleted 60 minutes after it's captured
   or fades. "Remove the post after" on the Glitch Hunt page changes that, and 0 keeps posts. The daily
@@ -329,7 +333,7 @@ channel:
   with nothing to say are left out; a day with nothing posts nothing.
 - Every channel MCP can read counts toward the status, except excluded ones and the audit channel.
   Only channels @everyone (or the report's member role) can see are ever named.
-- Gemini writes the opener, a one-line summary and the sign-off. It gets numbers and public channel
+- Gemini writes the opener, a one-line summary and the sign-off. It gets numbers, the server's name and public channel
   names only, never usernames or message text. Without a key, built-in Grid quips are used.
 - The date in the post is a Discord timestamp, so everyone sees it in their own time zone.
 
