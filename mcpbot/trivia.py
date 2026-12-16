@@ -238,11 +238,11 @@ def how_to_play(count: int, seconds: int, reward: int, perfect_bonus: int, close
     timer = f"You have **{seconds} seconds** for each question, so no searching!" if seconds else \
         "There's no timer, but no searching!"
     return (
-        f"1. Press **Start trivia** below. Only you see the questions.\n"
+        "1. Press **Start trivia** below.\n"
         f"2. Answer {count} multiple-choice questions, one at a time. {timer}\n"
-        "3. Once you answer, you can't change it, and you only get one run.\n"
-        f"4. Results post when trivia closes <t:{int(closes.timestamp())}:R>: **{reward}** Cipher Shards for each "
-        f"right answer, and **{perfect_bonus}** more for a perfect score."
+        "3. Once you answer, you can't change it, and you only get one try per run.\n"
+        f"4. Results post when trivia closes <t:{int(closes.timestamp())}:R>\n\n"
+        f"**Rewards:** {reward} Cipher Shards for each right answer, and {perfect_bonus} more for a perfect score."
     )
 
 

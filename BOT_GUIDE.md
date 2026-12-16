@@ -14,7 +14,8 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
   attempt to overload the vault lock on Friday", and How it works talks about charging the overload; a
   failed overload "consumes all the Ciphers and the whole vault is lost"). Recognizer Patrol's How to play
   is now three steps plus a note, and the message's author may now guess on their own quote, but earns no
-  Cipher Shards, can't take the first-right bonus and isn't counted in the reveal. No schema or command change.
+  Cipher Shards, can't take the first-right bonus and isn't counted in the reveal. Grid Trivia's post now opens "It's Trivia Night in the Grid! Can you answer
+  the questions in time?" with a reworded How to play and a Rewards line. No schema or command change.
 
 - **2026-12-16, dashboard panels:** Modules now lists every module in three groups (Server, Games,
   Rewards), each linking to its page, with a steady light: solid white when on, dark grey when off (the

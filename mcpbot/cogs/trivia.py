@@ -53,7 +53,7 @@ def round_embed(row, players: int) -> discord.Embed:
     else:
         embed = discord.Embed(
             title="🧠 Grid Trivia",
-            description=f"{len(questions)} questions have been uploaded to the Grid. How many can you get right?",
+            description="It's Trivia Night in the Grid! Can you answer the questions in time?",
             colour=COLOUR)
         embed.add_field(name="How to play", value=rules.how_to_play(len(questions), row["seconds"], row["reward"],
                                                                     row["perfect_bonus"], closes), inline=False)
