@@ -7,9 +7,14 @@ the winner's rank multiplier (x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7
 Hints come on a clock from the start of the round: the first letter after 2 hours, a clue after 4 hours, the
 last letter after 6 hours and the middle letters, scrambled, after 10 hours. Each hint is its own post in the game channel, removed when the round ends. A round
 stays open until it's solved or the next round starts.
+
+Gemini picks each day's word and clue when that's on (Thunder, 2026-12-16): any word of 5 letters or more, no theme.
+It gets only the length rules and the words to avoid, never anything about members. Its pick has to pass the same checks as an
+admin's word, the word filter and a 90-day repeat check; otherwise the built-in list is used.
 """
 from __future__ import annotations
 
+import json
 import random
 import unicodedata
 from datetime import date, datetime, time, timedelta, tzinfo
@@ -207,6 +212,54 @@ def safe_clue(clue: Optional[str], word: str) -> Optional[str]:
     if not clue or word in flat or (len(word) >= 5 and word[:4] in flat) or "<" in clue or "@" in clue:
         return None
     return clue
+
+
+AI_MIN_LEN = 5          # Gemini's words: any word, 5 letters or more (Thunder, 2026-12-16), up to MAX_LEN
+AI_AVOID = 120          # at most this many recent words go in the prompt
+
+
+def word_prompt(avoid: list[str]) -> str:
+    """The Gemini prompt for the day's word. Only the length rules and the words to skip go in. No theme: any
+    word is allowed (Thunder, 2026-12-16)."""
+    avoid_text = (" Do not pick any of these, they were used recently: " + ", ".join(avoid[:AI_AVOID]) + ".") if avoid else ""
+    return (
+        "Pick today's secret word for a daily word guessing game on a Discord server. Players see only how many "
+        "letters it has, then hints over the day: the first letter, a clue, the last letter and the scrambled middle "
+        f"letters. Any topic is fine. Pick one real English word, {AI_MIN_LEN} to {MAX_LEN} letters, letters A to Z "
+        "only, no spaces or hyphens, no names or brands, family friendly, and fair to guess (most adults know it). "
+        "Surprise us: don't default to the most common choices." + avoid_text +
+        " Also write one short clue for it, under 12 words, that never uses the word, any part of it, or any word "
+        'sharing its first four letters. Reply with JSON only: {"word": "...", "clue": "..."}.'
+    )
+
+
+def parse_word_reply(text: Optional[str], avoid: Iterable[str]) -> Optional[tuple[str, str]]:
+    """Gemini's (WORD, clue), or None when the reply is malformed, the word breaks a rule, is blocked by the word
+    filter or was used recently, or the clue gives it away. Never raises."""
+    if not text:
+        return None
+    text = text.strip()
+    if text.startswith("```"):
+        text = text.strip("`")
+        text = text[text.find("{"):] if "{" in text else text
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    if isinstance(data, list) and data:
+        data = data[0]
+    if not isinstance(data, dict) or not isinstance(data.get("word"), str) or not isinstance(data.get("clue"), str):
+        return None
+    word = data["word"].strip().upper()
+    if valid_word(word) is not None or len(word) < AI_MIN_LEN or word in {normalize(w) for w in avoid}:
+        return None
+    clue = safe_clue(data["clue"], word)
+    if clue is None:
+        return None
+    from .namefilter import blocked_term          # lazy: keeps this module light for the tests that don't need it
+    if blocked_term(word) or blocked_term(clue):
+        return None
+    return word, clue
 
 
 def iso_to_dt(text: str) -> datetime:

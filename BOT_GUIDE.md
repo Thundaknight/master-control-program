@@ -8,6 +8,15 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-16, Gemini picks the Decrypt word:** at noon, before the round posts, Gemini picks the day's word
+  and writes its clue. Any word is allowed, no theme, 5 to 10 letters A to Z. Gemini only gets those rules
+  and the words used in the last 90 days, to skip them, never anything about members. Its pick has to pass
+  the same checks as an admin's word, the rename word filter, the 90-day repeat check and the clue check
+  (the clue can't give the word away). If Gemini isn't set up, can't be reached or answers twice with
+  something unusable, the word comes from the word list as before. Turn it off with **Gemini words** on
+  the Decrypt the Grid page or `/mcp game ai false`. The Plays view's Recent rounds table has a new
+  **From** column (Gemini or Word list), and `/mcp game words` marks Gemini's rounds. Schema v19.
+
 - **2026-12-16, Decrypt the Grid tidies up:** when the noon round posts, MCP deletes the last round's post and
   its "Grid decrypted" post, so the game channel only holds today's round (Cipher Streak posts stay). A post
   that was already deleted by hand is skipped; one MCP can't delete is tried again at the next round.
@@ -344,8 +353,10 @@ channel:
 
 ## Decrypt the Grid and Cipher Shards
 
-- At noon Pacific a round for a word from the list (196 built-in network and Grid words with clues) is
-  posted in the game channel. Words aren't reused for 90 days.
+- At noon Pacific a round is posted in the game channel. Gemini picks the word (any word, 5 to 10
+  letters, no theme) and writes its clue just before it posts. When **Gemini words** is off, Gemini isn't
+  set up, or its answer is unusable, the word comes from the list instead (196 built-in network and Grid
+  words with clues, editable). Words aren't reused for 90 days, whichever way they were picked.
 - The round's post shows only the word's length (one blank per letter), the current reward and a **How
   to play** section. The first and last letters fill in on the post once their hints drop.
 - Press **Transmit guess** and type the word in the window that opens. Every guess gets a reply only the
@@ -540,7 +551,7 @@ doesn't pick up changes).
 | `DISCORD_TOKEN` | (required) | The bot token. |
 | `DB_PATH` | `/data/mcp.db` | Database file inside the container. |
 | `LOG_LEVEL` | `INFO` | Logging detail. |
-| `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, clues for words without one, the rename check, Grid Trivia questions, the daily status thought. |
+| `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, the daily Decrypt word and clue, clues for list words without one, the rename check, Grid Trivia questions, the daily status thought. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model. |
 | `WEB_BASE_URL` | (empty) | The admin page's public address, such as `https://bot.example.com`. The page starts only when all four web variables are set. |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | (empty) | The application's OAuth2 client. |
@@ -557,6 +568,7 @@ doesn't pick up changes).
 | Voice time isn't counting | Voice Energy needs two people in the channel, unmuted and undeafened, not in the AFK channel or an excluded channel. |
 | Stats tab is empty or starts recently | Stats are counted from the day the Stats version was installed; nothing earlier exists. |
 | Emoji or reactions don't show up on Stats | Message Content Intent must be on for emoji in messages; reactions need nothing extra. Excluded channels are left out. |
+| Decrypt words always come from the word list | Is **Gemini words** on (Decrypt the Grid page)? The Plays view's **From** column says where each round's word came from. "Word list" every day means Gemini wasn't reached or its answers didn't pass the checks: check `GEMINI_API_KEY` and the log for `Decrypt word:` and `Decrypt the Grid: no usable word` lines. |
 | Grid Trivia questions always come from the built-in list | The page's Recent rounds table says where each round's questions came from. "Built-in" means Gemini wasn't reached or its answer wasn't usable: check `GEMINI_API_KEY` and the log for `Grid Trivia:` lines. |
 | No Telemetry post | `/mcp report test`. A day with no activity posts nothing. Is the channel set and can MCP post there? |
 | Decrypt the Grid button says "closed" or is greyed out | That round ended; the newest post has the live button. |

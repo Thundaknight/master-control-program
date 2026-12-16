@@ -409,6 +409,14 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
         await audit(self.bot, interaction.guild, interaction.user, "Decrypt the Grid started by hand", details=result)
         await interaction.followup.send(result, ephemeral=True)
 
+    @game.command(name="ai", description="Let Gemini pick each day's word and clue (the word list is the fallback)")
+    async def game_ai(self, interaction: discord.Interaction, enabled: bool):
+        await self.bot.db.set_setting(interaction.guild_id, "decrypt_ai", int(enabled))
+        await audit(self.bot, interaction.guild, interaction.user, "Decrypt the Grid Gemini words", "on" if enabled else "off")
+        text = ("Gemini picks each day's word and clue. The word list is used when Gemini can't answer."
+                if enabled else "Each day's word comes from the word list.")
+        await interaction.response.send_message(text, ephemeral=True)
+
     @game.command(name="addword", description="Add a word (4 to 10 letters) with an optional clue")
     async def game_addword(self, interaction: discord.Interaction, word: str,
                            clue: Optional[app_commands.Range[str, 3, 100]] = None):
@@ -444,14 +452,17 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
             words = await db.list_words(gid)
         cutoff = (grid.local_day() - timedelta(days=rules.REUSE_DAYS)).isoformat()
         fresh = sum(1 for w in words if not w["last_used"] or w["last_used"] < cutoff)
-        lines = [f"{len(words)} words on the list, {fresh} not used in the last {rules.REUSE_DAYS} days.", ""]
+        ai = (await db.get_settings(gid))["decrypt_ai"]
+        lines = [f"{len(words)} words on the list, {fresh} not used in the last {rules.REUSE_DAYS} days.",
+                 "Gemini picks each day's word; the list is the fallback." if ai else "Words come from the list.", ""]
         for r in await db.recent_rounds(gid, 7):
             if not (r["winner_id"] or r["closed"]):
-                lines.append(f"{r['day']}: in progress, {r['guesses']} guesses")
+                lines.append(f"{r['day']}: in progress, {r['guesses']} guesses{' (Gemini)' if r['word_source'] == 'gemini' else ''}")
             elif r["winner_id"]:
-                lines.append(f"{r['day']}: **{r['word']}** by <@{r['winner_id']}> ({r['shards_awarded']} Cipher Shards)")
+                lines.append(f"{r['day']}: **{r['word']}** by <@{r['winner_id']}> ({r['shards_awarded']} Cipher Shards)"
+                             + (" (Gemini)" if r["word_source"] == "gemini" else ""))
             else:
-                lines.append(f"{r['day']}: **{r['word']}**, unsolved")
+                lines.append(f"{r['day']}: **{r['word']}**, unsolved" + (" (Gemini)" if r["word_source"] == "gemini" else ""))
         await interaction.response.send_message("\n".join(lines), ephemeral=True, allowed_mentions=NO_PINGS)
 
     @game.command(name="ciphers", description="Give (or with a negative amount, take) Cipher Shards")

@@ -825,6 +825,9 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
     ],
     "game": [
         ("game_enabled", "Decrypt the Grid", "Post a round every day at noon Pacific.", "bool"),
+        ("decrypt_ai", "Gemini words", "Gemini picks each day's word (any word, 5 to 10 letters) and its clue. It "
+         "only gets the words used in the last 90 days, to skip them. The word list is used when this is off or "
+         "Gemini can't answer.", "bool"),
         ("game_channel_id", "Game channel", "Also where the other games post unless they have their own channel.",
          "post"),
         ("streak_enabled", "Cipher Streak", "Pay everyone at Rank 2 and up when every round from Monday to Sunday "
@@ -1694,7 +1697,8 @@ class WebApp:
         rounds = []
         for r in recent:
             state = member_name(server, r["winner_id"]) if r["winner_id"] else ("unsolved" if r["closed"] else "in progress")
-            rounds.append([(e(r["day"]), r["day"]), (f"<code>{e(r['word'])}</code>", r["word"]), (state, ""),
+            source = {"gemini": "Gemini", "list": "Word list"}.get(r["word_source"] or "", "—")
+            rounds.append([(e(r["day"]), r["day"]), (f"<code>{e(r['word'])}</code>", r["word"]), (source, source), (state, ""),
                            (str(r["guesses"]), r["guesses"]), (str(r["shards_awarded"] or "—"), r["shards_awarded"] or 0)])
         word_rows = [[(f"<code>{e(w['word'])}</code>", w["word"]), (e(w["clue"] or "Gemini writes one"), w["clue"] or ""),
                       (e(w["last_used"] or "never"), w["last_used"] or ""),
@@ -1713,9 +1717,11 @@ class WebApp:
                  + "</nav>")
         if plays:
             return (views + "<h2 style=\"margin-top:8px\">Recent rounds</h2>"
-                    + table("rounds", [("Day", "text"), ("Word", "text"), ("Winner", None), ("Guesses", "num"),
+                    + table("rounds", [("Day", "text"), ("Word", "text"), ("From", "text"), ("Winner", None), ("Guesses", "num"),
                                        ("Ciphers", "num")], rounds, "No rounds yet.", search=False)
-                    + f"<h2>Word list ({len(words)})</h2><p class='muted'>Words aren't reused for 90 days.</p>" + add
+                    + f"<h2>Word list ({len(words)})</h2><p class='muted'>Words aren't reused for 90 days. "
+                    + ("Gemini picks each day's word; this list is the fallback.</p>" if settings["decrypt_ai"]
+                       else "Gemini words are off, so every word comes from this list.</p>") + add
                     + table("words", [("Word", "text"), ("Clue", "text"), ("Last used", "text"), ("", None)], word_rows,
                             "The list is empty; the built-in words load with the first round."))
         return (views + self.with_preview(

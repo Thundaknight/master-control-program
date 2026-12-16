@@ -350,3 +350,63 @@ def test_guess_counts_are_per_member_and_the_phrase_reads_well():
     assert rules.guesses_phrase(4) == " in **4** guesses"
     assert "decrypted **GRID** on the first guess!" in cog.winner_embed("<@1>", "GRID", 1, 1).description
     assert "decrypted **GRID**!" in cog.winner_embed("<@1>", "GRID", 1).description
+
+
+def test_gemini_word_reply_is_checked():
+    good = '{"word": "Lantern", "clue": "Carried to light a dark path"}'
+    assert rules.parse_word_reply(good, []) == ("LANTERN", "Carried to light a dark path")
+    assert rules.parse_word_reply("```json\n" + good + "\n```", []) == ("LANTERN", "Carried to light a dark path")
+    assert rules.parse_word_reply(good, ["lantern"]) is None                               # used in the last 90 days
+    assert rules.parse_word_reply('{"word": "GRID", "clue": "A network of lines"}', []) is None   # under 5 letters
+    assert rules.parse_word_reply('{"word": "ICE CREAM", "clue": "Cold dessert"}', []) is None
+    assert rules.parse_word_reply('{"word": "EXTRAORDINARY", "clue": "Very unusual"}', []) is None  # over 10
+    assert rules.parse_word_reply('{"word": "LANTERN", "clue": "A lantern, obviously"}', []) is None  # gives it away
+    assert rules.parse_word_reply('{"word": "LANTERN"}', []) is None
+    assert rules.parse_word_reply("not json", []) is None
+    assert rules.parse_word_reply(None, []) is None
+    prompt = rules.word_prompt(["CIPHER", "PIXEL"])
+    assert "CIPHER, PIXEL" in prompt and "5 to 10" in prompt
+
+
+def test_round_uses_gemini_word_and_falls_back_to_the_list(monkeypatch):
+    calls = []
+
+    async def gemini(prompt, **kw):
+        calls.append(prompt)
+        return '{"word": "LANTERN", "clue": "Carried to light a dark path"}'
+
+    async def go():
+        bot, guild, channel, game = await setup_game()
+        monkeypatch.setattr(cog, "gemini_text", gemini)
+        result = await game.start_round(guild, today=date(2026, 12, 11))
+        assert "Gemini" in result
+        rnd = await bot.db.round_for_day(guild.id, "2026-12-11")
+        assert (rnd["word"], rnd["clue"], rnd["word_source"]) == ("LANTERN", "Carried to light a dark path", "gemini")
+        # The next day Gemini repeats itself twice, so the list is used, and yesterday's word was in the prompt.
+        await game.start_round(guild, today=date(2026, 12, 12))
+        assert len(calls) == 3 and "LANTERN" in calls[-1]
+        rnd = await bot.db.round_for_day(guild.id, "2026-12-12")
+        assert (rnd["word"], rnd["word_source"]) == ("CIPHER", "list")
+        # Turned off: Gemini isn't asked.
+        await bot.db.set_setting(guild.id, "decrypt_ai", 0)
+        await game.start_round(guild, today=date(2026, 12, 13))
+        assert len(calls) == 3
+        await bot.db.close()
+    run(go())
+
+
+def test_no_gemini_key_uses_the_list_without_retrying(monkeypatch):
+    calls = []
+
+    async def no_gemini(prompt, **kw):
+        calls.append(prompt)
+        return None
+
+    async def go():
+        bot, guild, channel, game = await setup_game()
+        monkeypatch.setattr(cog, "gemini_text", no_gemini)
+        await game.start_round(guild, today=date(2026, 12, 11))
+        rnd = await bot.db.round_for_day(guild.id, "2026-12-11")
+        assert (rnd["word"], rnd["word_source"]) == ("CIPHER", "list") and len(calls) == 1
+        await bot.db.close()
+    run(go())
