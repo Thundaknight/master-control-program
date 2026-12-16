@@ -5,10 +5,11 @@ number of hours in voice. The goal type alternates each week by default. Progres
 minutes that earn Energy, so cooldowns and channels that earn no Energy apply here too.
 
 If the server reaches the goal, everyone who earned at least the "active" amount of Energy that week gets the payout
-in Cipher Shards, paid when the week closes (at the next surge's post), so people active late in the week count too.
+in Cipher Shards, paid the moment the surge ends (midnight Pacific after its seventh day), so people active late in the
+week count too.
 
 The admin picks the day the surge week starts and the hour it posts (Monday at 9 AM Pacific by default). The week
-counts that day and the six after it, and closes when the next surge posts.
+counts that day and the six after it, and closes (and pays) at the end of the seventh day.
 """
 from __future__ import annotations
 
@@ -26,6 +27,11 @@ BAR_CELLS = 20
 def posts_at(start: date, hour: int, zone: tzinfo) -> datetime:
     """When the surge for the week starting on `start` posts."""
     return datetime.combine(start, time(hour), tzinfo=zone)
+
+
+def ends_at(start: date, zone: tzinfo) -> datetime:
+    """When the surge that started on `start` ends and pays: midnight at the end of its seventh day."""
+    return datetime.combine(last_day(start) + timedelta(days=1), time(0), tzinfo=zone)
 
 
 def current_start(now: datetime, start_day: int, hour: int, zone: tzinfo) -> date:
@@ -154,10 +160,10 @@ def how_it_works(kind: str, payout: int, min_energy: int, start: Optional[date] 
     goal = "both goals" if kind == "both" else "the goal"
     end = f"by the end of {DAY_NAMES[last_day(start).weekday()]}" if start else "by the end of the week"
     return (
-        f"1. The whole server works together. Every one of your {what} this week counts.\n"
-        f"2. If the server hits {goal} {end}, everyone who earned at least **{min_energy}** Energy this "
+        f"1. Working together, we need to generate Energy to collect. Every one of your {what} this week counts.\n"
+        f"2. If the Grid hits {goal} {end}, everyone who earned at least **{min_energy}** Energy this "
         f"week gets **{payout}** Cipher Shards.\n"
-        "3. Payouts land when next week's surge posts."
+        "3. Payouts land when the surge subsides."
     )
 
 

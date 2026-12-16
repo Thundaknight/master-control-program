@@ -6,6 +6,12 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-16, Energy Surge wording and payout time:** the surge post has new text ("Energy is surging
+  through the Grid, we need to collect it. Reach 40 voice hours between Dec 14 to 20.", and a reworded How it
+  works ending "Payouts land when the surge subsides."). A surge now ends and pays out the moment its seven
+  days are over (midnight Pacific after the last day) instead of waiting for the next surge's post. The
+  "Ends" countdown shows that time. No schema or command change.
+
 - **2026-12-16, dashboard panels:** Modules now lists every module in three groups (Server, Games,
   Rewards), each linking to its page, with a steady light: solid white when on, dark grey when off (the
   old flashing is gone). Beside it, a Games panel shows today's state of each game that's on (Decrypt word,
@@ -311,8 +317,8 @@ the game channel otherwise. Every number below is a setting on its page under **
   default), a goal for the next seven days posts. It alternates between messages (500) and voice hours (40),
   or can be fixed to one of them or to **both** (both goals in the same week). It counts only activity that
   earns Energy, so cooldowns and no-Energy channels apply. The post updates every 10 minutes and the channel
-  hears when the goal is hit. At the next surge's post, if the goal was hit, everyone who earned at least 20
-  Energy that week gets 10 Cipher Shards. The page shows the last four weeks' averages to help pick goals. Moving the
+  hears when the goal is hit. The surge ends at midnight Pacific after its seventh day, and right then, if the
+  goal was hit, everyone who earned at least 20 Energy that week gets 10 Cipher Shards. The page shows the last four weeks' averages to help pick goals. Moving the
   start day lets the running surge finish its seven days, and the new schedule starts after it. With a
   **Random** start day, each surge runs seven days and the next starts on a random day up to six days
   after it closes (shown only on the admin page).

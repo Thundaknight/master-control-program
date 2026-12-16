@@ -151,13 +151,17 @@ def test_surge_posts_tracks_and_pays_the_active_members():
         assert "goal reached" in channel.messages[row["message_id"]].embed.title
         assert any(getattr(m, "title", "") == "⚡ Surge goal reached!" for m in channel.sent)
 
-        await cog.tick(guild, now=local(2026, 12, 21, 9, 5).astimezone(timezone.utc))
+        await cog.tick(guild, now=local(2026, 12, 20, 23, 55).astimezone(timezone.utc))
+        assert (await db.get_surge(row["id"]))["closed"] == 0                # still running late Sunday
+        await cog.tick(guild, now=local(2026, 12, 21, 0, 5).astimezone(timezone.utc))
         row = await db.get_surge(row["id"])
-        assert row["closed"] == 1 and row["paid_count"] == 1
+        assert row["closed"] == 1 and row["paid_count"] == 1                 # paid right when the surge ends
+        assert await db.surge_for_week(guild.id, "2026-12-21") is None      # next one still waits for 9 AM
         assert (await db.get_member(guild.id, 7))["cipher_shards"] == 10
         assert (await db.get_member(guild.id, 8))["cipher_shards"] == 0
         assert (await db.get_member(guild.id, 9))["cipher_shards"] == 0
         assert "complete" in channel.messages[row["message_id"]].embed.title
+        await cog.tick(guild, now=local(2026, 12, 21, 9, 5).astimezone(timezone.utc))
         assert await db.surge_for_week(guild.id, "2026-12-21") is not None    # the next week's surge posted
         await db.close()
     run(go())
@@ -407,6 +411,8 @@ def test_surge_schedule_rules():
     assert surge.kind_for_week("both", date(2026, 12, 14)) == "both"
     assert "both goals" in surge.how_it_works("both", 10, 20, date(2026, 12, 17))
     assert "by the end of Wednesday" in surge.how_it_works("voice", 10, 20, date(2026, 12, 17))
+    assert "when the surge subsides" in surge.how_it_works("voice", 10, 20, date(2026, 12, 14))
+    assert surge.ends_at(date(2026, 12, 14), zone) == datetime(2026, 12, 21, 0, tzinfo=zone)
 
 
 def test_surge_on_a_thursday_evening_with_both_goals():

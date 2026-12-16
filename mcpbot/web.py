@@ -781,8 +781,8 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("surge_start_day", "Start day", "The surge week runs from this day to the day before it next week. Random: "
          "each surge still runs seven days, and the next one starts on a random day in the week after.",
          "weekday_random"),
-        ("surge_hour", "Post hour", "Pacific, 0 to 23. 9 means 9 AM. The surge posts then, and last week's closes "
-         "and pays out.", "int:0:23"),
+        ("surge_hour", "Post hour", "Pacific, 0 to 23. 9 means 9 AM. The surge posts then. It ends, and pays out "
+         "if the goal was hit, at midnight after its seventh day.", "int:0:23"),
         ("surge_kind", "Goal", "alternate switches between messages and voice hours each week; both needs both goals "
          "in the same week.",
          "choice:" + "|".join(surge_rules.SETTING_KINDS)),
@@ -1334,7 +1334,7 @@ class WebApp:
                 goals = surge_rules.goals_for(cur["kind"], cur["target"], cur["voice_target"])
                 lines = [f"{e(surge_rules.amount_text(u, progress.get(u, 0)))} of {e(surge_rules.goal_text(u, t))} "
                          f"({surge_rules.percent(progress.get(u, 0), t)}%)" for u, t in goals.items()]
-                lines.append("Goal hit, pays at the next surge." if cur["hit_at"] else f"Pays {cur['payout']} Ciphers if hit.")
+                lines.append("Goal hit, pays when the surge ends." if cur["hit_at"] else f"Pays {cur['payout']} Ciphers if hit.")
             else:
                 lines = ["No surge running right now."]
             cards.append(card("Energy Surge", "surge", lines))
@@ -1713,8 +1713,8 @@ class WebApp:
                                  "How a new surge looks when it posts, with today's goal settings. The bars fill as "
                                  "the week goes on.", channel_key="surge_channel_id", settings=settings))
                 + now_text + avg
-                + "<p class='muted'>Goal changes apply from the next surge. Payouts are made when the next surge "
-                  "posts. If you move the start day, the surge already running finishes its seven days first, "
+                + "<p class='muted'>Goal changes apply from the next surge. Payouts are made the moment a surge "
+                  "ends (midnight Pacific after its seventh day), if it hit its goal. If you move the start day, the surge already running finishes its seven days first, "
                   "and the new schedule starts after it.</p><h2>Recent surges</h2>"
                 + table("surges", [("Week of", "text"), ("Goal", None), ("Result", None), ("Payout", "num")], rows,
                         "No surges yet.", search=False))
