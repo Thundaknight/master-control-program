@@ -40,7 +40,7 @@ from . import glitch as glitch_rules
 from . import heist as heist_rules
 from . import surge as surge_rules
 from . import trivia as trivia_rules
-from . import grid, namefilter, posttext, webstats
+from . import grid, namefilter, posttext, thoughts, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
                      rank_role_name, render_welcome)
 from .cogs.decrypt import round_embed
@@ -78,14 +78,14 @@ TABS = (("dashboard", "Dashboard"), ("stats", "Overview"), ("stats_messages", "M
         ("stats_media", "Media"), ("stats_emoji", "Emoji"), ("stats_channels", "Channels"), ("stats_members", "Members"),
         ("ranks", "Ranks"), ("members", "Members"), ("activity", "Energy"),
         ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("glitch", "Glitch Hunt"), ("surge", "Energy Surge"),
-        ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("welcome", "Welcome"), ("rewards", "Rewards"),
+        ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("welcome", "Welcome"), ("status", "Bot status"), ("rewards", "Rewards"),
         ("settings", "General"), ("audit", "Audit log"))
 # The top bar: (key, label, pages under it). A group's link opens its first page, which shows a sub tab bar.
 NAV = (("dashboard", "Dashboard", ()),
        ("stats", "Stats", ("stats", "stats_messages", "stats_voice", "stats_media", "stats_emoji", "stats_channels",
                            "stats_members")),
        ("members", "Members", ()), ("games", "Games", ("game", "glitch", "surge", "heist", "recognizer", "trivia")),
-       ("config", "Settings", ("ranks", "activity", "telemetry", "welcome", "rewards", "settings")),
+       ("config", "Settings", ("ranks", "activity", "telemetry", "welcome", "status", "rewards", "settings")),
        ("audit", "Audit log", ()))
 
 
@@ -312,6 +312,12 @@ button.chip:hover{border-color:var(--accent);filter:none;color:var(--ink)}
 .dbtn.danger{background:#DA373C}
 .dselect{display:flex;justify-content:space-between;align-items:center;max-width:400px;min-height:40px;margin-top:8px;padding:0 12px;background:#1E1F22;border:1px solid #1A1B1E;border-radius:4px;color:#949BA4;font:15px system-ui,sans-serif}
 .embed blockquote{margin:4px 0;padding-left:12px;border-left:4px solid #4E5058}
+.mlist{display:flex;align-items:center;gap:12px;max-width:340px;padding:10px 14px;background:#2B2D31;border-radius:8px;font-family:system-ui,sans-serif}
+.mlist .av{width:36px;height:36px;border-radius:50%;background:var(--metal);flex:none}
+.mwho{min-width:0} .mwho b{color:#4FC3F7;font-weight:600} .mlist .app{margin-left:6px;padding:0 5px;border-radius:3px;background:#5865F2;color:#fff;font-size:11px;font-weight:700;vertical-align:1px}
+.mlist .thought{color:#B5BAC1;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+textarea.thoughts{min-height:500px;white-space:pre;overflow-x:auto} .field:has(textarea.thoughts){grid-template-columns:1fr}
+input[type=datetime-local]{width:100%;max-width:260px;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--edge);background:var(--field);color:var(--ink);font:16px var(--bfont);box-shadow:inset 0 2px 4px rgba(0,0,0,.4)}
 .discord b{color:var(--accent)} .discord p{margin:4px 0 0;white-space:pre-line;font-family:system-ui,sans-serif}
 @media (min-width:900px){nav.tabs{flex-wrap:wrap;overflow:visible}}
 @media (min-width:1400px){
@@ -790,6 +796,7 @@ GAME_TABS = {"decrypt": "game", "glitch": "glitch", "surge": "surge", "heist": "
 REWARD_VIEWS = (("shop", "Shop"), ("rename", "Rename"), ("mute", "Mute"), ("shield", "Shield"), ("hint", "Decrypt hint"),
                 ("gift", "Gift"))
 SECTION_PAGES = {f"reward_{key}": f"rewards?view={key}" for key, _ in REWARD_VIEWS}
+SECTION_PAGES["status_fixed"] = "status"
 # kinds: post (text channel MCP posts in), channel (any channel), category (a category MCP makes channels in), role, bool, int:low:high, choice:a|b, text, thresholds
 SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
     "settings": [
@@ -904,6 +911,19 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("trivia_perfect_bonus", "Perfect score bonus", "Extra Cipher Shards for getting every question right.",
          "int:0:1000"),
     ],
+    "status": [
+        ("status_enabled", "Daily thought", "Show a thought under MCP's name in the member list. A new one every day "
+         "just after midnight Pacific.", "bool"),
+        ("status_ai", "Gemini thoughts", "Gemini writes each day's thought. Gemini only gets the server's theme and a "
+         "few of the thoughts below, never names or messages.", "bool"),
+        ("status_fallbacks", "Built-in thoughts", "One per line, up to 128 characters each. MCP picks one at random "
+         "when Gemini is off or can't answer. Empty the box to bring back the 20 built-in ones.", "thoughts"),
+    ],
+    "status_fixed": [
+        ("status_fixed", "Fixed message", "Shown instead of the daily thought. Empty it to go back to the daily "
+         "thought.", "status_line"),
+        ("status_fixed_until", "Ends", "Pacific time. When it ends, the daily thought comes back.", "until"),
+    ],
     "reward_shop": [
         ("shop_channel_id", "Shop channel", "Where the shop post goes. Press Post shop after picking one.", "post"),
         ("rename_channel_id", "Announcement channel", "Where renames, mutes, shields and gifts are announced. Empty "
@@ -978,6 +998,15 @@ def control(guild, key: str, kind: str, value) -> str:
         return f'<textarea name="{key}" maxlength="1800">{e(value or DEFAULT_WELCOME)}</textarea>'
     if kind == "thresholds":
         return f'<input class="text" name="{key}" value="{e(str(value or ""))}" maxlength="40">'
+    if kind == "thoughts":
+        return (f'<textarea name="{key}" rows="20" class="thoughts">'
+                f'{e(chr(10).join(thoughts.fallbacks(value)))}</textarea>')
+    if kind == "status_line":
+        return (f'<input class="text" name="{key}" value="{e(value or "")}" maxlength="{thoughts.MAX_LEN}" '
+                'placeholder="none">')
+    if kind == "until":
+        return (f'<span class="row"><input type="datetime-local" name="{key}" value="{thoughts.local_input(value)}">'
+                + checkbox(f"{key}_forever", value is None, "Forever") + "</span>")
     raise ValueError(kind)
 
 
@@ -1038,6 +1067,15 @@ def parse_value(guild, kind: str, raw: Optional[str]) -> Any:
         return None if not raw or raw == DEFAULT_WELCOME else raw
     if kind == "thresholds":
         return ",".join(str(n) for n in parse_thresholds(raw))
+    if kind == "thoughts":
+        return thoughts.store_lines(thoughts.parse_lines(raw))
+    if kind == "status_line":
+        line = thoughts.one_line(raw)
+        if len(line) > thoughts.MAX_LEN:
+            raise ValueError(f"Keep it to {thoughts.MAX_LEN} characters (Discord's limit).")
+        return line or None
+    if kind == "until":
+        return thoughts.parse_until(raw)
     raise ValueError(kind)
 
 
@@ -1321,7 +1359,8 @@ class WebApp:
         sid = server.id
         groups = (
             ("Server", (("Telemetry report", "report_enabled", "report_channel_id", "telemetry"),
-                        ("Welcome messages", "welcome_enabled", "welcome_channel_id", "welcome"))),
+                        ("Welcome messages", "welcome_enabled", "welcome_channel_id", "welcome"),
+                        ("Daily thought", "status_enabled", "", "status"))),
             ("Games", (("Decrypt the Grid", "game_enabled", "game_channel_id", "game"),
                        ("Cipher Streak", "streak_enabled", "game_channel_id", "game"),
                        ("Glitch Hunt", "glitch_enabled", "game_channel_id", "glitch"),
@@ -1341,6 +1380,7 @@ class WebApp:
             for label, flag, channel_key, link in items:
                 on = bool(settings[flag])
                 where = (channel_name(server, settings[channel_key]) if channel_key
+                         else '<span class="muted">member list</span>' if channel_key == ""
                          else '<span class="muted">shop post</span>')
                 if channel_key in ("surge_channel_id", "heist_channel_id", "recognizer_channel_id", "trivia_channel_id") \
                         and not settings[channel_key]:
@@ -1920,6 +1960,35 @@ class WebApp:
                 '<details><summary><strong>Placeholders</strong> (Server Hub, Events and Members have no link '
                 f'Discord lets bots post)</summary><table>{rows}</table></details></div></div>')
 
+    async def tab_status(self, server, member, csrf, request) -> tuple[str, str]:
+        settings = await self.bot.db.get_settings(server.id)
+        fixed = thoughts.fixed_active(settings["status_fixed"], settings["status_fixed_until"])
+        today = settings["status_today"] if settings["status_day"] == grid.local_day().isoformat() else None
+        now_text = thoughts.showing(settings)
+        if not settings["status_enabled"]:
+            state = "Off: MCP shows no thought."
+        elif fixed:
+            until = settings["status_fixed_until"]
+            state = "Showing the fixed message " + (f"until {pacific(until)} Pacific." if until else "forever.")
+        elif today:
+            state = "Showing today's thought."
+        else:
+            state = "Today's thought is picked within a minute."
+        line = now_text or (today if not settings["status_enabled"] else None) or thoughts.BUILTIN[0]
+        preview = ('<div class="mlist"><div class="av"></div><div class="mwho"><b>Master Control Program</b>'
+                   '<span class="app">APP</span><div class="thought">' + e(line) + '</div></div></div>')
+        today_note = (f'<p class="muted">Today\'s thought: &ldquo;{e(today)}&rdquo;.</p>' if today and fixed else "")
+        return ("The short line under MCP's name in the member list, like a custom status. Discord only shows it "
+                "while MCP is online.",
+                '<div class="split"><div>'
+                + self.settings_form(server, "status", settings, csrf, button="Save daily thought")
+                + f'<form class="inline" method="post" action="/s/{server.id}/run">{self.hidden(csrf, action="status_new")}'
+                  '<button class="plain">Pick a new thought for today</button></form>'
+                + '<h2>Fixed message</h2>'
+                + self.settings_form(server, "status_fixed", settings, csrf, button="Save fixed message")
+                + '</div><div><h2 style="margin-top:0">Preview in the member list</h2>' + preview
+                + f'<p class="muted">{e(state)}</p>' + today_note + '</div></div>')
+
     async def tab_rewards(self, server, member, csrf, request) -> str:
         view = request.query.get("view", "shop")
         if view not in dict(REWARD_VIEWS):
@@ -2072,6 +2141,9 @@ class WebApp:
             raw = form.get(key)
             if kind == "days":       # one checkbox per weekday, named key_0 (Monday) to key_6
                 raw = ",".join(str(i) for i in range(7) if form.get(f"{key}_{i}"))
+            if kind == "until":      # a date-time box and a Forever tick; no fixed message needs no end
+                if form.get(f"{key}_forever") or not (form.get("status_fixed") or "").strip():
+                    raw = "forever"
             try:
                 value = parse_value(server, kind, raw)
             except ValueError as exc:
@@ -2115,6 +2187,10 @@ class WebApp:
             note = await cog.refresh_shop(server) if cog else None
             if note:
                 msg += " " + note
+        if changed and section in ("status", "status_fixed"):
+            cog = self.bot.get_cog("BotStatus")
+            if cog is not None:
+                await cog.tick()
         if problems:
             raise self._back(server, page, msg + " Not saved: " + " ".join(problems), bad=True)
         raise self._back(server, page, msg)
@@ -2384,6 +2460,13 @@ class WebApp:
                 raise self._back(server, "welcome", "Set an audit channel first: the test is posted there.", bad=True)
             await cog.send_welcome(member, channel=channel, test=True)
             raise self._back(server, "welcome", f"Posted a test welcome in #{channel.name}, with you as the new member.")
+        if action == "status_new":
+            cog = self.bot.get_cog("BotStatus")
+            if cog is None:
+                raise self._back(server, "status", "The status module isn't loaded.", bad=True)
+            result = await cog.refresh(server)
+            await self.log(server, member, "Status thought changed by hand", details=result)
+            raise self._back(server, "status", result)
         if action == "shop_post":
             cog = self.bot.get_cog("Rewards")
             if cog is None:

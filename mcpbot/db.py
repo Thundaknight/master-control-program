@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -616,9 +616,22 @@ ALTER TABLE settings ADD COLUMN post_recognizer TEXT;
 ALTER TABLE settings ADD COLUMN post_trivia TEXT;
 """
 
+# v16: MCP's status thought (Thunder, 2026-12-16): the line under its name in the member list. One a day, from Gemini
+# or the editable list (status_fallbacks, NULL = the 20 built-in ones); status_today and status_day keep the day's
+# pick so a restart doesn't change it. status_fixed shows instead until status_fixed_until (UTC), NULL = forever.
+_SCHEMA_V16 = """
+ALTER TABLE settings ADD COLUMN status_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN status_ai INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE settings ADD COLUMN status_fallbacks TEXT;
+ALTER TABLE settings ADD COLUMN status_today TEXT;
+ALTER TABLE settings ADD COLUMN status_day TEXT;
+ALTER TABLE settings ADD COLUMN status_fixed TEXT;
+ALTER TABLE settings ADD COLUMN status_fixed_until TEXT;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
-              13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15}
+              13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -722,6 +735,13 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "post_heist": None,
     "post_recognizer": None,
     "post_trivia": None,
+    "status_enabled": 0,
+    "status_ai": 1,
+    "status_fallbacks": None,
+    "status_today": None,
+    "status_day": None,
+    "status_fixed": None,
+    "status_fixed_until": None,
 }
 SETTINGS_EDITABLE = set(SETTINGS_DEFAULTS)
 

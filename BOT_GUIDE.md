@@ -6,6 +6,17 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-16, bot status thought:** MCP can show a short "thought" under its name in the member list (a
+  Discord custom status). Turn it on under **Settings, Bot status**. Each day just after midnight Pacific
+  it picks a new one: Gemini writes it when **Gemini thoughts** is on (Gemini only gets the server's theme
+  and a few example thoughts, never names or messages), otherwise or when Gemini can't answer, MCP picks
+  one at random from the **Built-in thoughts** box (20 to start, one per line, all editable; empty the box
+  to get the 20 back). The day's pick is kept, so a restart doesn't change it. **Pick a new thought for
+  today** swaps it right away. A **Fixed message** shows instead of the daily thought until its end time
+  (Pacific) or forever; when it ends, the daily thought comes back. The page has a member-list preview.
+  The status is one per bot, so with more than one server the first with the thought on decides it.
+  Schema v16 (`status_*` settings columns). No command change.
+
 - **2026-12-16, dashboard tidy-up:** the "Each band is one rank" note under the rank band, the "Off:"
   list of games under Games, and the "Energy earned since midnight" note are gone. The spoiler hint moved
   into a **?** beside the Games heading. The second stats row is labelled just "Today" (or "Yesterday"
@@ -425,7 +436,7 @@ the game channel otherwise. Every number below is a setting on its page under **
 the MCP admin role (picked under Settings, General by an Administrator). Top tabs: Dashboard, Stats
 (sub tabs: Overview, Messages, Voice, Media, Emoji, Channels, Members; see below), Members
 (set rank, upkeep hold, shards), Games (sub tabs: Decrypt the Grid, Glitch Hunt, Energy Surge, Data Heist,
-Recognizer Patrol, Grid Trivia), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Rewards with its own
+Recognizer Patrol, Grid Trivia), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Bot status (the daily thought under MCP's name), Rewards with its own
 Shop, Rename, Mute, Shield, Decrypt hint and Gift tabs (Rename has the filter tester, terms and active renames),
 and General) and Audit log.
 Page addresses didn't change, so old bookmarks still work. Every change is audit-logged with "(via the
@@ -497,7 +508,7 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 | `DISCORD_TOKEN` | (required) | The bot token. |
 | `DB_PATH` | `/data/mcp.db` | Database file inside the container. |
 | `LOG_LEVEL` | `INFO` | Logging detail. |
-| `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, clues for words without one, the rename check, Grid Trivia questions. |
+| `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, clues for words without one, the rename check, Grid Trivia questions, the daily status thought. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model. |
 | `WEB_BASE_URL` | (empty) | `https://mcp.stormburst.net`. The page starts only when all four web variables are set. |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | (empty) | The application's OAuth2 client. |
@@ -517,6 +528,7 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 | Grid Trivia questions always come from the built-in list | The page's Recent rounds table says where each round's questions came from. "Built-in" means Gemini wasn't reached or its answer wasn't usable: check `GEMINI_API_KEY` and the log for `Grid Trivia:` lines. |
 | No Telemetry post | `/mcp report test`. A day with no activity posts nothing. Is the channel set and can MCP post there? |
 | Decrypt the Grid button says "closed" or is greyed out | That round ended; the newest post has the live button. |
+| No thought under MCP's name | Settings, Bot status: is Daily thought on? Discord only shows it while MCP is online, and the member list can take a minute to update. A thought from the built-in list every day means Gemini wasn't reached: check `GEMINI_API_KEY` and the log for `Status:` lines. |
 | Old Decrypt hints didn't disappear | MCP deletes only the hints it saved. If a hint was posted but couldn't be saved (rare), delete it by hand. |
 | No glitch, surge, vault or quiz appears | Is it turned on under **Games**, and is its channel (or the game channel) set? Each page has a button to start it now. Glitch times are drawn at the start of the day, so turning it on mid-day only uses times still left. |
 | Recognizer Patrol says no message was found | It needs channels the member role can see with messages at least 30 days old, and MCP needs Read Message History there. Lower the age on its page if the server is new. |
