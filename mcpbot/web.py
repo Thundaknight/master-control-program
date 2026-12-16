@@ -26,7 +26,7 @@ import re
 import secrets
 import time
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from datetime import time as clock_time
 from typing import Any, Optional
 from urllib.parse import quote, urlencode
@@ -273,6 +273,9 @@ box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 -12px 18px rgba(0,0,0,.18
 .qtip:hover,.qtip:focus{color:#fff;-webkit-text-fill-color:#fff;border-color:var(--sub)}
 .qtip::after{content:attr(data-tip);position:absolute;left:-10px;bottom:calc(100% + 8px);width:max-content;max-width:240px;padding:7px 10px;border-radius:6px;background:#1E2126;border:1px solid var(--line);box-shadow:0 8px 20px rgba(0,0,0,.45);font:500 13px/1.35 var(--bfont);color:var(--ink);-webkit-text-fill-color:var(--ink);white-space:normal;text-align:left;opacity:0;pointer-events:none;transition:opacity .12s;z-index:5}
 .qtip:hover::after,.qtip:focus::after{opacity:1}
+.qtip.down::after{bottom:auto;top:calc(100% + 8px)}
+h1 .qtip{width:22px;height:22px;margin-left:12px;font-size:14px}
+.subrow{display:flex;align-items:center;gap:12px;margin:0 0 22px} .subrow nav.subtabs{margin:0;min-width:0} .subrow .qtip{margin:0;flex:none}
 .spoiler{display:inline-block;padding:0 6px;border-radius:4px;background:#2B2D31;color:transparent;cursor:pointer;user-select:none;transition:background .12s}
 .spoiler:hover{background:#3A3C42} .spoiler:not(.shown) *{visibility:hidden}
 .spoiler.shown{background:rgba(255,255,255,.08);color:inherit;user-select:text}
@@ -565,9 +568,9 @@ def short_name(guild, uid: Optional[int]) -> str:
     return f'<span title="{e(str(m))}">{e(m.display_name)}</span>'
 
 
-def qtip(text: str) -> str:
-    """A small ? that shows `text` on hover, tap or keyboard focus."""
-    return f'<span class="qtip" tabindex="0" role="note" aria-label="{e(text)}" data-tip="{e(text)}">?</span>'
+def qtip(text: str, down: bool = False) -> str:
+    """A small ? that shows `text` on hover, tap or keyboard focus (above it, or below with `down`)."""
+    return f'<span class="qtip{" down" if down else ""}" tabindex="0" role="note" aria-label="{e(text)}" data-tip="{e(text)}">?</span>'
 
 
 def spoiler(inner_html: str) -> str:
@@ -1183,6 +1186,12 @@ class WebApp:
                     f'<a href="/s/{server.id}/{p}"{' class="active" aria-current="page"' if p == name else ""}>'
                     f'{e(labels[p])}</a>' for p in pages) + "</nav>"
         nav = "".join(nav)
+        if name.startswith("stats"):
+            first = await self.bot.db.stats_first_day(server.id)
+            if first:
+                since = date.fromisoformat(first[:10])
+                sub = (f'<div class="subrow">{sub}'
+                       + qtip(f"Stats counted since {since:%b} {since.day}, {since.year}.", down=True) + "</div>")
         parts = [] if name == "dashboard" else [sub] if name.startswith("stats") else [sub + f"<h1>{e(labels[name])}</h1>"]
         if request.query.get("msg"):
             parts.append(f'<div class="box">{e(request.query["msg"])}</div>')
