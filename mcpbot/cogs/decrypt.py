@@ -24,7 +24,7 @@ from discord.ext import commands, tasks
 
 from .. import decrypt as rules
 from .. import grid
-from ..common import NO_PINGS, BotError
+from ..common import NO_PINGS, BotError, post_embed
 from ..telemetry import gemini_text
 
 log = logging.getLogger("mcp")
@@ -56,9 +56,10 @@ def next_round(rnd) -> datetime:
     return rules.next_round_at(date.fromisoformat(rnd["day"]), grid.ZONE)
 
 
-def round_embed(rnd, now: Optional[datetime] = None, streak: Optional[str] = None) -> discord.Embed:
+def round_embed(rnd, now: Optional[datetime] = None, streak: Optional[str] = None,
+                template: Optional[str] = None) -> discord.Embed:
     """The round's embed, for any state: open, solved or closed unsolved. `streak` is the Cipher Streak line, shown
-    while the round is open."""
+    while the round is open. `template` is the admin's text for the open post (posttext), None for the built-in."""
     word = rnd["word"]
     started = rules.iso_to_dt(rnd["started_at"])
     revealed = rnd["hints_revealed"]
@@ -78,16 +79,6 @@ def round_embed(rnd, now: Optional[datetime] = None, streak: Optional[str] = Non
             colour=CLOSED_COLOUR,
         )
     else:
-        embed = discord.Embed(
-            title="🔐 Decrypt the Grid",
-            description="An encrypted transmission was intercepted. Decrypt the key word before anyone else.",
-            colour=COLOUR,
-        )
-        # Only blanks for the length; letters appear here as the letter hints drop.
-        embed.add_field(name="Key", value=f"```{rules.pattern(word, revealed)}```", inline=False)
-        embed.add_field(name="Length", value=f"{len(word)} letters")
-        embed.add_field(name="Reward", value=f"{rules.base_for(revealed)} Cipher Shards × your rank multiplier (x1 to x{rules.MAX_MULTIPLIER})")
-        embed.add_field(name="How to play", value=rules.how_to_play(next_round(rnd)), inline=False)
         total = len(rules.HINT_HOURS)
         nxt = rules.next_hint_at(started, revealed)
         if revealed == 0:
@@ -96,9 +87,12 @@ def round_embed(rnd, now: Optional[datetime] = None, streak: Optional[str] = Non
             hints = f"All {total} hints are posted below."
         else:
             hints = f"{revealed} of {total} posted below. The next one <t:{int(nxt.timestamp())}:R>."
-        embed.add_field(name="Hints", value=hints, inline=False)
-        if streak:
-            embed.add_field(name="Cipher Streak", value=streak, inline=False)
+        embed = post_embed("decrypt", template, {
+            "key": rules.pattern(word, revealed), "letters": len(word), "reward": rules.base_for(revealed),
+            "max_multiplier": rules.MAX_MULTIPLIER, "cooldown": rules.GUESS_COOLDOWN,
+            "hint_hours": ", ".join(str(h) for h in rules.HINT_HOURS[:-1]) + f" and {rules.HINT_HOURS[-1]}",
+            "hints": hints, "next_round": f"<t:{int(next_round(rnd).timestamp())}:R>", "streak": streak or "",
+        }, COLOUR)
     embed.set_footer(text=f"{rnd['guesses']} guess{'es' if rnd['guesses'] != 1 else ''} transmitted")
     embed.timestamp = started
     return embed
@@ -260,7 +254,8 @@ class Decrypt(commands.Cog):
             if clue:
                 await db.update_round(round_id, clue=clue)
             rnd = await db.get_round(round_id)
-            message = await channel.send(embed=round_embed(rnd, streak=await self.streak_text(guild.id, rnd)),
+            message = await channel.send(embed=round_embed(rnd, streak=await self.streak_text(guild.id, rnd),
+                                                           template=settings["post_decrypt"]),
                                          view=self.view, allowed_mentions=NO_PINGS)
             await db.update_round(round_id, channel_id=channel.id, message_id=message.id)
         return f"Round started in #{channel.name}."
@@ -362,7 +357,9 @@ class Decrypt(commands.Cog):
             view = self.view
         try:
             message = channel.get_partial_message(rnd["message_id"])
-            await message.edit(embed=round_embed(rnd, streak=await self.streak_text(guild.id, rnd)), view=view)
+            template = (await self.bot.db.get_settings(guild.id))["post_decrypt"]
+            await message.edit(embed=round_embed(rnd, streak=await self.streak_text(guild.id, rnd), template=template),
+                               view=view)
         except discord.HTTPException as exc:
             log.warning("Decrypt the Grid: couldn't edit round %s: %s", round_id, exc)
 

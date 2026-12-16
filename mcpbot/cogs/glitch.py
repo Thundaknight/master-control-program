@@ -17,7 +17,7 @@ from discord.ext import commands, tasks
 
 from .. import glitch as rules
 from .. import grid
-from ..common import NO_PINGS
+from ..common import NO_PINGS, post_embed
 from ..trivia import parse_days
 
 log = logging.getLogger("mcp")
@@ -36,8 +36,10 @@ def iso(at: datetime) -> str:
     return at.astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
-def glitch_embed(row, now: Optional[datetime] = None) -> discord.Embed:
-    """The glitch post in any state: up, caught or faded."""
+def glitch_embed(row, now: Optional[datetime] = None, template: Optional[str] = None,
+                 minutes: Optional[int] = None) -> discord.Embed:
+    """The glitch post in any state: up, caught or faded. `template` is the admin's text for a glitch that's up
+    (posttext), None for the built-in."""
     if row["winner_id"]:
         return discord.Embed(
             title="✅ Glitch captured",
@@ -47,11 +49,9 @@ def glitch_embed(row, now: Optional[datetime] = None) -> discord.Embed:
         return discord.Embed(title="💨 Glitch faded", description="Nobody captured it in time. Stay alert.",
                              colour=FADED_COLOUR)
     expires = datetime.fromisoformat(row["expires_at"]) if row["expires_at"] else (now or utcnow())
-    return discord.Embed(
-        title="⚠️ Glitch detected",
-        description=(f"{rules.flavour(row['id'])}\n\nThe first program to press **Capture** wins "
-                     f"**{row['reward']}** Cipher Shards. It fades <t:{int(expires.timestamp())}:R>."),
-        colour=COLOUR)
+    return post_embed("glitch", template, {
+        "flavour": rules.flavour(row["id"]), "reward": row["reward"], "fades": f"<t:{int(expires.timestamp())}:R>",
+        "minutes": minutes if minutes is not None else ""}, COLOUR)
 
 
 def done_view(label: str) -> discord.ui.View:
@@ -170,7 +170,8 @@ class GlitchHunt(commands.Cog):
             await db.update_glitch(row["id"], posted_at=iso(now), expires_at=iso(expires), channel_id=channel.id)
             row = await db.get_glitch(row["id"])
             try:
-                message = await channel.send(embed=glitch_embed(row, now), view=self.view, allowed_mentions=NO_PINGS)
+                message = await channel.send(embed=glitch_embed(row, now, settings["post_glitch"], settings["glitch_minutes"]),
+                                               view=self.view, allowed_mentions=NO_PINGS)
             except discord.HTTPException as exc:
                 log.warning("Glitch Hunt: couldn't post in #%s: %s", getattr(channel, "name", "?"), exc)
                 await db.update_glitch(row["id"], ended=1)
@@ -194,7 +195,9 @@ class GlitchHunt(commands.Cog):
             return
         view = done_view("Captured" if row["winner_id"] else "Faded") if row["ended"] else self.view
         try:
-            await channel.get_partial_message(row["message_id"]).edit(embed=glitch_embed(row), view=view)
+            settings = await self.bot.db.get_settings(guild.id)
+            embed = glitch_embed(row, template=settings["post_glitch"], minutes=settings["glitch_minutes"])
+            await channel.get_partial_message(row["message_id"]).edit(embed=embed, view=view)
         except discord.HTTPException as exc:
             log.warning("Glitch Hunt: couldn't edit glitch %s: %s", glitch_id, exc)
 

@@ -18,7 +18,7 @@ from discord.ext import commands, tasks
 
 from .. import grid
 from .. import surge as rules
-from ..common import NO_PINGS
+from ..common import NO_PINGS, post_embed
 
 log = logging.getLogger("mcp")
 
@@ -45,38 +45,36 @@ def goals_of(row) -> dict[str, int]:
     return rules.goals_for(row["kind"], row["target"], row["voice_target"])
 
 
-def surge_embed(row, progress: dict[str, int], hour: int = OPEN_HOUR) -> discord.Embed:
+def surge_embed(row, progress: dict[str, int], hour: int = OPEN_HOUR, template: Optional[str] = None) -> discord.Embed:
     """The surge post. `progress` is by unit (messages, voice minutes). `hour` is kept for callers; the surge ends
-    at midnight after its seventh day."""
+    at midnight after its seventh day. `template` is the admin's text for a running surge (posttext), None for the
+    built-in; once the goal is hit the title says so whatever the text."""
     start = date.fromisoformat(row["week"])       # the week's first day (a Monday unless the admin changed it)
     goals = goals_of(row)
     hit = rules.all_hit(progress, goals)
-    if row["closed"]:
-        title = "⚡ Energy Surge: complete" if hit else "🔌 Energy Surge: fell short"
-        colour = HIT_COLOUR if hit else MISSED_COLOUR
-    else:
-        title = "⚡ Energy Surge: goal reached!" if hit else "⚡ Energy Surge"
-        colour = HIT_COLOUR if hit else COLOUR
-    embed = discord.Embed(
-        title=title,
-        description=f"Energy is surging through the Grid, we need to collect it. Reach "
-                    f"**{rules.goals_text(goals)}** between {rules.week_label(start)}.",
-        colour=colour)
     lines = []
     for unit, target in goals.items():
         done = progress.get(unit, 0)
         lines.append(f"`{rules.bar(done, target)}` **{rules.percent(done, target)}%**\n"
                      f"{rules.amount_text(unit, done)} of {rules.goal_text(unit, target)}")
-    embed.add_field(name="Progress", value="\n".join(lines), inline=False)
-    if row["closed"]:
-        embed.add_field(name="Result", value=rules.result_line(hit, row["paid_count"] or 0, row["payout"]),
-                        inline=False)
-    else:
+    if not row["closed"]:
         ends = rules.ends_at(start, grid.ZONE)
-        embed.add_field(name="Reward", value=f"**{row['payout']}** Cipher Shards each")
-        embed.add_field(name="Ends", value=f"<t:{int(ends.timestamp())}:R>")
-        embed.add_field(name="How it works", value=rules.how_it_works(row["kind"], row["payout"], row["min_energy"], start),
-                        inline=False)
+        embed = post_embed("surge", template, {
+            "goals": rules.goals_text(goals), "dates": rules.week_label(start), "progress": "\n".join(lines),
+            "reward": row["payout"], "min_energy": row["min_energy"], "ends": f"<t:{int(ends.timestamp())}:R>",
+            "last_day": rules.DAY_NAMES[rules.last_day(start).weekday()], "counts": rules.counts_text(row["kind"]),
+            "goal_word": "both goals" if row["kind"] == "both" else "the goal"}, HIT_COLOUR if hit else COLOUR)
+        if hit:
+            embed.title = "⚡ Energy Surge: goal reached!"
+        return embed
+    title = "⚡ Energy Surge: complete" if hit else "🔌 Energy Surge: fell short"
+    embed = discord.Embed(
+        title=title,
+        description=f"Energy is surging through the Grid, we need to collect it. Reach "
+                    f"**{rules.goals_text(goals)}** between {rules.week_label(start)}.",
+        colour=HIT_COLOUR if hit else MISSED_COLOUR)
+    embed.add_field(name="Progress", value="\n".join(lines), inline=False)
+    embed.add_field(name="Result", value=rules.result_line(hit, row["paid_count"] or 0, row["payout"]), inline=False)
     return embed
 
 
@@ -198,7 +196,8 @@ class EnergySurge(commands.Cog):
             return "This week's surge has already started."
         row = await db.get_surge(surge_id)
         progress = await self.progress(guild.id, row)
-        message = await channel.send(embed=surge_embed(row, progress, settings["surge_hour"]), allowed_mentions=NO_PINGS)
+        message = await channel.send(embed=surge_embed(row, progress, settings["surge_hour"], settings["post_surge"]),
+                                     allowed_mentions=NO_PINGS)
         await db.update_surge(surge_id, channel_id=channel.id, message_id=message.id)
         self.shown[surge_id] = progress
         return f"Energy Surge started in #{channel.name}: {rules.goals_text(goals_of(row))}."
@@ -234,7 +233,8 @@ class EnergySurge(commands.Cog):
         if progress is None:
             progress = await self.progress(guild.id, row)
         try:
-            await channel.get_partial_message(row["message_id"]).edit(embed=surge_embed(row, progress, hour))
+            template = (await self.bot.db.get_settings(guild.id))["post_surge"]
+            await channel.get_partial_message(row["message_id"]).edit(embed=surge_embed(row, progress, hour, template))
             self.shown[surge_id] = progress
         except discord.HTTPException as exc:
             log.warning("Energy Surge: couldn't edit surge %s: %s", surge_id, exc)

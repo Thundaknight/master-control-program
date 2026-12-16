@@ -1,0 +1,268 @@
+"""Editable text for each game's post (Thunder, 2026-12-16).
+
+Admins rewrite a game's post on its admin page. The text is one block, written like this:
+
+    # 🧠 Grid Trivia                     <- the first line, if it starts with "# ", is the title
+    It's Trivia Night in the Grid!        <- then the description
+    ## How to play                        <- "## Name" starts a full-width section (an embed field)
+    1. Answer {questions} questions.      <- {name} fills in a live value
+    ### Reward                            <- "### Name" starts a small side-by-side box
+
+Only the post as it is while the game is running uses this text; the solved, closed and result posts keep their
+built-in wording. A section whose text comes out empty (say {streak} with no streak running) is left out.
+Pure logic: no Discord calls.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Optional
+
+TOKEN = re.compile(r"\{([a-z_]+)\}")
+
+# Discord's embed limits.
+TITLE_MAX, DESC_MAX, NAME_MAX, VALUE_MAX, FIELDS_MAX, TOTAL_MAX = 256, 4096, 256, 1024, 25, 6000
+TEMPLATE_MAX = 5000      # what the admin page accepts for one game's text
+
+
+@dataclass
+class Post:
+    title: Optional[str] = None
+    description: Optional[str] = None
+    fields: list[tuple[str, str, bool]] = field(default_factory=list)   # (name, value, side by side)
+
+
+GAMES = ("decrypt", "glitch", "surge", "heist", "recognizer", "trivia")
+NAMES = {"decrypt": "Decrypt the Grid", "glitch": "Glitch Hunt", "surge": "Energy Surge", "heist": "Data Heist",
+         "recognizer": "Recognizer Patrol", "trivia": "Grid Trivia"}
+
+
+def setting_key(game: str) -> str:
+    return f"post_{game}"
+
+
+# Each game's built-in text. It reads exactly as the post did before the text could be edited.
+DEFAULTS: dict[str, str] = {
+    "decrypt": """# 🔐 Decrypt the Grid
+An encrypted transmission was intercepted. Decrypt the key word before anyone else.
+## Key
+```{key}```
+### Length
+{letters} letters
+### Reward
+{reward} Cipher Shards × your rank multiplier (x1 to x{max_multiplier})
+## How to play
+1. Work out the hidden key word. You only know how many letters it has until the hints drop.
+2. Press **Transmit guess** below and type your answer in the window that opens.
+3. You can guess once every {cooldown} seconds. Only you see the reply, with how many letters are in the right place.
+4. The first program to decrypt it wins Cipher Shards and Energy.
+5. Hints post in this channel after {hint_hours} hours. Each one lowers the reward.
+6. The round stays open until someone decrypts it or the next transmission {next_round}.
+## Hints
+{hints}
+## Cipher Streak
+{streak}""",
+    "glitch": """# ⚠️ Glitch detected
+{flavour}
+
+The first program to press **Capture** wins **{reward}** Cipher Shards. It fades {fades}.""",
+    "surge": """# ⚡ Energy Surge
+Energy is surging through the Grid, we need to collect it. Reach **{goals}** between {dates}.
+## Progress
+{progress}
+### Reward
+**{reward}** Cipher Shards each
+### Ends
+{ends}
+## How it works
+1. Working together, we need to generate Energy to collect. Every one of your {counts} this week counts.
+2. If the Grid hits {goal_word} by the end of {last_day}, everyone who earned at least **{min_energy}** Energy this week gets **{reward}** Cipher Shards.
+3. Payouts land when the surge subsides.""",
+    "heist": """# 🏦 Data Heist
+A data vault has been located on the Grid. Pooling Cipher Shards we can attempt to overload the vault lock on {crack_day}.
+### Vault
+**{vault}** Cipher Shards
+### Crew
+{crew_count}
+### Crack chance
+{chance}
+## Crack attempt
+{crack_time} ({crack_in})
+## How it works
+1. Press **Add Ciphers** to add your own Cipher Shards to charge the overload, up to {max_stake} each this week.
+2. The overload will go off at {crack_time} and it has a {base_chance}% chance, plus {per_member}% for every crew member, up to {max_chance}%. Bring friends.
+3. If the overload works, the vault pays out {payout_pct}%, split by how much each member staked.
+4. If it fails, {on_fail}.
+## Crew
+{crew_list}""",
+    "recognizer": """# 🛰️ Recognizer Patrol
+An old transmission was intercepted. Who sent it?
+
+{quote}
+### Sent
+{sent}
+## How to play
+1. Pick who you think sent the message from the menu below. You get **one** guess.
+2. Everyone who's right wins **{reward}** Cipher Shards, and the first right answer gets **{first_bonus}** more.
+3. The answer is revealed {reveal}.
+*The original author is welcome to guess but they are ineligible for Cipher Shards this time.*""",
+    "trivia": """# 🧠 Grid Trivia
+It's Trivia Night in the Grid! Can you answer the questions in time?
+## How to play
+1. Press **Start trivia** below.
+2. Answer {questions} multiple-choice questions, one at a time. {timer}
+3. Once you answer, you can't change it, and you only get one try per run.
+4. Results post when trivia closes {closes}
+
+**Rewards:** {reward} Cipher Shards for each right answer, and {perfect_bonus} more for a perfect score.""",
+}
+
+# What each game's {name}s are, in the order the admin page lists them. Times are Discord timestamps, so each
+# member sees their own time zone.
+VARIABLES: dict[str, tuple[tuple[str, str], ...]] = {
+    "decrypt": (
+        ("key", "the word as blanks, with any letters the hints have shown"),
+        ("letters", "how many letters the word has"),
+        ("reward", "the base Cipher Shard reward right now (it drops as hints post)"),
+        ("max_multiplier", "the biggest rank multiplier"),
+        ("cooldown", "seconds between a member's guesses"),
+        ("hint_hours", "the hours the hints post at, like 2, 4, 6 and 10"),
+        ("hints", "how many hints are out and when the next one posts"),
+        ("next_round", "when the next round starts (relative time)"),
+        ("streak", "the Cipher Streak line, empty when the streak is off"),
+    ),
+    "glitch": (
+        ("flavour", "a random line about the glitch"),
+        ("reward", "the Cipher Shards this glitch pays"),
+        ("fades", "when it fades (relative time)"),
+        ("minutes", "how many minutes a glitch stays up"),
+    ),
+    "surge": (
+        ("goals", "the goal, like 500 messages"),
+        ("dates", "the surge's days, like Dec 14 to 20"),
+        ("progress", "the progress bars"),
+        ("reward", "Cipher Shards each member gets"),
+        ("min_energy", "Energy a member needs that week to be paid"),
+        ("ends", "when the surge ends (relative time)"),
+        ("last_day", "the surge's last day, like Sunday"),
+        ("counts", "what counts, like messages that earn Energy"),
+        ("goal_word", "\"the goal\", or \"both goals\" for a two-goal surge"),
+    ),
+    "heist": (
+        ("vault", "Cipher Shards in the vault"),
+        ("crew_count", "how many members have staked"),
+        ("crew_list", "who has staked and how much"),
+        ("chance", "the crack chance now"),
+        ("crack_day", "the day of the crack, like Friday"),
+        ("crack_time", "the crack's date and time"),
+        ("crack_in", "the crack time, relative (in 2 days)"),
+        ("max_stake", "the most a member can stake"),
+        ("base_chance", "the base chance, in %"),
+        ("per_member", "extra chance per crew member, in %"),
+        ("max_chance", "the highest chance, in %"),
+        ("payout_pct", "what a crack pays out, in % of the vault"),
+        ("on_fail", "what happens on a failed crack"),
+        ("seed", "the Cipher Shards the vault starts with"),
+    ),
+    "recognizer": (
+        ("quote", "the old message, as a quote"),
+        ("sent", "the date it was sent"),
+        ("reward", "Cipher Shards for a right guess"),
+        ("first_bonus", "extra Cipher Shards for the first right guess"),
+        ("reveal", "when the answer is revealed (relative time)"),
+        ("hours", "how many hours the quiz stays open"),
+    ),
+    "trivia": (
+        ("questions", "how many questions"),
+        ("seconds", "seconds for each question"),
+        ("timer", "the timer sentence (or \"There's no timer\" when it's off)"),
+        ("reward", "Cipher Shards for each right answer"),
+        ("perfect_bonus", "extra Cipher Shards for a perfect score"),
+        ("closes", "when trivia closes and results post (relative time)"),
+    ),
+}
+
+
+def template_for(game: str, saved: Optional[str]) -> str:
+    """The saved text, or the built-in one when nothing is saved."""
+    return saved if saved and saved.strip() else DEFAULTS[game]
+
+
+def fill(text: str, values: dict[str, object]) -> str:
+    """Put the values in. A {name} with no value is left as typed, so a typo shows instead of vanishing."""
+    return TOKEN.sub(lambda m: str(values[m.group(1)]) if m.group(1) in values else m.group(0), text)
+
+
+def unknown(game: str, text: str) -> list[str]:
+    """The {name}s in `text` that this game doesn't have."""
+    known = {name for name, _ in VARIABLES[game]}
+    seen: list[str] = []
+    for name in TOKEN.findall(text):
+        if name not in known and name not in seen:
+            seen.append(name)
+    return seen
+
+
+def parse(text: str) -> Post:
+    """Split the text into a title, a description and sections. Values are not filled in yet."""
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    post = Post()
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    if lines and lines[0].startswith("# "):
+        post.title = lines.pop(0)[2:].strip()
+    desc: list[str] = []
+    current: Optional[list] = None       # [name, lines, inline]
+    for line in lines:
+        head = re.match(r"^(#{2,3}) (.*)$", line)
+        if head:
+            if current is not None:
+                post.fields.append((current[0], "\n".join(current[1]), current[2]))
+            current = [head.group(2).strip(), [], len(head.group(1)) == 3]
+        elif current is not None:
+            current[1].append(line)
+        else:
+            desc.append(line)
+    if current is not None:
+        post.fields.append((current[0], "\n".join(current[1]), current[2]))
+    post.description = "\n".join(desc)
+    return post
+
+
+def _cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def render(game: str, saved: Optional[str], values: dict[str, object]) -> Post:
+    """The post, filled in and cut to Discord's limits. Empty sections are dropped."""
+    raw = parse(template_for(game, saved))
+    post = Post(title=_cut(fill(raw.title, values).strip(), TITLE_MAX) if raw.title else None)
+    desc = fill(raw.description or "", values).strip("\n")
+    post.description = _cut(desc, DESC_MAX) if desc.strip() else None
+    for name, value, inline in raw.fields:
+        name = fill(name, values).strip()
+        value = fill(value, values).strip("\n")
+        if not value.strip():
+            continue
+        if len(post.fields) == FIELDS_MAX:
+            break
+        post.fields.append((_cut(name or "​", NAME_MAX), _cut(value, VALUE_MAX), inline))
+    return post
+
+
+def problems(game: str, text: str) -> list[str]:
+    """Why the admin page won't save this text, if anything. (Values are checked against Discord's limits when the
+    post is made, so a long quote can't stop a post.)"""
+    out = []
+    if len(text) > TEMPLATE_MAX:
+        out.append(f"The text is {len(text):,} characters; the most is {TEMPLATE_MAX:,}.")
+    bad = unknown(game, text)
+    if bad:
+        out.append("Unknown " + ("value" if len(bad) == 1 else "values") + ": "
+                   + ", ".join("{" + b + "}" for b in bad) + ". Pick from the list.")
+    post = parse(text)
+    if not (post.title or (post.description or "").strip() or post.fields):
+        out.append("The text is empty. Use Reset to go back to the built-in text.")
+    if len(post.fields) > FIELDS_MAX:
+        out.append(f"A post can have at most {FIELDS_MAX} sections.")
+    return out

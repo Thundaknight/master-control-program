@@ -176,3 +176,14 @@ def with_warnings(text: str, warnings: list[str]) -> str:
     if not warnings:
         return text
     return text + "\n\n**Needs attention:**\n" + "\n".join(f"- {w}" for w in warnings)
+
+
+# ---- editable game posts ----------------------------------------------------------------
+def post_embed(game: str, saved: Optional[str], values: dict, colour) -> discord.Embed:
+    """A game's running post from its editable text (posttext). `saved` is the admin's text, None for the built-in."""
+    from . import posttext
+    post = posttext.render(game, saved, values)
+    embed = discord.Embed(title=post.title, description=post.description, colour=colour)
+    for name, value, inline in post.fields:
+        embed.add_field(name=name, value=value, inline=inline)
+    return embed

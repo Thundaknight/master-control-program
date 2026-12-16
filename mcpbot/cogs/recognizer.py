@@ -18,7 +18,7 @@ from discord.ext import commands, tasks
 
 from .. import grid
 from .. import recognizer as rules
-from ..common import NO_PINGS
+from ..common import NO_PINGS, post_embed
 from ..trivia import parse_days
 from . import gamechannel
 
@@ -49,12 +49,13 @@ def display(guild, uid: int) -> str:
     return member.display_name if member is not None else f"Former member {str(uid)[-4:]}"
 
 
-def quiz_embed(text: str, sent_at: datetime, reward: int, first_bonus: int, closes: datetime) -> discord.Embed:
-    embed = discord.Embed(title="🛰️ Recognizer Patrol",
-                          description=f"An old transmission was intercepted. Who sent it?\n\n{rules.quote_block(text)}",
-                          colour=COLOUR)
-    embed.add_field(name="Sent", value=f"<t:{int(sent_at.timestamp())}:D>")
-    embed.add_field(name="How to play", value=rules.how_to_play(reward, first_bonus, closes), inline=False)
+def quiz_embed(text: str, sent_at: datetime, reward: int, first_bonus: int, closes: datetime,
+               template: Optional[str] = None, hours: Optional[int] = None) -> discord.Embed:
+    """The quiz post. `template` is the admin's text (posttext), None for the built-in."""
+    embed = post_embed("recognizer", template, {
+        "quote": rules.quote_block(text), "sent": f"<t:{int(sent_at.timestamp())}:D>", "reward": reward,
+        "first_bonus": first_bonus, "reveal": f"<t:{int(closes.timestamp())}:R>",
+        "hours": hours if hours is not None else ""}, COLOUR)
     embed.set_footer(text="0 guesses")
     return embed
 
@@ -223,7 +224,8 @@ class RecognizerPatrol(commands.Cog):
             return "Today's quiz has already posted."
         await db.update_quiz(quiz_id, channel_id=channel.id, temp_channel=int(temp))
         embed = quiz_embed(message.content, message.created_at, settings["recognizer_reward"],
-                           settings["recognizer_first_bonus"], closes)
+                           settings["recognizer_first_bonus"], closes, settings["post_recognizer"],
+                           settings["recognizer_open_hours"])
         sent = await channel.send(embed=embed, view=pick_view(self, guild, ids), allowed_mentions=NO_PINGS)
         await db.update_quiz(quiz_id, message_id=sent.id)
         where = f"its own channel #{channel.name}" if temp else f"#{channel.name}"
