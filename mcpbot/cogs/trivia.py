@@ -23,7 +23,7 @@ from .. import grid
 from .. import trivia as rules
 from ..common import NO_PINGS
 from ..telemetry import gemini_text
-from .surge import game_channel
+from . import gamechannel
 
 log = logging.getLogger("mcp")
 
@@ -185,8 +185,8 @@ class GridTrivia(commands.Cog):
         settings = await db.get_settings(guild.id)
         if not settings["trivia_enabled"] and not force:
             return "Grid Trivia is off."
-        channel = game_channel(guild, settings, "trivia_channel_id")
-        if channel is None:
+        if gamechannel.category_of(guild, settings, "trivia") is None \
+                and gamechannel.game_channel(guild, settings, "trivia_channel_id") is None:
             return "Grid Trivia has no channel. Pick one on the admin page, or set the game channel."
         today = grid.local_day(now)
         if await db.trivia_for_day(guild.id, today.isoformat()) is not None:
@@ -194,17 +194,24 @@ class GridTrivia(commands.Cog):
         questions, source = await self.questions_for(guild.id, settings["trivia_questions"], rng)
         if not questions:
             return "No questions could be found."
+        channel, temp = await gamechannel.open_channel(guild, settings, "trivia", "grid-trivia")
+        if channel is None:
+            return "Grid Trivia couldn't make its channel and has no other channel to post in."
         closes = rules.close_at(today, grid.ZONE)
         round_id = await db.create_trivia(guild.id, today.isoformat(), rules.dump(questions), source,
                                           settings["trivia_seconds"], settings["trivia_reward"],
                                           settings["trivia_perfect_bonus"], iso(now), iso(closes))
         if round_id is None:
+            if temp:
+                await gamechannel.remove(guild, channel.id, "Grid Trivia")
             return "Today's trivia has already posted."
+        await db.update_trivia(round_id, channel_id=channel.id, temp_channel=int(temp))
         row = await db.get_trivia(round_id)
         sent = await channel.send(embed=round_embed(row, 0), view=self.view, allowed_mentions=NO_PINGS)
-        await db.update_trivia(round_id, channel_id=channel.id, message_id=sent.id)
+        await db.update_trivia(round_id, message_id=sent.id)
         made = {"gemini": "Gemini", "builtin": "the built-in list", "mixed": "Gemini and the built-in list"}[source]
-        return f"Grid Trivia posted in #{channel.name} ({len(questions)} questions from {made})."
+        where = f"its own channel #{channel.name}" if temp else f"#{channel.name}"
+        return f"Grid Trivia posted in {where} ({len(questions)} questions from {made})."
 
     async def _own_message(self, guild, row):
         channel = guild.get_channel(row["channel_id"]) if row["channel_id"] else None
@@ -239,13 +246,23 @@ class GridTrivia(commands.Cog):
             if shards:
                 await db.change_shards(guild.id, user_id, shards, f"Grid Trivia {row['day']}")
             results.append((user_id, correct, shards))
-        await self.refresh(guild, row["id"])
-        channel = guild.get_channel(row["channel_id"]) if row["channel_id"] else None
+        embeds = [results_embed(row, results, total)]
+        if row["temp_channel"]:
+            # The round's channel is about to go, so the answers go with the results.
+            settings = await db.get_settings(guild.id)
+            channel = gamechannel.announce_channel(guild, settings, "trivia")
+            embeds.append(discord.Embed(title="🧠 The answers", description=rules.answer_key(
+                rules.load(row["questions"]))[:4000], colour=CLOSED_COLOUR))
+        else:
+            await self.refresh(guild, row["id"])
+            channel = guild.get_channel(row["channel_id"]) if row["channel_id"] else None
         if channel is not None:
             try:
-                await channel.send(embed=results_embed(row, results, total), allowed_mentions=NO_PINGS)
+                await channel.send(embeds=embeds, allowed_mentions=NO_PINGS)
             except discord.HTTPException as exc:
                 log.warning("Grid Trivia: couldn't post results for round %s: %s", row["id"], exc)
+        if row["temp_channel"]:
+            await gamechannel.remove(guild, row["channel_id"], "Grid Trivia")
 
     # ---- playing --------------------------------------------------------------------------------------
     @commands.Cog.listener()
