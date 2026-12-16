@@ -250,10 +250,29 @@ box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 -12px 18px rgba(0,0,0,.18
 .stats+.stats{margin-top:0;border-top:0}
 .split{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:clamp(24px,3vw,56px);align-items:start}
 
-.module{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:12px 0;border-bottom:1px solid var(--rule)}
-.module b{flex:1;font-weight:500;color:#fff}
-.light{width:10px;height:10px;border-radius:50%;background:var(--edge);flex:none}
-.light.on{background:var(--accent);box-shadow:0 0 10px var(--glow)}
+.module{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:9px 0;border-bottom:1px solid var(--rule)}
+.module b{flex:1;font-weight:500} .module b a{color:#fff;text-decoration:none} .module b a:hover{text-decoration:underline}
+.module.is-off b a{color:var(--sub)} .module .muted{font-size:14px}
+.mgroup{margin:18px 0 2px;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.mgroup:first-of-type{margin-top:0}
+.light{width:12px;height:12px;border-radius:50%;background:#0D0E10;border:2px solid #4A505A;flex:none}
+.light.on{background:#fff;border-color:#fff;box-shadow:0 0 8px rgba(255,255,255,.35)}
+.gcard{padding:14px 18px;margin:0 0 12px;background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:10px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.gcard h3{margin:0 0 6px;font:600 16px/1.3 var(--hfont)} .gcard h3 a{color:#fff;text-decoration:none} .gcard h3 a:hover{text-decoration:underline}
+.gcard p{margin:4px 0;color:var(--sub);font-size:15px} .gcard code{font-size:14px}
+.gcard details{margin-top:6px} .gcard summary{cursor:pointer;color:var(--link)} .gcard ol{margin:8px 0 0;padding-left:22px} .gcard li{margin:0 0 8px}
+.spoiler{display:inline-block;padding:0 6px;border-radius:4px;background:#2B2D31;color:transparent;cursor:pointer;user-select:none;transition:background .12s}
+.spoiler:hover{background:#3A3C42} .spoiler:not(.shown) *{visibility:hidden}
+.spoiler.shown{background:rgba(255,255,255,.08);color:inherit;user-select:text}
+.rotator{position:relative} .rot-pane h2{padding-right:150px}
+.rot-nav{display:none}
+.rotator.live .rot-nav{position:absolute;top:34px;right:0;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.rotator.live .rot-pane{display:none} .rotator.live .rot-pane.on{display:block}
+.rot-nav button{min-height:30px;padding:0 10px;font-size:13px;border-radius:6px}
+.rot-nav button[aria-pressed=true]{background:#fff;color:var(--btnink);border-color:#fff}
+.rot-bar{flex-basis:100%;height:2px;background:var(--rule);border-radius:2px;overflow:hidden}
+.rot-bar i{display:block;height:100%;width:0;background:#fff}
+.rotator:not(.live) .rot-pane h2{padding-right:0}
 .panel{padding:24px}
 .discord{display:flex;gap:14px;padding:20px;background:#313338;border-radius:10px;color:#DBDEE1}
 .discord .av{width:42px;height:42px;border-radius:50%;background:var(--metal);flex:none}
@@ -267,7 +286,6 @@ box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 -12px 18px rgba(0,0,0,.18
 .embed .efoot{margin-top:12px;font-size:12px;color:#B5BAC1}
 .dbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px} .dbtn{display:inline-flex;align-items:center;min-height:32px;padding:0 16px;border-radius:4px;background:#5865F2;color:#fff;font:500 14px system-ui,sans-serif;white-space:nowrap}
 .discord b{color:var(--accent)} .discord p{margin:4px 0 0;white-space:pre-line;font-family:system-ui,sans-serif}
-@media (prefers-reduced-motion:no-preference){.light.on{animation:pulse 2.4s ease-in-out infinite}@keyframes pulse{50%{opacity:.4}}}
 @media (min-width:900px){nav.tabs{flex-wrap:wrap;overflow:visible}}
 @media (min-width:1400px){
 main>form.settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:56px;align-items:start}
@@ -288,6 +306,7 @@ nav.subtabs{width:auto;-webkit-mask-image:linear-gradient(90deg,#000 88%,transpa
 form.settings,.panel{padding-left:16px;padding-right:16px}
 .discord{padding:14px;gap:10px} .discord .av{width:32px;height:32px} .embed{padding:10px 12px 12px}
 form.inline{display:flex;width:100%} form.inline>*{flex:1 1 auto}
+.rotator.live .rot-nav{position:static;justify-content:flex-start;margin-top:32px} .rotator.live .rot-pane h2{margin-top:12px;padding-right:0}
 table.stack{background:none;border:0;box-shadow:none}
 table.stack thead{display:none} table.stack,table.stack tbody{display:block}
 table.stack tr{display:block;margin:0 0 12px;padding:8px 14px;background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:10px}
@@ -304,6 +323,31 @@ FONTS = ('<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="
          '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Manrope:wght@400;500;600;700&display=swap">')
 
 JS = """
+document.querySelectorAll('.spoiler').forEach(function(sp){
+  function flip(){ var on = sp.classList.toggle('shown'); sp.setAttribute('aria-expanded', on ? 'true' : 'false'); }
+  sp.addEventListener('click', flip);
+  sp.addEventListener('keydown', function(ev){ if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); flip(); } });
+});
+document.querySelectorAll('.rotator').forEach(function(rot){
+  var panes = rot.querySelectorAll('.rot-pane'), buttons = rot.querySelectorAll('.rot-nav button');
+  var bar = rot.querySelector('.rot-bar i'), every = (parseInt(rot.dataset.every, 10) || 30) * 1000;
+  var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var at = 0, timer = null;
+  function show(i){
+    at = (i + panes.length) % panes.length;
+    panes.forEach(function(p, n){ p.classList.toggle('on', n === at); });
+    buttons.forEach(function(b, n){ b.setAttribute('aria-pressed', n === at ? 'true' : 'false'); });
+    if (bar && !still) {
+      bar.style.transition = 'none'; bar.style.width = '0';
+      void bar.offsetWidth;
+      bar.style.transition = 'width ' + every + 'ms linear'; bar.style.width = '100%';
+    }
+    clearTimeout(timer); timer = setTimeout(function(){ show(at + 1); }, every);
+  }
+  buttons.forEach(function(b){ b.addEventListener('click', function(){ show(parseInt(b.dataset.i, 10)); }); });
+  rot.classList.add('live');
+  show(0);
+});
 document.querySelectorAll('table').forEach(function(t){
   var heads = t.tHead ? Array.prototype.map.call(t.tHead.rows[0].cells, function(c){ return c.textContent.trim(); }) : [];
   if (heads.length < 4 || t.classList.contains('keep')) return;
@@ -492,6 +536,31 @@ def member_name(guild, uid: Optional[int]) -> str:
         return "—"
     m = guild.get_member(uid)
     return e(m.display_name) + f' <span class="muted">({e(str(m))})</span>' if m else f'<span class="muted">left ({uid})</span>'
+
+
+def short_name(guild, uid: Optional[int]) -> str:
+    """Just the display name (the username shows on hover), for the compact dashboard lists."""
+    m = guild.get_member(uid) if uid else None
+    if m is None:
+        return f'<span class="muted">left ({uid})</span>' if uid else "—"
+    return f'<span title="{e(str(m))}">{e(m.display_name)}</span>'
+
+
+def spoiler(inner_html: str) -> str:
+    """Hidden behind a dark bar until clicked, like a Discord spoiler. `inner_html` must already be escaped."""
+    return (f'<span class="spoiler" tabindex="0" role="button" aria-expanded="false" '
+            f'title="Click to show">{inner_html}</span>')
+
+
+def clock(text: Optional[str]) -> str:
+    """A stored UTC time as a Pacific time of day, like 3:10 PM."""
+    if not text:
+        return "—"
+    try:
+        at = datetime.fromisoformat(text).astimezone(grid.ZONE)
+    except ValueError:
+        return e(text)
+    return e(at.strftime("%-I:%M %p"))
 
 
 SERVER_PAGE_NAMES = {"<id:customize>": "Channels & Roles", "<id:browse>": "Browse Channels",
@@ -1068,29 +1137,186 @@ class WebApp:
                  f'<p class="muted" style="margin:0">Each band is one rank, sized by how many members hold it. '
                  f'Rank {settings["demotion_floor"]} is the demotion floor.</p>'
                  + stat_row("Last 7 days", week) + stat_row(day_label, day)]
-        rows = [[(f"Rank {r['rank_number']}", r["rank_number"]),
-                 (e(rank_role_name(server, r["role_id"], r["rank_number"])), r["rank_number"]),
-                 (str(counts.get(r["rank_number"], 0)), counts.get(r["rank_number"], 0))] for r in ranks]
-        status = []
-        for label, on, cid in (("Telemetry report", settings["report_enabled"], settings["report_channel_id"]),
-                               ("Decrypt the Grid", settings["game_enabled"], settings["game_channel_id"]),
-                               ("Renames", settings["rename_enabled"], settings["rename_channel_id"]),
-                               ("Welcome messages", settings["welcome_enabled"], settings["welcome_channel_id"])):
-            light = '<span class="light on"></span>' if on else '<span class="light"></span>'
-            state = "" if on else ' <span class="tag off">off</span>'
-            status.append(f'<div class="module">{light}<b>{e(label)}{state}</b>'
-                          f'<span class="muted">{channel_name(server, cid)}</span></div>')
-        game = '<p class="muted">No round yet today. It starts at noon Pacific.</p>'
-        if rnd is not None:
-            state = ("solved by " + member_name(server, rnd["winner_id"])) if rnd["winner_id"] else (
-                "closed" if rnd["closed"] else f"in progress, {rnd['guesses']} guesses")
-            game = (f'<p>Today\'s word is <code>{e(rnd["word"])}</code>, {state}.</p>')
-        # Three columns on a wide (16:9) screen, two or one as the window narrows.
-        parts.append('<div class="split"><div><h2>Modules</h2>' + "".join(status) + '</div>'
-                     '<div><h2>Today\'s Decrypt the Grid</h2><div class="panel">' + game + '</div></div>'
-                     "<div><h2>Programs by rank</h2>" + table("byrank", [("Rank", None), ("Role", None), ("Members", None)],
-                                                               rows, "No ranks yet.", search=False) + "</div></div>")
+        parts.append('<div class="split dash"><div><h2>Modules</h2>' + self.dash_modules(server, settings) + "</div>"
+                     "<div><h2>Games</h2>" + await self.dash_games(server, settings, today, rnd) + "</div>"
+                     + await self.dash_rotator(server, ranks, counts, today) + "</div>")
         return "".join(parts)
+
+    def dash_modules(self, server, settings) -> str:
+        """Every module, grouped, with a steady light: solid white when on, dark grey when off."""
+        sid = server.id
+        groups = (
+            ("Server", (("Telemetry report", "report_enabled", "report_channel_id", "telemetry"),
+                        ("Welcome messages", "welcome_enabled", "welcome_channel_id", "welcome"))),
+            ("Games", (("Decrypt the Grid", "game_enabled", "game_channel_id", "game"),
+                       ("Cipher Streak", "streak_enabled", "game_channel_id", "game"),
+                       ("Glitch Hunt", "glitch_enabled", "game_channel_id", "glitch"),
+                       ("Energy Surge", "surge_enabled", "surge_channel_id", "surge"),
+                       ("Data Heist", "heist_enabled", "heist_channel_id", "heist"),
+                       ("Recognizer Patrol", "recognizer_enabled", "recognizer_channel_id", "recognizer"),
+                       ("Grid Trivia", "trivia_enabled", "trivia_channel_id", "trivia"))),
+            ("Rewards", (("Renames", "rename_enabled", "rename_channel_id", "rewards?view=rename"),
+                         ("Mute", "mute_enabled", None, "rewards?view=mute"),
+                         ("Shield", "shield_enabled", None, "rewards?view=shield"),
+                         ("Gift Ciphers", "gift_enabled", None, "rewards?view=gift"),
+                         ("Decrypt hints", "hint_enabled", None, "rewards?view=hint"))),
+        )
+        out = []
+        for title, items in groups:
+            out.append(f'<p class="mgroup">{e(title)}</p>')
+            for label, flag, channel_key, link in items:
+                on = bool(settings[flag])
+                where = (channel_name(server, settings[channel_key]) if channel_key
+                         else '<span class="muted">shop post</span>')
+                if channel_key in ("surge_channel_id", "heist_channel_id", "recognizer_channel_id", "trivia_channel_id") \
+                        and not settings[channel_key]:
+                    where = '<span class="muted">game channel</span>'
+                out.append(f'<div class="module{"" if on else " is-off"}"><span class="light{" on" if on else ""}" '
+                           f'role="img" aria-label="{"On" if on else "Off"}"></span>'
+                           f'<b><a href="/s/{sid}/{link}">{e(label)}</a></b><span class="muted">{where}</span></div>')
+        return "".join(out)
+
+    async def dash_games(self, server, settings, today, rnd) -> str:
+        """A card for each game that's on, with today's state. Answers sit behind click-to-show spoilers."""
+        db = self.bot.db
+        sid = server.id
+        day = today.isoformat()
+        cards, off = [], []
+
+        def card(name: str, link: str, lines: list[str]) -> str:
+            return (f'<div class="gcard"><h3><a href="/s/{sid}/{link}">{e(name)}</a></h3>'
+                    + "".join(f"<p>{line}</p>" for line in lines) + "</div>")
+
+        if settings["game_enabled"]:
+            if rnd is None:
+                lines = ["No round yet today. It posts at noon Pacific."]
+            else:
+                state = (f"Solved by {short_name(server, rnd['winner_id'])}" if rnd["winner_id"]
+                         else ("Closed, unsolved" if rnd["closed"] else "In progress"))
+                lines = [f"Word: {spoiler('<code>' + e(rnd['word']) + '</code>')}",
+                         f"{state}, {rnd['guesses']} guess{'es' if rnd['guesses'] != 1 else ''}, "
+                         f"{rnd['hints_revealed']} hint{'s' if rnd['hints_revealed'] != 1 else ''} out."]
+                if rnd["clue"]:
+                    lines.append(f"Clue: {spoiler(e(rnd['clue']))}")
+            if settings["streak_enabled"]:
+                monday = grid.week_start(today)
+                solved = await db.solved_days(sid, monday.isoformat(), (monday + timedelta(days=6)).isoformat())
+                lines.append(f"Cipher Streak: {len(solved)} of 7 days solved this week.")
+            cards.append(card("Decrypt the Grid", "game", lines))
+        else:
+            off.append("Decrypt the Grid")
+
+        if settings["glitch_enabled"]:
+            posted = [g for g in await db.recent_glitches(sid, 20) if g["day"] == day]
+            waiting = [g for g in await db.upcoming_glitches(sid) if g["day"] == day]
+            lines = []
+            for g in reversed(posted):
+                who = (f"caught by {short_name(server, g['winner_id'])}" if g["winner_id"]
+                       else ("faded" if g["ended"] else "up now"))
+                lines.append(f"{clock(g['posted_at'])}: {who}, {g['reward']} Ciphers.")
+            if waiting:
+                lines.append("Still to come: " + spoiler(e(", ".join(clock(g["spawn_at"]) for g in waiting))))
+            cards.append(card("Glitch Hunt", "glitch", lines or ["No glitches left today."]))
+        else:
+            off.append("Glitch Hunt")
+
+        if settings["surge_enabled"]:
+            running = await db.open_surges(sid)
+            if running:
+                cur = running[-1]
+                start = datetime.fromisoformat(cur["week"]).date()
+                totals = await db.activity_totals(sid, start.isoformat(), surge_rules.last_day(start).isoformat())
+                progress = {"messages": totals["messages"], "voice": totals["voice_minutes"]}
+                goals = surge_rules.goals_for(cur["kind"], cur["target"], cur["voice_target"])
+                lines = [f"{e(surge_rules.amount_text(u, progress.get(u, 0)))} of {e(surge_rules.goal_text(u, t))} "
+                         f"({surge_rules.percent(progress.get(u, 0), t)}%)" for u, t in goals.items()]
+                lines.append("Goal hit, pays at the next surge." if cur["hit_at"] else f"Pays {cur['payout']} Ciphers if hit.")
+            else:
+                lines = ["No surge running right now."]
+            cards.append(card("Energy Surge", "surge", lines))
+        else:
+            off.append("Energy Surge")
+
+        if settings["heist_enabled"]:
+            open_now = await db.open_heists(sid)
+            if open_now:
+                cur = open_now[-1]
+                stakes = await db.heist_stakes(cur["id"])
+                vault = heist_rules.vault_total(cur["seed"], cur["carry_in"], stakes)
+                pct = heist_rules.chance(len(stakes), settings["heist_base_chance"], settings["heist_chance_per_member"],
+                                         settings["heist_max_chance"])
+                cracks = pacific(heist_crack_time(cur, settings).astimezone(timezone.utc).isoformat())
+                lines = [f"Vault: {vault} Ciphers, {len(stakes)} crew, {pct}% chance.", f"Cracks {cracks} Pacific."]
+            else:
+                lines = ["No vault open right now."]
+            cards.append(card("Data Heist", "heist", lines))
+        else:
+            off.append("Data Heist")
+
+        if settings["recognizer_enabled"]:
+            quiz = await db.quiz_for_day(sid, day)
+            if quiz is None:
+                lines = [f"No quiz yet today. It posts at {settings['recognizer_hour'] % 12 or 12} "
+                         f"{'AM' if settings['recognizer_hour'] < 12 else 'PM'} Pacific."]
+            else:
+                guesses = await db.quiz_guesses(quiz["id"])
+                right = sum(1 for g in guesses if g["correct"])
+                lines = [f"Author: {spoiler(short_name(server, quiz['author_id']))}",
+                         f"{right} of {len(guesses)} guessed right, " + ("revealed." if quiz["closed"]
+                                                                          else f"open until {clock(quiz['closes_at'])}.")]
+            cards.append(card("Recognizer Patrol", "recognizer", lines))
+        else:
+            off.append("Recognizer Patrol")
+
+        if settings["trivia_enabled"]:
+            tr = await db.trivia_for_day(sid, day)
+            if tr is None:
+                lines = ["No round today yet." if trivia_rules.is_trivia_day(today, trivia_rules.parse_days(settings["trivia_days"]))
+                         else "No round today (not a trivia day)."]
+            else:
+                questions = trivia_rules.load(tr["questions"])
+                players = await db.trivia_players(tr["id"]) if not tr["closed"] else len(await db.trivia_results(tr["id"]))
+                lines = [f"{len(questions)} questions, {players} player{'s' if players != 1 else ''}, "
+                         + ("results posted." if tr["closed"] else f"results at {clock(tr['closes_at'])}.")]
+                qa = "".join(f"<li>{e(q.text)}<br>{spoiler(e(q.choices[q.answer]))}</li>" for q in questions)
+                lines.append(f"<details><summary>Questions and answers</summary><ol>{qa}</ol></details>")
+            cards.append(card("Grid Trivia", "trivia", lines))
+        else:
+            off.append("Grid Trivia")
+
+        if not cards:
+            cards.append('<p class="muted">No games are on.</p>')
+        tail = (f'<p class="muted">Off: {e(", ".join(off))}.</p>' if off else "")
+        hint = '<p class="muted">Click a dark bar to show what it hides.</p>' if "spoiler" in "".join(cards) else ""
+        return "".join(cards) + tail + hint
+
+    async def dash_rotator(self, server, ranks, counts, today) -> str:
+        """Programs by rank, top Energy today and top Cipher Shard holders, turning every 30 seconds."""
+        db = self.bot.db
+        rank_rows = [[(f"Rank {r['rank_number']}", r["rank_number"]),
+                      (e(rank_role_name(server, r["role_id"], r["rank_number"])), r["rank_number"]),
+                      (str(counts.get(r["rank_number"], 0)), counts.get(r["rank_number"], 0))] for r in ranks]
+        energy = await db.energy_by_member(server.id, today.isoformat(), today.isoformat())
+        top_energy = sorted(((v, uid) for uid, v in energy.items() if v > 0), key=lambda x: (-x[0], x[1]))[:10]
+        energy_rows = [[(str(i), i), (short_name(server, uid), uid), (f"{v:,}", v)]
+                       for i, (v, uid) in enumerate(top_energy, 1)]
+        shard_rows = [[(str(i), i), (short_name(server, r["user_id"]), r["user_id"]), (f"{r['cipher_shards']:,}", r["cipher_shards"])]
+                      for i, r in enumerate(await db.top_shards(server.id, 10), 1)]
+        panes = (
+            ("Programs by rank", "Ranks", table("byrank", [("Rank", None), ("Role", None), ("Members", None, "n")],
+                                                rank_rows, "No ranks yet.", search=False)),
+            ("Top Energy today", "Energy", table("topenergy", [("#", None), ("Program", None), ("Energy", None, "n")],
+                                                 energy_rows, "No Energy earned yet today.", search=False)
+             + '<p class="muted">Energy earned since midnight Pacific.</p>'),
+            ("Top Cipher Shard holders", "Ciphers", table("topshards", [("#", None), ("Program", None), ("Ciphers", None, "n")],
+                                                          shard_rows, "Nobody holds any Cipher Shards yet.", search=False)),
+        )
+        nav = "".join(f'<button type="button" class="plain" data-i="{i}"{' aria-pressed="true"' if i == 0 else ""}>{e(short)}</button>'
+                      for i, (_, short, _) in enumerate(panes))
+        body = "".join(f'<section class="rot-pane" data-i="{i}"><h2>{e(title)}</h2>{html}</section>'
+                       for i, (title, _, html) in enumerate(panes))
+        return (f'<div class="rotator" data-every="30"><div class="rot-nav" aria-label="Show panel">{nav}'
+                f'<span class="rot-bar"><i></i></span></div>{body}</div>')
 
     async def tab_stats(self, server, member, csrf, request) -> str:
         return await webstats.render(self.bot, server, "overview", request)
