@@ -225,6 +225,10 @@ async def gather(bot, guild: discord.Guild, settings, start: datetime, end: date
             minutes = int((datetime.fromisoformat(rnd["solved_at"]) - datetime.fromisoformat(rnd["started_at"]))
                           .total_seconds() // 60)
         stats.decrypt = (rnd["word"], rnd["winner_id"], minutes)
+    catches: dict[int, int] = {}
+    for row in await db.glitches_caught_between(guild.id, s_iso, e_iso):
+        catches[row["winner_id"]] = catches.get(row["winner_id"], 0) + 1
+    stats.glitch_catchers = list(catches.items())          # dicts keep order: first catch of the day first
     return stats
 
 

@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -629,9 +629,16 @@ ALTER TABLE settings ADD COLUMN status_fixed TEXT;
 ALTER TABLE settings ADD COLUMN status_fixed_until TEXT;
 """
 
+# v17: Glitch Hunt posts are removed a while after they're captured or fade (glitch_delete_minutes, 0 keeps them);
+# removed_at marks the ones already removed.
+_SCHEMA_V17 = """
+ALTER TABLE settings ADD COLUMN glitch_delete_minutes INTEGER NOT NULL DEFAULT 60;
+ALTER TABLE glitches ADD COLUMN removed_at TEXT;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
-              13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16}
+              13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -673,6 +680,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "glitch_min_reward": 3,
     "glitch_max_reward": 8,
     "glitch_minutes": 10,
+    "glitch_delete_minutes": 60,
     "surge_enabled": 0,
     "surge_channel_id": None,
     "surge_kind": "alternate",
@@ -1496,7 +1504,7 @@ class Database:
             "SELECT * FROM glitches WHERE ended = 0 AND posted_at IS NOT NULL AND expires_at <= ?", (at,))
 
     async def update_glitch(self, glitch_id: int, **fields: Any) -> None:
-        allowed = {"channel_id", "message_id", "posted_at", "expires_at", "ended"}
+        allowed = {"channel_id", "message_id", "posted_at", "expires_at", "ended", "removed_at"}
         bad = set(fields) - allowed
         if bad:
             raise ValueError(f"unknown glitch fields {bad}")
@@ -1511,6 +1519,18 @@ class Database:
             (user_id, at, glitch_id, at))
         await self.conn.commit()
         return cur.rowcount == 1
+
+    async def glitches_to_remove(self, server_id: int, before: str) -> list[aiosqlite.Row]:
+        """Ended glitch posts still in Discord whose capture (or fade) was at or before `before`."""
+        return await self._all(
+            "SELECT * FROM glitches WHERE server_id = ? AND ended = 1 AND message_id IS NOT NULL AND removed_at IS NULL "
+            "AND COALESCE(caught_at, expires_at) <= ?", (server_id, before))
+
+    async def glitches_caught_between(self, server_id: int, start: str, end: str) -> list[aiosqlite.Row]:
+        """Captured glitches with caught_at in [start, end), oldest first."""
+        return await self._all(
+            "SELECT * FROM glitches WHERE server_id = ? AND winner_id IS NOT NULL AND caught_at >= ? AND caught_at < ? "
+            "ORDER BY caught_at", (server_id, start, end))
 
     async def recent_glitches(self, server_id: int, limit: int = 20) -> list[aiosqlite.Row]:
         return await self._all(

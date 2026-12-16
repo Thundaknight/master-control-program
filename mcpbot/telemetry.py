@@ -158,6 +158,7 @@ class Stats:
     streams: int = 0
     streamers: int = 0
     decrypt: Optional[tuple[str, Optional[int], Optional[int]]] = None   # (word, winner id, minutes to solve)
+    glitch_catchers: list[tuple[int, int]] = field(default_factory=list)  # (user id, glitches caught), first catch first
     watches: list[WatchCount] = field(default_factory=list)
     voice_seconds: int = 0
     voice_people: int = 0
@@ -268,7 +269,20 @@ def build_lines(stats: Stats, thresholds: tuple[int, ...] = DEFAULT_THRESHOLDS, 
         else:
             text = f"🔐 Decrypt the Grid: **{word}** went uncracked"
         lines.append(Line("decrypt", text, 1 if winner else 0))
+    if stats.glitch_catchers:
+        lines.append(glitch_line(stats.glitch_catchers))
     return lines
+
+
+def glitch_line(catchers: list[tuple[int, int]]) -> Line:
+    """"👾 **2 programs** found glitches. Congrats to <@1> and <@2> (x2)!" (mentions in an embed don't ping)."""
+    n = len(catchers)
+    names = [f"<@{uid}>" + (f" (x{count})" if count > 1 else "") for uid, count in catchers[:10]]
+    if n > 10:
+        names.append(f"{n - 10} more")
+    shown = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    found = "found a glitch" if n == 1 and catchers[0][1] == 1 else "found glitches"
+    return Line("glitches", f"👾 **{programs(n)}** {found}. Congrats to {shown}!", n)
 
 
 # ---- built-in flavour text ---------------------------------------------------------------------

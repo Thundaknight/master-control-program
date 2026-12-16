@@ -104,6 +104,7 @@ class GlitchHunt(commands.Cog):
             await self.draw_day(guild, settings, now, rng)
         await self.post_due(guild, settings, now, rng)
         await self.fade_expired(guild, now)
+        await self.remove_old(guild, settings, now)
 
     async def run_now(self, guild: discord.Guild) -> str:
         """For the admin page: post one glitch right now, even with Glitch Hunt off."""
@@ -185,6 +186,27 @@ class GlitchHunt(commands.Cog):
                 continue
             await db.update_glitch(row["id"], ended=1)
             await self.refresh(guild, row["id"])
+
+    async def remove_old(self, guild: discord.Guild, settings, now: datetime) -> int:
+        """Delete glitch posts a while (60 minutes by default) after they were captured or faded. Returns how many."""
+        minutes = settings["glitch_delete_minutes"]
+        if not minutes:
+            return 0
+        db = self.bot.db
+        removed = 0
+        for row in await db.glitches_to_remove(guild.id, iso(now - timedelta(minutes=minutes))):
+            channel = guild.get_channel(row["channel_id"]) if row["channel_id"] else None
+            if channel is not None:
+                try:
+                    await channel.get_partial_message(row["message_id"]).delete()
+                except discord.NotFound:
+                    pass                                   # someone already deleted it
+                except discord.HTTPException as exc:
+                    log.warning("Glitch Hunt: couldn't remove glitch %s: %s", row["id"], exc)
+                    continue                               # try again next minute
+            await db.update_glitch(row["id"], removed_at=iso(now))
+            removed += 1
+        return removed
 
     async def refresh(self, guild: discord.Guild, glitch_id: int) -> None:
         row = await self.bot.db.get_glitch(glitch_id)

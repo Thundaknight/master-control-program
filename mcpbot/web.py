@@ -841,6 +841,8 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("glitch_min_reward", "Smallest reward", "Cipher Shards.", "int:0:1000"),
         ("glitch_max_reward", "Biggest reward", "Each glitch is worth a random amount between the two.", "int:0:1000"),
         ("glitch_minutes", "Minutes before it fades", "", "int:1:120"),
+        ("glitch_delete_minutes", "Remove the post after (minutes)", "Counted from when it's captured or fades. "
+         "0 keeps it.", "int:0:1440"),
     ],
     "surge": [
         ("surge_enabled", "Energy Surge", "Post a server goal every week, on the day and hour below.", "bool"),
