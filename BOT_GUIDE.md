@@ -15,6 +15,13 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
   today (top 10 since midnight Pacific) and Top Cipher Shard holders (top 10), with buttons to jump to one.
   No schema change.
 
+- **2026-12-16, game previews:** every game page under Games now has a Discord-style preview of its post
+  next to the settings, like Decrypt the Grid: Glitch Hunt (with its red Capture button), Energy Surge,
+  Data Heist (with Add Ciphers), Recognizer Patrol (a sample quote and the Who sent it? menu) and Grid Trivia
+  (with Start trivia). Each preview is drawn from the saved settings, so rewards, goals, times and the channel
+  name match what will post. Previews now also show block quotes, the embed's time in the footer, "in 4 days"
+  for long countdowns, and Discord's long date styles. No settings, commands or schema changed.
+
 - **2026-12-16, temporary game channels:** Grid Trivia and Recognizer Patrol can each run in a channel of
   their own that MCP makes when the round starts and deletes when it ends. Pick a **Temporary channel
   category** on the game's page: at the start time MCP makes `#grid-trivia` or `#recognizer-patrol` in that
@@ -394,7 +401,9 @@ Page addresses didn't change, so old bookmarks still work. Every change is audit
 web page)". Times on the page are Pacific. The Dashboard has three columns: Modules (every module,
 white light = on), Games (today's state, answers hidden until clicked) and a panel that turns every 30
 seconds between Programs by rank, Top Energy today and Top Cipher Shard holders. The Dashboard's rank band and the
-Welcome tab's preview are read live from the database and Discord, the same as the tables.
+Welcome tab's preview are read live from the database and Discord, the same as the tables. Each game page
+shows a preview of that game's post, built from its saved settings with sample content (the Decrypt word and
+the Recognizer quote are made up).
 
 **Stats** counts differently from Energy: every message with no cooldown, and every minute anyone spends
 in voice (except the AFK channel). Images, GIFs (including Tenor and Giphy links), videos and other files
