@@ -10,7 +10,9 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
   through the Grid, we need to collect it. Reach 40 voice hours between Dec 14 to 20.", and a reworded How it
   works ending "Payouts land when the surge subsides."). A surge now ends and pays out the moment its seven
   days are over (midnight Pacific after the last day) instead of waiting for the next surge's post. The
-  "Ends" countdown shows that time. No schema or command change.
+  "Ends" countdown shows that time. The Data Heist post is reworded too ("Pooling Cipher Shards we can
+  attempt to overload the vault lock on Friday", and How it works talks about charging the overload; a
+  failed overload "consumes all the Ciphers and the whole vault is lost"). No schema or command change.
 
 - **2026-12-16, dashboard panels:** Modules now lists every module in three groups (Server, Games,
   Rewards), each linking to its page, with a steady light: solid white when on, dark grey when off (the

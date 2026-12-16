@@ -78,7 +78,8 @@ def vault_embed(row, stakes: dict[int, int], settings, payouts: Optional[dict[in
                            settings["heist_max_chance"])
         embed = discord.Embed(
             title="🏦 Data Heist",
-            description="A data vault has been located on the Grid. Pool your Cipher Shards and crack it on "
+            description="A data vault has been located on the Grid. Pooling Cipher Shards we can attempt to "
+                        "overload the vault lock on "
                         f"{surge_rules.DAY_NAMES[crack.astimezone(grid.ZONE).weekday()]}.",
             colour=COLOUR)
         embed.add_field(name="Vault", value=f"**{vault}** Cipher Shards")

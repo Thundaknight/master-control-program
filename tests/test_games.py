@@ -168,6 +168,14 @@ def test_surge_posts_tracks_and_pays_the_active_members():
 
 
 # ---- Data Heist -------------------------------------------------------------------------------------------
+def test_heist_how_it_works_wording():
+    crack = datetime(2026, 12, 18, 18, tzinfo=grid.ZONE)
+    text = heist.how_it_works(50, 40, 5, 80, 150, "lose", crack)
+    assert "to charge the overload, up to 50 each" in text and "If the overload works" in text
+    assert "consumes all the Ciphers and the whole vault is lost" in text
+    assert "half the vault carries over" in heist.how_it_works(50, 40, 5, 80, 150, "half", crack)
+
+
 def test_heist_rules():
     assert heist.chance(0, 40, 5, 80) == 0
     assert [heist.chance(n, 40, 5, 80) for n in (1, 4, 8, 20)] == [45, 60, 80, 80]
