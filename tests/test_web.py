@@ -198,7 +198,9 @@ def test_every_game_page_has_a_preview_of_its_post():
             assert "Preview in" in page and 'class="embed"' in page, tab
             for word in words:
                 assert word in page, (tab, word)
-            assert "<t:" not in page and "**" not in page, tab
+            drawn = page.split('class="postedit"')[0]      # the Edit text box holds the raw text, on purpose
+            assert "<t:" not in drawn and "**" not in drawn, tab
+            assert 'class="postedit"' in page and "Save text" in page, tab
         page = await (await client.get(f"/s/{guild.id}/trivia")).text()
         assert "Preview in #audit" in page and "0 players •" in page
         page = await (await client.get(f"/s/{guild.id}/recognizer")).text()
@@ -294,6 +296,37 @@ def test_dashboard_lists_modules_games_and_rotating_leaders():
             assert 'class="qtip"' in text and words in text and '<p class="sub">' + words not in text, tab
         assert "Top Energy today" in page and ">42<" in page
         assert "Top Cipher Shard holders" in page and ">77<" in page
+        await client.close()
+        await bot.db.close()
+    run(go())
+
+
+def test_post_text_saves_previews_and_resets():
+    async def go():
+        bot, guild, client, csrf = await client_for()
+        url = f"/s/{guild.id}/posttext"
+        text = ("# 🧠 Trivia time\nBeat the clock.\n## Rules\n{questions} questions, {reward} Cipher Shards each.\n"
+                "### Ends\n{closes}")
+        resp = await client.post(url + "/preview", data={"csrf": csrf, "game": "trivia", "text": text})
+        body = await resp.json()
+        assert resp.status == 200 and body["problems"] == []
+        assert "Trivia time" in body["html"] and "5 questions, 2 Cipher Shards each." in body["html"]
+        resp = await client.post(url + "/preview", data={"csrf": csrf, "game": "trivia", "text": "{questionz}"})
+        assert "{questionz}" in (await resp.json())["problems"][0]
+        resp = await client.post(url, data={"csrf": csrf, "game": "trivia", "text": "{oops}", "action": "save"},
+                                 allow_redirects=False)
+        assert "err=" in resp.headers["Location"] and (await bot.db.get_settings(guild.id))["post_trivia"] is None
+        resp = await client.post(url, data={"csrf": csrf, "game": "trivia", "text": text, "action": "save"},
+                                 allow_redirects=False)
+        assert resp.headers["Location"].startswith(f"/s/{guild.id}/trivia?msg=")
+        assert (await bot.db.get_settings(guild.id))["post_trivia"] == text
+        page = await (await client.get(f"/s/{guild.id}/trivia")).text()
+        assert "Trivia time" in page and "Reset to built-in" in page
+        resp = await client.post(url, data={"csrf": csrf, "game": "trivia", "text": "", "action": "reset"},
+                                 allow_redirects=False)
+        assert (await bot.db.get_settings(guild.id))["post_trivia"] is None
+        resp = await client.post(url, data={"csrf": "nope", "game": "trivia", "text": text}, allow_redirects=False)
+        assert resp.status == 403
         await client.close()
         await bot.db.close()
     run(go())

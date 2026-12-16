@@ -40,7 +40,7 @@ from . import glitch as glitch_rules
 from . import heist as heist_rules
 from . import surge as surge_rules
 from . import trivia as trivia_rules
-from . import grid, namefilter, webstats
+from . import grid, namefilter, posttext, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
                      rank_role_name, render_welcome)
 from .cogs.decrypt import round_embed
@@ -289,6 +289,15 @@ h1 .qtip{width:22px;height:22px;margin-left:12px;font-size:14px}
 .rot-bar i{display:block;height:100%;width:0;background:#fff}
 .rotator:not(.live) .rot-pane h2{padding-right:0}
 .panel{padding:24px}
+.postedit{margin:16px 0 0} .postedit summary{display:flex;align-items:center;gap:10px;font-weight:600;color:var(--link)}
+.postedit form{margin-top:8px} .postedit textarea{font:14px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;min-height:320px}
+.postedit h3{margin:14px 0 8px;font-size:15px} .perr{color:var(--warnink);min-height:1.2em;margin:6px 0 0}
+ul.chips{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}
+ul.chips li{display:flex;align-items:baseline;gap:8px;font-size:14px;color:var(--sub)}
+button.chip{min-height:32px;padding:0 10px;font:600 13px ui-monospace,SFMono-Regular,Consolas,monospace;background:rgba(255,255,255,.04);border:1px solid var(--edge);color:var(--ink);box-shadow:none;flex:none}
+button.chip:hover{border-color:var(--accent);filter:none;color:var(--ink)}
+.pbtns{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+@media (max-width:700px){ul.chips{grid-template-columns:1fr}}
 .discord{display:flex;gap:14px;padding:20px;background:#313338;border-radius:10px;color:#DBDEE1}
 .discord .av{width:42px;height:42px;border-radius:50%;background:var(--metal);flex:none}
 .dmsg{min-width:0;flex:1}
@@ -341,6 +350,30 @@ FONTS = ('<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="
          '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Manrope:wght@400;500;600;700&display=swap">')
 
 JS = """
+document.querySelectorAll('details.postedit form').forEach(function(form){
+  var box = form.querySelector('textarea'), err = form.querySelector('.perr');
+  var drawn = form.closest('details').parentNode.querySelector('.drawn'), timer = null, asked = 0;
+  function refresh(){
+    var mine = ++asked, data = new FormData(form);
+    data.delete('action');
+    fetch(form.dataset.preview, {method: 'POST', body: data, credentials: 'same-origin'})
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(j){
+        if (!j || mine !== asked) return;
+        if (drawn) drawn.innerHTML = j.html;
+        err.textContent = j.problems.length ? j.problems.join(' ') : '';
+      }).catch(function(){});
+  }
+  box.addEventListener('input', function(){ clearTimeout(timer); timer = setTimeout(refresh, 350); });
+  form.querySelectorAll('button.chip').forEach(function(chip){
+    chip.addEventListener('click', function(){
+      var text = chip.dataset.insert, a = box.selectionStart, b = box.selectionEnd;
+      box.value = box.value.slice(0, a) + text + box.value.slice(b);
+      box.focus(); box.selectionStart = box.selectionEnd = a + text.length;
+      box.dispatchEvent(new Event('input'));
+    });
+  });
+});
 document.querySelectorAll('.spoiler').forEach(function(sp){
   function flip(){ var on = sp.classList.toggle('shown'); sp.setAttribute('aria-expanded', on ? 'true' : 'false'); }
   sp.addEventListener('click', flip);
@@ -692,7 +725,8 @@ def sample_glitch(settings, now: datetime):
     low, high = sorted((settings["glitch_min_reward"], settings["glitch_max_reward"]))
     expires = now + timedelta(minutes=settings["glitch_minutes"])
     row = {"id": 1, "winner_id": None, "ended": 0, "reward": (low + high) // 2, "expires_at": expires.isoformat()}
-    return glitch_embed(row, now), {"buttons": (("⚡ Capture", "danger"),)}, now
+    embed = glitch_embed(row, now, settings["post_glitch"], settings["glitch_minutes"])
+    return embed, {"buttons": (("⚡ Capture", "danger"),)}, now
 
 
 def sample_surge(settings, now: datetime):
@@ -706,7 +740,7 @@ def sample_surge(settings, now: datetime):
            "voice_target": (surge_rules.target_for(pair[1], settings["surge_messages"], settings["surge_voice_hours"])
                             if pair[1] else None)}
     posted = surge_rules.posts_at(start, settings["surge_hour"], grid.ZONE)
-    return surge_embed(row, {}, settings["surge_hour"]), {}, posted
+    return surge_embed(row, {}, settings["surge_hour"], settings["post_surge"]), {}, posted
 
 
 def sample_heist(settings, now: datetime):
@@ -723,7 +757,8 @@ def sample_quiz(settings, now: datetime):
     posted = datetime.combine(day, clock_time(settings["recognizer_hour"]), tzinfo=grid.ZONE)
     closes = posted + timedelta(hours=settings["recognizer_open_hours"])
     sent = posted - timedelta(days=max(settings["recognizer_min_age_days"], 30) + 47)
-    embed = quiz_embed(SAMPLE_QUOTE, sent, settings["recognizer_reward"], settings["recognizer_first_bonus"], closes)
+    embed = quiz_embed(SAMPLE_QUOTE, sent, settings["recognizer_reward"], settings["recognizer_first_bonus"], closes,
+                       settings["post_recognizer"], settings["recognizer_open_hours"])
     return embed, {"menu": "Who sent it?"}, posted
 
 
@@ -734,7 +769,20 @@ def sample_trivia(settings, now: datetime):
     row = {"questions": trivia_rules.dump(questions), "closed": 0, "seconds": settings["trivia_seconds"],
            "reward": settings["trivia_reward"], "perfect_bonus": settings["trivia_perfect_bonus"],
            "started_at": posted.isoformat(), "closes_at": trivia_rules.close_at(day, grid.ZONE).isoformat()}
-    return trivia_embed(row, 0), {"buttons": ("🧠 Start trivia",)}, posted
+    return trivia_embed(row, 0, settings["post_trivia"]), {"buttons": ("🧠 Start trivia",)}, posted
+
+
+def sample_decrypt(settings, now: datetime):
+    rnd = sample_round(now)
+    return (round_embed(rnd, now, template=settings["post_decrypt"]), {"buttons": ("🔐 Transmit guess",)},
+            rules.iso_to_dt(rnd["started_at"]))
+
+
+# Each game's preview, by posttext game name, and the admin page tab it lives on.
+SAMPLES = {"decrypt": sample_decrypt, "glitch": sample_glitch, "surge": sample_surge, "heist": sample_heist,
+           "recognizer": sample_quiz, "trivia": sample_trivia}
+GAME_TABS = {"decrypt": "game", "glitch": "glitch", "surge": "surge", "heist": "heist", "recognizer": "recognizer",
+             "trivia": "trivia"}
 
 
 # ---- settings sections: (key, label, help, kind) ------------------------------------------------
@@ -1019,6 +1067,8 @@ class WebApp:
             web.post("/s/{sid}/term", self.term_action),
             web.post("/s/{sid}/rename/end", self.end_rename),
             web.post("/s/{sid}/run", self.run_action),
+            web.post("/s/{sid}/posttext", self.save_posttext),
+            web.post("/s/{sid}/posttext/preview", self.preview_posttext),
         ])
         self.runner: Optional[web.AppRunner] = None
 
@@ -1604,8 +1654,7 @@ class WebApp:
                '<input class="text" name="word" placeholder="Word (4 to 10 letters)" maxlength="10" required>'
                '<input class="text" name="clue" placeholder="Clue (optional)" maxlength="100"><button>Add word</button></form>')
         now = datetime.now(timezone.utc)
-        rnd = sample_round(now)
-        sample = (round_embed(rnd, now), {"buttons": ("🔐 Transmit guess",)}, rules.iso_to_dt(rnd["started_at"]))
+        sample = sample_decrypt(settings, now)
         plays = request.query.get("view") == "plays"
         views = ('<nav class="subtabs views" aria-label="Decrypt the Grid">'
                  + "".join(f'<a href="/s/{server.id}/game{q}"{' class="active" aria-current="page"' if on else ""}>{label}</a>'
@@ -1622,7 +1671,7 @@ class WebApp:
                     self.settings_form(server, "game", settings, csrf) + self.run_button(server, csrf, "game_start",
                                                                                          "Start today's round now"),
                     self.preview(server, sample, "How a new round looks when it posts at noon. The word is a sample.",
-                                 settings=settings))
+                                 settings=settings, game="decrypt", csrf=csrf))
                 + '<p class="muted">Rewards: a base of 4 Cipher Shards (3 after the first letter at 2 hours, 2 after the clue '
                   'at 4 hours, 1 after the last letter at 6 hours and still 1 after the scrambled middle letters at '
                   '10 hours) times the winner\'s rank multiplier: x1 for Ranks 1-2, '
@@ -1631,18 +1680,45 @@ class WebApp:
                   'everyone at Rank 2 and up.</p>')
 
     def preview(self, server, sample, note: str, where: Optional[str] = None, channel_key: Optional[str] = None,
-                settings=None) -> str:
+                settings=None, game: Optional[str] = None, csrf: str = "") -> str:
         """The "Preview in #channel" column: a game's post drawn as Discord shows it. `sample` is what a
-        sample_* function returns; the channel is `channel_key`'s, else the game channel."""
+        sample_* function returns; the channel is `channel_key`'s, else the game channel. With `game`, an Edit text
+        box under it rewrites the post (posttext), and the preview follows as you type."""
         embed, extra, posted = sample
         if where is None:
             cid = (settings[channel_key] if channel_key else None) or settings["game_channel_id"]
             channel = server.get_channel(cid) if cid else None
             where = f"#{channel.name}" if channel is not None else "the game channel"
         drawn = embed_html(embed, server, extra.get("buttons", ()), now=posted, menu=extra.get("menu"))
+        editor = self.post_editor(server, game, settings, csrf) if game else ""
         return (f'<div><h2 style="margin-top:0">Preview in {e(where)}</h2><div class="discord"><div class="av"></div>'
-                '<div class="dmsg"><b>Master Control Program</b>' + drawn + '</div></div>'
-                f'<p class="muted">{e(note)}</p></div>')
+                '<div class="dmsg"><b>Master Control Program</b><div class="drawn">' + drawn + '</div></div></div>'
+                f'<p class="muted">{e(note)}</p>{editor}</div>')
+
+    def post_editor(self, server, game: str, settings, csrf: str) -> str:
+        """The Edit text box under a game's preview."""
+        saved = settings[posttext.setting_key(game)]
+        text = posttext.template_for(game, saved)
+        chips = "".join(f'<li><button type="button" class="chip" data-insert="{{{e(name)}}}">{{{e(name)}}}</button>'
+                        f'<span>{e(what)}</span></li>' for name, what in posttext.VARIABLES[game])
+        state = "Edited" if saved else "Built-in text"
+        reset = (f'<button class="plain" name="action" value="reset" formnovalidate>Reset to built-in</button>'
+                 if saved else "")
+        return (f'<details class="postedit"><summary>Edit text <span class="tag{"" if saved else " off"}">{state}</span>'
+                f'</summary><form method="post" action="/s/{server.id}/posttext" data-preview="/s/{server.id}/posttext/preview">'
+                f'{self.hidden(csrf, game=game)}'
+                '<p class="muted">The first line, starting with <code>#</code>, is the title. <code>##</code> starts a '
+                'full-width section and <code>###</code> a small side-by-side box. Press a value to put it where the '
+                'cursor is; it fills in live when the post is made. Discord markdown works (<code>**bold**</code>, '
+                '<code>*italic*</code>). A section that comes out empty is left out.</p>'
+                f'<textarea name="text" rows="16" maxlength="{posttext.TEMPLATE_MAX}" spellcheck="true" '
+                f'aria-label="Post text">{e(text)}</textarea>'
+                f'<p class="perr" role="status" aria-live="polite"></p>'
+                f'<h3>Values</h3><ul class="chips">{chips}</ul>'
+                f'<div class="pbtns"><button name="action" value="save">Save text</button>{reset}</div>'
+                '<p class="muted">Only the post while the game is running uses this text. Solved, closed and result '
+                'posts keep their own wording. A post already up picks up the new text the next time it updates.</p>'
+                '</form></details>')
 
     def with_preview(self, left: str, preview: str) -> str:
         return f'<div class="split"><div>{left}</div>{preview}</div>'
@@ -1670,7 +1746,8 @@ class WebApp:
                     + self.run_button(server, csrf, "glitch_now", "Spawn a glitch now"),
                     self.preview(server, sample_glitch(settings, datetime.now(timezone.utc)),
                                  "How a glitch looks when it appears. The reward shown is halfway between the "
-                                 "smallest and biggest; each glitch draws its own.", where=where, settings=settings))
+                                 "smallest and biggest; each glitch draws its own.", where=where, settings=settings,
+                                 game="glitch", csrf=csrf))
                 + f"<p class='muted'>Still to come today (Pacific): {e(soon)}. Times for a day are drawn at its start, "
                   "so changes here apply from tomorrow. A glitch gives Cipher Shards only, not a game win.</p>"
                 + self.flag_section(server, csrf, "glitch_spawn", flagged, "Channels glitches can appear in", "glitch",
@@ -1716,7 +1793,8 @@ class WebApp:
                     + self.run_button(server, csrf, "surge_start", "Post this week's surge now"),
                     self.preview(server, sample_surge(settings, datetime.now(timezone.utc)),
                                  "How a new surge looks when it posts, with today's goal settings. The bars fill as "
-                                 "the week goes on.", channel_key="surge_channel_id", settings=settings))
+                                 "the week goes on.", channel_key="surge_channel_id", settings=settings, game="surge",
+                                 csrf=csrf))
                 + now_text + avg
                 + "<p class='muted'>Goal changes apply from the next surge. Payouts are made the moment a surge "
                   "ends (midnight Pacific after its seventh day), if it hit its goal. If you move the start day, the surge already running finishes its seven days first, "
@@ -1751,7 +1829,8 @@ class WebApp:
                     + self.run_button(server, csrf, "heist_open", "Open this week's vault now"),
                     self.preview(server, sample_heist(settings, datetime.now(timezone.utc)),
                                  "How a new vault looks when it opens. The crew list and chance update as members "
-                                 "stake.", channel_key="heist_channel_id", settings=settings))
+                                 "stake.", channel_key="heist_channel_id", settings=settings, game="heist",
+                                 csrf=csrf))
                 + now_text
                 + "<p class='muted'>Chance = base + extra per crew member, capped at the highest chance. Members "
                   "stake their own Cipher Shards; a crack pays the payout share of the whole vault (stakes, the "
@@ -1778,7 +1857,7 @@ class WebApp:
                                  "How a quiz looks when it posts. The quote is a sample; a real quiz quotes an old "
                                  "message, and the menu lists four members.", channel_key="recognizer_channel_id",
                                  where=f"#recognizer-patrol (temporary)" if settings["recognizer_category_id"] else None,
-                                 settings=settings))
+                                 settings=settings, game="recognizer", csrf=csrf))
                 + "<p class='muted'>Quotes come only from channels the member role (General settings) can see, never "
                   "the game, report or no-Energy channels. Messages with mentions, links or files are skipped. Only the "
                   f"message's ids and author are stored, never its text. {optouts} member{'s' if optouts != 1 else ''} "
@@ -1814,7 +1893,8 @@ class WebApp:
                     self.preview(server, sample_trivia(settings, datetime.now(timezone.utc)),
                                  "How a round looks when it posts. Members press Start trivia to get their questions "
                                  "privately.", channel_key="trivia_channel_id",
-                                 where=f"#grid-trivia (temporary)" if settings["trivia_category_id"] else None, settings=settings))
+                                 where=f"#grid-trivia (temporary)" if settings["trivia_category_id"] else None, settings=settings,
+                                 game="trivia", csrf=csrf))
                 + f"<p class='muted'>{when} Gemini writes a fresh set of questions for each round; if it can't, MCP "
                   "uses its built-in list. Questions from the last 60 rounds aren't asked again. Members answer "
                   "privately and only learn their score when the results post at midnight Pacific. Changes apply "
@@ -2205,6 +2285,44 @@ class WebApp:
             raise self._back(server, "telemetry", "That watch already exists.", bad=True)
         await self.log(server, member, "Sector watch added", f"<#{raw}>", kind)
         raise self._back(server, "telemetry", "Watch added.")
+
+    def _posttext_form(self, form) -> tuple[str, str]:
+        game = str(form.get("game", ""))
+        if game not in posttext.GAMES:
+            raise web.HTTPNotFound()
+        return game, str(form.get("text", "")).replace("\r\n", "\n")
+
+    async def save_posttext(self, request: web.Request) -> web.StreamResponse:
+        server, member, form = await self._post(request)
+        game, text = self._posttext_form(form)
+        key, tab, name = posttext.setting_key(game), GAME_TABS[game], posttext.NAMES[game]
+        db = self.bot.db
+        current = (await db.get_settings(server.id))[key]
+        if form.get("action") == "reset":
+            if current is not None:
+                await db.set_setting(server.id, key, None)
+                await self.log(server, member, f"Post text reset: {name}")
+            raise self._back(server, tab, f"{name} is back to the built-in text.")
+        problems = posttext.problems(game, text)
+        if problems:
+            raise self._back(server, tab, "Not saved: " + " ".join(problems), bad=True)
+        value = None if text.strip() == posttext.DEFAULTS[game].strip() else text.strip("\n")
+        if value == current:
+            raise self._back(server, tab, "Nothing changed.")
+        await db.set_setting(server.id, key, value)
+        await self.log(server, member, f"Post text changed: {name}")
+        raise self._back(server, tab, f"Saved {name}'s post text. New posts use it.")
+
+    async def preview_posttext(self, request: web.Request) -> web.StreamResponse:
+        """The preview for text that isn't saved yet, for the Edit text box to show as you type."""
+        server, member, form = await self._post(request)
+        game, text = self._posttext_form(form)
+        settings = dict(await self.bot.db.get_settings(server.id))
+        settings[posttext.setting_key(game)] = text if text.strip() else None
+        embed, extra, posted = SAMPLES[game](settings, datetime.now(timezone.utc))
+        body = {"html": embed_html(embed, server, extra.get("buttons", ()), now=posted, menu=extra.get("menu")),
+                "problems": posttext.problems(game, text)}
+        return web.json_response(body, headers={"Cache-Control": "no-store"})
 
     async def word_action(self, request: web.Request) -> web.StreamResponse:
         server, member, form = await self._post(request)

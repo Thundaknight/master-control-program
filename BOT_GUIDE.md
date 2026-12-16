@@ -15,6 +15,17 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
   into a **?** beside the page title, and the Sector watches note on Telemetry into a **?** beside that
   heading. No schema change.
 
+- **2026-12-16, editable game posts:** every game page (Decrypt the Grid, Glitch Hunt, Energy Surge, Data
+  Heist, Recognizer Patrol, Grid Trivia) has an **Edit text** box under its preview. The whole post is one
+  block of text: a first line starting `# ` is the title, `## Name` starts a full-width section and `### Name`
+  a small side-by-side box. Values in braces, like `{questions}`, `{reward}` or `{closes}`, fill in live when
+  the post is made; each page lists its own and puts one at the cursor when pressed. The preview follows as
+  you type. Unknown values are refused on save so typos show. A section that comes out empty (like Decrypt's
+  `{streak}` with the streak off) is left out. **Reset to built-in** goes back to the old wording. Only the
+  post while the game runs uses the text (solved, closed and result posts keep theirs; a surge that hits its
+  goal still switches its title to "goal reached!"). A post already up uses the new text at its next update.
+  Schema v15 (`post_*` settings columns, empty = built-in). No command change.
+
 - **2026-12-16, Energy Surge wording and payout time:** the surge post has new text ("Energy is surging
   through the Grid, we need to collect it. Reach 40 voice hours between Dec 14 to 20.", and a reworded How it
   works ending "Payouts land when the surge subsides."). A surge now ends and pays out the moment its seven
@@ -423,7 +434,8 @@ white light = on), Games (today's state, answers hidden until clicked) and a pan
 seconds between Programs by rank, Top Energy today and Top Cipher Shard holders. The Dashboard's rank band and the
 Welcome tab's preview are read live from the database and Discord, the same as the tables. Each game page
 shows a preview of that game's post, built from its saved settings with sample content (the Decrypt word and
-the Recognizer quote are made up).
+the Recognizer quote are made up). **Edit text** under a preview rewrites that game's post, with `{values}`
+for live numbers and times; **Reset to built-in** undoes it.
 
 **Stats** counts differently from Energy: every message with no cooldown, and every minute anyone spends
 in voice (except the AFK channel). Images, GIFs (including Tenor and Giphy links), videos and other files
