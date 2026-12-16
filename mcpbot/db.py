@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -642,10 +642,17 @@ _SCHEMA_V18 = """
 ALTER TABLE word_rounds ADD COLUMN winner_message_id INTEGER;
 """
 
+# v19: Gemini picks Decrypt the Grid's word and clue each day (Thunder, 2026-12-16); the word list is the fallback.
+# decrypt_ai turns it off; word_source says where each round's word came from ("gemini" or "list", NULL = older rounds).
+_SCHEMA_V19 = """
+ALTER TABLE settings ADD COLUMN decrypt_ai INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE word_rounds ADD COLUMN word_source TEXT;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
-              18: _SCHEMA_V18}
+              18: _SCHEMA_V18, 19: _SCHEMA_V19}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -667,6 +674,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "report_member_role_id": None,
     "report_last_posted": None,
     "game_enabled": 0,
+    "decrypt_ai": 1,
     "game_channel_id": None,
     "rename_enabled": 0,
     "rename_channel_id": None,
@@ -1152,14 +1160,21 @@ class Database:
     async def mark_word_used(self, server_id: int, word: str, day: str) -> None:
         await self._run("UPDATE word_list SET last_used = ? WHERE server_id = ? AND word = ?", (day, server_id, word))
 
-    async def create_round(self, server_id: int, day: str, word: str) -> Optional[int]:
-        """Start today's round. Returns its id, or None when today already has one."""
+    async def create_round(self, server_id: int, day: str, word: str, source: Optional[str] = None) -> Optional[int]:
+        """Start today's round. Returns its id, or None when today already has one. `source` is "gemini" or "list"."""
         cur = await self.conn.execute(
-            "INSERT INTO word_rounds (server_id, day, word, started_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
-            (server_id, day, word, now()),
+            "INSERT INTO word_rounds (server_id, day, word, started_at, word_source) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT DO NOTHING",
+            (server_id, day, word, now(), source),
         )
         await self.conn.commit()
         return cur.lastrowid if cur.rowcount else None
+
+    async def words_since(self, server_id: int, day: str) -> list[str]:
+        """Every round's word from `day` on, newest first (for the 90-day repeat check on Gemini's picks)."""
+        rows = await self._all("SELECT word FROM word_rounds WHERE server_id = ? AND day >= ? ORDER BY day DESC",
+                               (server_id, day))
+        return [r["word"] for r in rows]
 
     async def get_round(self, round_id: int) -> Optional[aiosqlite.Row]:
         return await self._one("SELECT * FROM word_rounds WHERE id = ?", (round_id,))

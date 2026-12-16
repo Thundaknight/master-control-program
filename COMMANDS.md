@@ -86,9 +86,10 @@ Shield, Decrypt hint, Gift Ciphers, My Ciphers). Only the rewards an admin has s
 | --- | --- |
 | `/mcp game channel [channel]` | Where the round posts at noon Pacific. Empty turns the game off. |
 | `/mcp game start` | Start today's round now, if it hasn't started. |
+| `/mcp game ai <true/false>` | Gemini picks each day's word and clue (any word, 5 to 10 letters), with the word list as the fallback. On by default. |
 | `/mcp game addword <word> [clue]` | Add a word (4 to 10 letters). Without a clue, Gemini writes one at the 4-hour hint. |
 | `/mcp game removeword <word>` | Take a word off the list. |
-| `/mcp game words` | Word list size and the last 7 rounds. |
+| `/mcp game words` | Word list size, whether Gemini picks the words, and the last 7 rounds (Gemini's marked). |
 | `/mcp game ciphers <member> <amount> [reason]` | Give (or with a negative amount, take) Cipher Shards. |
 
 ## `/mcp rename`

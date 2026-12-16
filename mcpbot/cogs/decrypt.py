@@ -245,11 +245,16 @@ class Decrypt(commands.Cog):
             if not words:
                 await db.seed_words(guild.id, rules.load_words())
                 words = await db.list_words(guild.id)
-            picked = rules.pick_word(words, today, random.Random())
+            picked, source = None, "list"
+            if settings["decrypt_ai"]:
+                picked = await self.gemini_word(guild.id, today)
+                source = "gemini" if picked else "list"
+            if picked is None:
+                picked = rules.pick_word(words, today, random.Random())
             if picked is None:
                 return "The word list is empty."
             word, clue = picked
-            round_id = await db.create_round(guild.id, today.isoformat(), word)
+            round_id = await db.create_round(guild.id, today.isoformat(), word, source)
             if round_id is None:
                 return "Today's round has already started."
             await db.mark_word_used(guild.id, word, today.isoformat())
@@ -260,7 +265,23 @@ class Decrypt(commands.Cog):
                                                            template=settings["post_decrypt"]),
                                          view=self.view, allowed_mentions=NO_PINGS)
             await db.update_round(round_id, channel_id=channel.id, message_id=message.id)
-        return f"Round started in #{channel.name}."
+        return f"Round started in #{channel.name}" + (" with Gemini's word." if source == "gemini" else
+                                                       " with a word from the list.")
+
+    async def gemini_word(self, guild_id: int, today: date) -> Optional[tuple[str, str]]:
+        """Gemini's word and clue for today, or None (no key, an error, or two unusable answers) so the list is used.
+        Gemini gets only the words used in the last 90 days, to skip them."""
+        since = (today - timedelta(days=rules.REUSE_DAYS)).isoformat()
+        avoid = await self.bot.db.words_since(guild_id, since)
+        for _ in range(2):
+            text = await gemini_text(rules.word_prompt(avoid), temperature=1.0, label="Decrypt word")
+            if text is None:
+                break                                   # no key or Gemini is down: don't wait on a second try
+            picked = rules.parse_word_reply(text, avoid)
+            if picked:
+                return picked
+        log.warning("Decrypt the Grid: no usable word from Gemini, using the word list")
+        return None
 
     async def ensure_clue(self, rnd) -> None:
         """Give the round a clue if it has none (Gemini, else the built-in one). A clue bought early in the
