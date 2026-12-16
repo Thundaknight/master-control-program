@@ -54,7 +54,7 @@ from .cogs.surge import surge_embed
 from .cogs.trivia import round_embed as trivia_embed
 from .cogs.rewards import shop_embed
 from .rewards import on_sale
-from .telemetry import WATCH_KINDS, parse_thresholds
+from .telemetry import WATCH_PART_LABELS, WATCH_PARTS, parse_thresholds, watch_label, watch_parts, watch_rows
 
 log = logging.getLogger("mcp")
 
@@ -232,6 +232,13 @@ select:focus,input:focus,textarea:focus{border-color:var(--accent);outline:none;
 input[type=number]{width:110px} select,input.text{min-width:240px} .field select,.field input.text{min-width:0;width:100%;max-width:420px} input.search{width:100%;max-width:320px;margin:4px 0 8px}
 textarea{width:100%;min-height:220px;padding:12px;line-height:1.5;resize:vertical}
 input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent)}
+details.kinds{position:relative;display:inline-block;margin:0;min-width:240px;max-width:100%;text-align:left}
+details.kinds summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--edge);background:var(--field);color:var(--ink);box-shadow:inset 0 2px 4px rgba(0,0,0,.4)}
+details.kinds summary::-webkit-details-marker{display:none} details.kinds summary::after{content:"▾";color:var(--muted)}
+details.kinds[open] summary,details.kinds summary:focus-visible{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px var(--glow)}
+.kmenu{position:absolute;z-index:20;left:0;right:0;top:calc(100% + 4px);padding:6px;border:1px solid var(--edge);border-radius:8px;background:var(--panel2);box-shadow:0 12px 32px rgba(0,0,0,.5)}
+.kmenu label{display:flex;align-items:center;gap:10px;min-height:40px;padding:0 8px;border-radius:6px;cursor:pointer} .kmenu label:hover{background:rgba(255,255,255,.05)}
+table#watches{overflow:visible}
 .days{display:flex;flex-wrap:wrap;gap:6px 16px}.days label{display:inline-flex;align-items:center;gap:6px}
 form.settings{padding:4px 24px 22px;margin-bottom:24px}
 .field{display:grid;grid-template-columns:minmax(200px,380px) minmax(0,1fr);gap:12px;align-items:center;padding:14px 0;border-top:1px solid var(--rule)}
@@ -356,6 +363,17 @@ FONTS = ('<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="
          '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Manrope:wght@400;500;600;700&display=swap">')
 
 JS = """
+document.querySelectorAll('details.kinds').forEach(function(box){
+  var face = box.querySelector('summary'), names = ['Images', 'Videos and links', 'Messages', 'Voice time'];
+  box.addEventListener('change', function(){
+    var on = Array.prototype.filter.call(box.querySelectorAll('input'), function(i){ return i.checked; });
+    face.textContent = on.length === names.length ? 'All (images, videos, messages, voice)'
+      : (on.map(function(i){ return names[Array.prototype.indexOf.call(box.querySelectorAll('input'), i)]; }).join(', ') || 'Nothing');
+  });
+});
+document.addEventListener('click', function(ev){
+  document.querySelectorAll('details.kinds[open]').forEach(function(box){ if (!box.contains(ev.target)) box.open = false; });
+});
 document.querySelectorAll('details.postedit form').forEach(function(form){
   var box = form.querySelector('textarea'), err = form.querySelector('.perr');
   var drawn = form.closest('details').parentNode.querySelector('.drawn'), timer = null, asked = 0;
@@ -529,8 +547,15 @@ def field(label: str, help_text: str, control: str) -> str:
     return f'<div class="field"><div><strong>{e(label)}</strong>{help_part}</div><div>{control}</div></div>'
 
 
-WATCH_KIND_LABELS = {"images": "Images", "videos": "Videos and links", "messages": "Messages",
-                     "voice": "Voice time", "all": "All (images, videos, messages, voice)"}
+def kind_picker(picked, form_id: str = "") -> str:
+    """A dropdown of checkboxes for what a sector watch counts. Its face reads "All (…)" when every box is
+    ticked, otherwise the ticked ones; the page script keeps it current as boxes change."""
+    parts = watch_parts(picked)
+    attr = f' form="{e(form_id)}"' if form_id else ""
+    boxes = "".join(f'<label><input type="checkbox" name="kind" value="{k}"{attr}{" checked" if k in parts else ""}> '
+                    f'{e(WATCH_PART_LABELS[k])}</label>' for k in WATCH_PARTS)
+    return (f'<details class="kinds"><summary>{e(watch_label(parts))}</summary>'
+            f'<div class="kmenu">{boxes}</div></details>')
 
 CHANNEL_ICONS = {
     discord.ChannelType.category: "📁", discord.ChannelType.voice: "🔊", discord.ChannelType.stage_voice: "🎙️",
@@ -1663,20 +1688,22 @@ class WebApp:
         excluded = await db.channels_flagged(server.id, "excluded_from_report")
         watches = await db.list_watches(server.id)
         options = any_channels(server)
-        kinds = [(k, WATCH_KIND_LABELS.get(k, k)) for k in WATCH_KINDS]
-        rows = []
+        by_target: dict[int, list[str]] = {}
         for w in watches:
-            fid = f"watch{w['id']}"
+            by_target.setdefault(w["target_id"], []).append(w["kind"])
+        rows = []
+        for target_id, kinds in by_target.items():
+            fid = f"watch{target_id}"
             rows.append([
-                (select("target_id", options, w["target_id"]).replace("<select ", f'<select form="{fid}" '), w["target_id"]),
-                (select("kind", kinds, w["kind"]).replace("<select ", f'<select form="{fid}" '), w["kind"]),
+                (select("target_id", options, target_id).replace("<select ", f'<select form="{fid}" '), target_id),
+                (kind_picker(kinds, fid), watch_label(kinds)),
                 (f'<form id="{fid}" class="inline" method="post" action="/s/{server.id}/watch">'
-                 f'{self.hidden(csrf, action="change", watch_id=w["id"])}<button class="plain">Save</button></form> '
+                 f'{self.hidden(csrf, action="change", target=target_id)}<button class="plain">Save</button></form> '
                  f'<form class="inline" method="post" action="/s/{server.id}/watch">'
-                 f'{self.hidden(csrf, action="remove", watch_id=w["id"])}<button class="warn">Remove</button></form>', 0)])
+                 f'{self.hidden(csrf, action="remove", target=target_id)}<button class="warn">Remove</button></form>', 0)])
         add = (f'<form class="inline" method="post" action="/s/{server.id}/watch">{self.hidden(csrf, action="add")}'
                f'{select("target_id", any_channels(server), None, "pick a channel or category")}'
-               f'{select("kind", kinds, "messages")}<button>Add watch</button></form>')
+               f'{kind_picker(["messages"])}<button>Add watch</button></form>')
         return (self.settings_form(server, "telemetry", settings, csrf)
                 + f'<form class="inline" method="post" action="/s/{server.id}/run">{self.hidden(csrf, action="report_test")}'
                   '<button class="plain">Post a test report in the audit channel</button></form>'
@@ -2346,31 +2373,36 @@ class WebApp:
         raise self._back(server, tab, "Saved.")
 
     async def watch_action(self, request: web.Request) -> web.StreamResponse:
+        """One row per watched place; its ticked counts are stored as one watch each, or as "all" when every
+        count is ticked."""
         server, member, form = await self._post(request)
         db = self.bot.db
-        if form.get("action") == "remove":
-            raw = str(form.get("watch_id", ""))
-            if raw.isdigit() and await db.remove_watch(server.id, int(raw)):
-                await self.log(server, member, "Sector watch removed", f"#{raw}")
+        action = form.get("action")
+        old = str(form.get("target", ""))
+        if action == "remove":
+            if old.isdigit() and await db.remove_watches_on(server.id, int(old)):
+                await self.log(server, member, "Sector watch removed", f"<#{old}>")
             raise self._back(server, "telemetry", "Watch removed.")
-        raw, kind = str(form.get("target_id", "")), form.get("kind")
-        if not raw.isdigit() or server.get_channel(int(raw)) is None or kind not in WATCH_KINDS:
-            raise self._back(server, "telemetry", "Pick a channel or category and what to count.", bad=True)
-        if form.get("action") == "change":
-            wid = str(form.get("watch_id", ""))
-            try:
-                changed = wid.isdigit() and await db.change_watch(server.id, int(wid), int(raw), kind)
-            except Exception:
-                raise self._back(server, "telemetry", "That watch already exists.", bad=True)
-            if not changed:
+        raw = str(form.get("target_id", ""))
+        kinds = watch_rows(str(k) for k in form.getall("kind", []))
+        if not raw.isdigit() or server.get_channel(int(raw)) is None:
+            raise self._back(server, "telemetry", "Pick a channel or category.", bad=True)
+        if not kinds:
+            raise self._back(server, "telemetry", "Tick at least one thing to count.", bad=True)
+        target = int(raw)
+        watched = {w["target_id"] for w in await db.list_watches(server.id)}
+        if action == "change":
+            if not old.isdigit() or int(old) not in watched:
                 raise self._back(server, "telemetry", "That watch is gone. Reload the page.", bad=True)
-            await self.log(server, member, "Sector watch changed", f"<#{raw}>", kind)
+            if target != int(old) and target in watched:
+                raise self._back(server, "telemetry", "That place already has a watch. Change its row instead.", bad=True)
+            await db.set_watch_kinds(server.id, int(old), target, kinds)
+            await self.log(server, member, "Sector watch changed", f"<#{raw}>", watch_label(kinds))
             raise self._back(server, "telemetry", "Watch updated.")
-        try:
-            await db.add_watch(server.id, int(raw), kind)
-        except Exception:
-            raise self._back(server, "telemetry", "That watch already exists.", bad=True)
-        await self.log(server, member, "Sector watch added", f"<#{raw}>", kind)
+        if target in watched:
+            raise self._back(server, "telemetry", "That place already has a watch. Change its row instead.", bad=True)
+        await db.set_watch_kinds(server.id, None, target, kinds)
+        await self.log(server, member, "Sector watch added", f"<#{raw}>", watch_label(kinds))
         raise self._back(server, "telemetry", "Watch added.")
 
     def _posttext_form(self, form) -> tuple[str, str]:

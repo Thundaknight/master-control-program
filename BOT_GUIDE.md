@@ -13,6 +13,13 @@ For a short overview and quick install, see [README.md](README.md); every comman
   that was already deleted by hand is skipped; one MCP can't delete is tried again at the next round.
   "Grid decrypted" posts from before this update weren't saved, so delete those by hand once. Schema v18.
 
+- **2026-12-16, sector watch checkboxes:** on the web page's Telemetry tab, a sector watch's Counts
+  dropdown is now a list of checkboxes (Images, Videos and links, Messages, Voice time), so one watch can
+  count any mix. It reads "All (images, videos, messages, voice)" when every box is ticked, otherwise it
+  lists the ticked ones. Each watched channel or category is now one row; Remove removes everything
+  watched there. No database change: the ticked counts are stored one watch each, or as `all` when every
+  box is ticked, so `/mcp report watch` keeps working and its watches show up in the same row.
+
 - **2026-12-16, server-neutral docs:** the README is rewritten as a general introduction with features,
   installation, usage and a screenshot of the admin page's Stats tab (`docs/images/admin-stats.png`, made
   up names). This guide, `COMMANDS.md`, `.env.example` and `docker-compose.yml`'s comments no longer name
