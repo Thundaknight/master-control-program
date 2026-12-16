@@ -473,6 +473,10 @@ def any_channels(guild) -> list[tuple[int, str]]:
     return [(c.id, channel_label(c)) for c in sidebar(guild)]
 
 
+def categories(guild) -> list[tuple[int, str]]:
+    return [(c.id, channel_label(c)) for c in sidebar(guild) if c.type == discord.ChannelType.category]
+
+
 def roles(guild) -> list[tuple[int, str]]:
     return [(r.id, r.name) for r in sorted(guild.roles, key=lambda r: -r.position)
             if not r.is_default() and not r.managed]
@@ -576,7 +580,7 @@ def sample_round(now: datetime) -> dict:
 REWARD_VIEWS = (("shop", "Shop"), ("rename", "Rename"), ("mute", "Mute"), ("shield", "Shield"), ("hint", "Decrypt hint"),
                 ("gift", "Gift"))
 SECTION_PAGES = {f"reward_{key}": f"rewards?view={key}" for key, _ in REWARD_VIEWS}
-# kinds: post (text channel MCP posts in), channel (any channel), role, bool, int:low:high, choice:a|b, text, thresholds
+# kinds: post (text channel MCP posts in), channel (any channel), category (a category MCP makes channels in), role, bool, int:low:high, choice:a|b, text, thresholds
 SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
     "settings": [
         ("admin_role_id", "MCP admin role", "Members with this role can use /mcp and this page. Only "
@@ -661,6 +665,11 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("recognizer_enabled", "Recognizer Patrol", "Post a who-said-it quiz on the days below.", "bool"),
         ("recognizer_days", "Days", "Pacific days the quiz posts on.", "days"),
         ("recognizer_channel_id", "Channel", "Empty means the game channel.", "post"),
+        ("recognizer_category_id", "Temporary channel category", "Pick a category and MCP makes a recognizer-patrol "
+         "channel there for each quiz, with the category's permissions, and deletes it when the quiz is revealed. "
+         "Empty means the channel above. MCP needs Manage Channels in the category.", "category"),
+        ("recognizer_announce_channel_id", "Announcement channel", "Where the answer and winners post when the "
+         "temporary channel is deleted. Empty means the game channel.", "post"),
         ("recognizer_hour", "Quiz hour", "Pacific, 0 to 23. 18 means 6 PM.", "int:0:23"),
         ("recognizer_open_hours", "Hours open", "The author is revealed after this.", "int:1:23"),
         ("recognizer_reward", "Reward", "Cipher Shards for each right guess.", "int:0:1000"),
@@ -671,6 +680,11 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
     "trivia": [
         ("trivia_enabled", "Grid Trivia", "Post a set of trivia questions on the days below.", "bool"),
         ("trivia_channel_id", "Channel", "Empty means the game channel.", "post"),
+        ("trivia_category_id", "Temporary channel category", "Pick a category and MCP makes a grid-trivia channel "
+         "there for each round, with the category's permissions, and deletes it when the round closes. Empty means "
+         "the channel above. MCP needs Manage Channels in the category.", "category"),
+        ("trivia_announce_channel_id", "Announcement channel", "Where the results and answers post when the "
+         "temporary channel is deleted. Empty means the game channel.", "post"),
         ("trivia_days", "Days", "Pacific days the trivia posts on.", "days"),
         ("trivia_hour", "Post hour", "Pacific, 0 to 23. 15 means 3 PM. Trivia closes and pays at midnight.",
          "int:0:23"),
@@ -734,6 +748,8 @@ def control(guild, key: str, kind: str, value) -> str:
         return select(key, text_channels(guild), value, "none")
     if kind == "channel":
         return select(key, any_channels(guild), value, "none")
+    if kind == "category":
+        return select(key, categories(guild), value, "none")
     if kind == "role":
         return select(key, roles(guild), value, "none")
     if kind == "bool":
@@ -766,7 +782,7 @@ def parse_value(guild, kind: str, raw: Optional[str]) -> Any:
         return int(raw)
     if kind == "days":
         return trivia_rules.store_days(trivia_rules.parse_days(raw))
-    if kind in ("post", "channel", "role"):
+    if kind in ("post", "channel", "category", "role"):
         if not raw:
             return None
         if not raw.isdigit():
@@ -780,6 +796,13 @@ def parse_value(guild, kind: str, raw: Optional[str]) -> Any:
         channel = guild.get_channel(ident)
         if channel is None:
             raise ValueError("That channel isn't in the server.")
+        if kind == "category":
+            if channel.type != discord.ChannelType.category:
+                raise ValueError("Pick a category.")
+            perms = channel.permissions_for(guild.me)
+            if not (perms.view_channel and perms.manage_channels):
+                raise ValueError(f"MCP can't make channels in {channel.name}. It needs View Channel and Manage "
+                                 "Channels there.")
         if kind == "post":
             perms = channel.permissions_for(guild.me)
             if not (perms.view_channel and perms.send_messages and perms.embed_links):
@@ -1639,7 +1662,9 @@ class WebApp:
                                 ("recognizer_enabled", "recognizer_channel_id", "the quiz"),
                                 ("trivia_enabled", "trivia_channel_id", "the trivia"),
                                 ("glitch_enabled", None, "glitches")):
+            category = on.replace("_enabled", "_category_id")
             if after[on] and not (where and after[where]) and not after["game_channel_id"] \
+                    and not after.get(category) \
                     and any(k == on for k, *_ in SECTIONS[section]):
                 if on != "glitch_enabled" or not await db.channels_flagged(server.id, "glitch_spawn"):
                     problems.append(f"Pick a channel (or set the game channel), or {what} have nowhere to go.")

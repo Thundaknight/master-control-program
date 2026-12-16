@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -593,9 +593,21 @@ CREATE TABLE word_guesses (
 ALTER TABLE word_rounds ADD COLUMN winner_guesses INTEGER;
 """
 
+# v14: temporary game channels (Thunder, 2026-12-16). When a game has a category picked, MCP makes a channel for each
+# round in that category (it takes the category's permissions), posts the result in the announcement channel when the
+# round ends and then deletes the channel. temp_channel marks a round whose channel_id is one of those, to delete.
+_SCHEMA_V14 = """
+ALTER TABLE settings ADD COLUMN trivia_category_id INTEGER;
+ALTER TABLE settings ADD COLUMN trivia_announce_channel_id INTEGER;
+ALTER TABLE settings ADD COLUMN recognizer_category_id INTEGER;
+ALTER TABLE settings ADD COLUMN recognizer_announce_channel_id INTEGER;
+ALTER TABLE trivia_rounds ADD COLUMN temp_channel INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE recognizer_rounds ADD COLUMN temp_channel INTEGER NOT NULL DEFAULT 0;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
-              13: _SCHEMA_V13}
+              13: _SCHEMA_V13, 14: _SCHEMA_V14}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -659,6 +671,8 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "heist_crack_hour": 18,
     "recognizer_enabled": 0,
     "recognizer_channel_id": None,
+    "recognizer_category_id": None,
+    "recognizer_announce_channel_id": None,
     "recognizer_hour": 18,
     "recognizer_open_hours": 6,
     "recognizer_reward": 3,
@@ -668,6 +682,8 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "streak_reward": 10,
     "trivia_enabled": 0,
     "trivia_channel_id": None,
+    "trivia_category_id": None,
+    "trivia_announce_channel_id": None,
     "trivia_days": "0,1,2,3,4,5,6",
     "trivia_hour": 15,
     "trivia_questions": 5,
@@ -1603,7 +1619,7 @@ class Database:
         return {r["source_message_id"] for r in rows}
 
     async def update_quiz(self, quiz_id: int, **fields: Any) -> None:
-        allowed = {"channel_id", "message_id", "first_id", "closed"}
+        allowed = {"channel_id", "message_id", "first_id", "closed", "temp_channel"}
         bad = set(fields) - allowed
         if bad:
             raise ValueError(f"unknown quiz fields {bad}")
@@ -1707,7 +1723,7 @@ class Database:
                                (server_id, limit))
 
     async def update_trivia(self, round_id: int, **fields: Any) -> None:
-        allowed = {"channel_id", "message_id"}
+        allowed = {"channel_id", "message_id", "temp_channel"}
         if not fields or set(fields) - allowed:
             raise ValueError(f"unknown trivia fields {set(fields) - allowed}")
         cols = ", ".join(f"{k} = ?" for k in fields)
