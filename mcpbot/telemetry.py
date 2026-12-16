@@ -41,7 +41,32 @@ DEFAULT_MODEL = "gemini-3.5-flash-lite"
 QUIP_MAX = 160
 VOICE_SECONDS_PER_UNIT = 300   # every five minutes in voice counts as one message
 WATCH_KINDS = ("images", "videos", "messages", "voice", "all")
+WATCH_PARTS = ("images", "videos", "messages", "voice")   # what "all" stands for
+WATCH_PART_LABELS = {"images": "Images", "videos": "Videos and links", "messages": "Messages", "voice": "Voice time"}
 INDENT = " └ "            # an em space: Discord drops ordinary leading spaces
+
+
+# ---- sector watch kinds -------------------------------------------------------------------------
+def watch_parts(kinds) -> set[str]:
+    """The single counts behind stored watch kinds: "all" stands for every one."""
+    out: set[str] = set()
+    for kind in kinds:
+        out |= set(WATCH_PARTS) if kind == "all" else ({kind} & set(WATCH_PARTS))
+    return out
+
+
+def watch_rows(picked) -> list[str]:
+    """The kinds to store for the counts picked: just "all" when every one is picked, else one per count."""
+    parts = watch_parts(picked)
+    return ["all"] if parts == set(WATCH_PARTS) else [k for k in WATCH_PARTS if k in parts]
+
+
+def watch_label(picked) -> str:
+    """"All (images, videos, messages, voice)" when every count is picked, else the picked ones."""
+    parts = watch_parts(picked)
+    if parts == set(WATCH_PARTS):
+        return "All (images, videos, messages, voice)"
+    return ", ".join(WATCH_PART_LABELS[k] for k in WATCH_PARTS if k in parts) or "Nothing"
 
 
 # ---- the day ---------------------------------------------------------------------------------

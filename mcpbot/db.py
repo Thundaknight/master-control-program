@@ -1058,6 +1058,21 @@ class Database:
     async def remove_watch(self, server_id: int, watch_id: int) -> int:
         return await self._count("DELETE FROM report_watches WHERE server_id = ? AND id = ?", (server_id, watch_id))
 
+    async def set_watch_kinds(self, server_id: int, old_target: Optional[int], target_id: int, kinds: list[str]) -> None:
+        """Replace every watch on `old_target` (none for a new watch) with one row per kind on `target_id`."""
+        if old_target is not None:
+            await self.conn.execute("DELETE FROM report_watches WHERE server_id = ? AND target_id = ?",
+                                    (server_id, old_target))
+        await self.conn.executemany(
+            "INSERT OR IGNORE INTO report_watches (server_id, target_id, kind) VALUES (?, ?, ?)",
+            [(server_id, target_id, kind) for kind in kinds],
+        )
+        await self.conn.commit()
+
+    async def remove_watches_on(self, server_id: int, target_id: int) -> int:
+        return await self._count("DELETE FROM report_watches WHERE server_id = ? AND target_id = ?",
+                                 (server_id, target_id))
+
     async def add_stream_start(self, server_id: int, user_id: int, channel_id: int, at: str) -> None:
         await self._run(
             "INSERT INTO stream_starts (server_id, user_id, channel_id, started_at) VALUES (?, ?, ?, ?)",
