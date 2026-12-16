@@ -154,9 +154,14 @@ def eligible(energy_by_member: dict[int, int], min_energy: int) -> list[int]:
     return sorted(uid for uid, e in energy_by_member.items() if e >= max(1, min_energy))
 
 
-def how_it_works(kind: str, payout: int, min_energy: int, start: Optional[date] = None) -> str:
-    what = {"messages": "messages that earn Energy", "voice": "minutes in voice that earn Energy"}.get(
+def counts_text(kind: str) -> str:
+    """What counts towards a surge of this kind."""
+    return {"messages": "messages that earn Energy", "voice": "minutes in voice that earn Energy"}.get(
         kind, "messages and minutes in voice that earn Energy")
+
+
+def how_it_works(kind: str, payout: int, min_energy: int, start: Optional[date] = None) -> str:
+    what = counts_text(kind)
     goal = "both goals" if kind == "both" else "the goal"
     end = f"by the end of {DAY_NAMES[last_day(start).weekday()]}" if start else "by the end of the week"
     return (

@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -605,9 +605,20 @@ ALTER TABLE trivia_rounds ADD COLUMN temp_channel INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE recognizer_rounds ADD COLUMN temp_channel INTEGER NOT NULL DEFAULT 0;
 """
 
+# v15: editable game posts (Thunder, 2026-12-16). Each game's running post can be rewritten on its admin page, with
+# {name}s for live values (posttext). NULL means the built-in text.
+_SCHEMA_V15 = """
+ALTER TABLE settings ADD COLUMN post_decrypt TEXT;
+ALTER TABLE settings ADD COLUMN post_glitch TEXT;
+ALTER TABLE settings ADD COLUMN post_surge TEXT;
+ALTER TABLE settings ADD COLUMN post_heist TEXT;
+ALTER TABLE settings ADD COLUMN post_recognizer TEXT;
+ALTER TABLE settings ADD COLUMN post_trivia TEXT;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
-              13: _SCHEMA_V13, 14: _SCHEMA_V14}
+              13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -705,6 +716,12 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "gift_daily_max": 50,
     "hint_enabled": 0,
     "hint_cost": 5,
+    "post_decrypt": None,
+    "post_glitch": None,
+    "post_surge": None,
+    "post_heist": None,
+    "post_recognizer": None,
+    "post_trivia": None,
 }
 SETTINGS_EDITABLE = set(SETTINGS_DEFAULTS)
 

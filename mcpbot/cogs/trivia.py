@@ -21,7 +21,7 @@ from discord.ext import commands, tasks
 
 from .. import grid
 from .. import trivia as rules
-from ..common import NO_PINGS
+from ..common import NO_PINGS, post_embed
 from ..telemetry import gemini_text
 from . import gamechannel
 
@@ -43,7 +43,8 @@ def iso(at: datetime) -> str:
     return at.astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
-def round_embed(row, players: int) -> discord.Embed:
+def round_embed(row, players: int, template: Optional[str] = None) -> discord.Embed:
+    """The round's post. `template` is the admin's text for an open round (posttext), None for the built-in."""
     questions = rules.load(row["questions"])
     closes = datetime.fromisoformat(row["closes_at"])
     if row["closed"]:
@@ -51,12 +52,10 @@ def round_embed(row, players: int) -> discord.Embed:
                               description=("The answers are in. Results are posted below.\n\n"
                                            + rules.answer_key(questions))[:4000], colour=CLOSED_COLOUR)
     else:
-        embed = discord.Embed(
-            title="🧠 Grid Trivia",
-            description="It's Trivia Night in the Grid! Can you answer the questions in time?",
-            colour=COLOUR)
-        embed.add_field(name="How to play", value=rules.how_to_play(len(questions), row["seconds"], row["reward"],
-                                                                    row["perfect_bonus"], closes), inline=False)
+        embed = post_embed("trivia", template, {
+            "questions": len(questions), "seconds": row["seconds"], "timer": rules.timer_text(row["seconds"]),
+            "reward": row["reward"], "perfect_bonus": row["perfect_bonus"],
+            "closes": f"<t:{int(closes.timestamp())}:R>"}, COLOUR)
     embed.set_footer(text=f"{players} player{'s' if players != 1 else ''}")
     embed.timestamp = datetime.fromisoformat(row["started_at"])
     return embed
@@ -207,7 +206,7 @@ class GridTrivia(commands.Cog):
             return "Today's trivia has already posted."
         await db.update_trivia(round_id, channel_id=channel.id, temp_channel=int(temp))
         row = await db.get_trivia(round_id)
-        sent = await channel.send(embed=round_embed(row, 0), view=self.view, allowed_mentions=NO_PINGS)
+        sent = await channel.send(embed=round_embed(row, 0, settings["post_trivia"]), view=self.view, allowed_mentions=NO_PINGS)
         await db.update_trivia(round_id, message_id=sent.id)
         made = {"gemini": "Gemini", "builtin": "the built-in list", "mixed": "Gemini and the built-in list"}[source]
         where = f"its own channel #{channel.name}" if temp else f"#{channel.name}"
@@ -226,7 +225,8 @@ class GridTrivia(commands.Cog):
             return
         players = await self.bot.db.trivia_players(round_id)
         try:
-            await message.edit(embed=round_embed(row, players), view=closed_view() if row["closed"] else self.view)
+            template = (await self.bot.db.get_settings(row["server_id"]))["post_trivia"]
+            await message.edit(embed=round_embed(row, players, template), view=closed_view() if row["closed"] else self.view)
         except discord.HTTPException as exc:
             log.warning("Grid Trivia: couldn't edit round %s: %s", round_id, exc)
 

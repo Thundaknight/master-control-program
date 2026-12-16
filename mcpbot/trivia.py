@@ -234,9 +234,13 @@ def score_line(correct: int, total: int) -> str:
     return f"{correct}/{total}"
 
 
+def timer_text(seconds: int) -> str:
+    return (f"You have **{seconds} seconds** for each question, so no searching!" if seconds else
+            "There's no timer, but no searching!")
+
+
 def how_to_play(count: int, seconds: int, reward: int, perfect_bonus: int, closes: datetime) -> str:
-    timer = f"You have **{seconds} seconds** for each question, so no searching!" if seconds else \
-        "There's no timer, but no searching!"
+    timer = timer_text(seconds)
     return (
         "1. Press **Start trivia** below.\n"
         f"2. Answer {count} multiple-choice questions, one at a time. {timer}\n"

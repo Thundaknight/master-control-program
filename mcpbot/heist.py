@@ -93,6 +93,13 @@ def parse_amount(text: str) -> Optional[int]:
     return int(clean) if clean.isdigit() else None
 
 
+def fail_text(fail_mode: str) -> str:
+    """What a failed crack does, as the end of "If it fails, ..."."""
+    if fail_mode == "keep" or fail_mode == "half":
+        return f"the charging process consumes the staked Ciphers, and {FAIL_TEXT[fail_mode]}"
+    return "the charging process consumes all the Ciphers and the whole vault is lost"
+
+
 def how_it_works(cap: int, base: int, per_member: int, maximum: int, multiplier_pct: int, fail_mode: str,
                  crack: datetime) -> str:
     if fail_mode == "keep" or fail_mode == "half":

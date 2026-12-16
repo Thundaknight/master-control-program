@@ -18,7 +18,7 @@ from discord.ext import commands, tasks
 
 from .. import grid
 from .. import heist as rules
-from ..common import NO_PINGS
+from ..common import NO_PINGS, post_embed
 from .. import surge as surge_rules
 from .surge import game_channel
 
@@ -69,29 +69,24 @@ def crew_lines(stakes: dict[int, int], payouts: Optional[dict[int, int]] = None)
 
 
 def vault_embed(row, stakes: dict[int, int], settings, payouts: Optional[dict[int, int]] = None) -> discord.Embed:
-    """The vault post, open or resolved."""
+    """The vault post, open or resolved. An open vault uses the admin's text (settings' post_heist, posttext)."""
     vault = rules.vault_total(row["seed"], row["carry_in"], stakes)
     crack = crack_time(row, settings)
     status = row["status"]
     if status == "open":
         pct = rules.chance(len(stakes), settings["heist_base_chance"], settings["heist_chance_per_member"],
                            settings["heist_max_chance"])
-        embed = discord.Embed(
-            title="🏦 Data Heist",
-            description="A data vault has been located on the Grid. Pooling Cipher Shards we can attempt to "
-                        "overload the vault lock on "
-                        f"{surge_rules.DAY_NAMES[crack.astimezone(grid.ZONE).weekday()]}.",
-            colour=COLOUR)
-        embed.add_field(name="Vault", value=f"**{vault}** Cipher Shards")
-        embed.add_field(name="Crew", value=str(len(stakes)))
-        embed.add_field(name="Crack chance", value=f"**{pct}%**" if stakes else f"{settings['heist_base_chance']}% + "
-                        f"{settings['heist_chance_per_member']}% a member")
-        embed.add_field(name="Crack attempt", value=f"<t:{int(crack.timestamp())}:F> (<t:{int(crack.timestamp())}:R>)",
-                        inline=False)
-        embed.add_field(name="How it works", value=rules.how_it_works(
-            settings["heist_max_stake"], settings["heist_base_chance"], settings["heist_chance_per_member"],
-            settings["heist_max_chance"], settings["heist_multiplier"], settings["heist_on_fail"], crack), inline=False)
-    elif status == "cracked":
+        return post_embed("heist", settings.get("post_heist"), {
+            "vault": vault, "crew_count": len(stakes), "crew_list": crew_lines(stakes),
+            "chance": f"**{pct}%**" if stakes else (f"{settings['heist_base_chance']}% + "
+                                                     f"{settings['heist_chance_per_member']}% a member"),
+            "crack_day": surge_rules.DAY_NAMES[crack.astimezone(grid.ZONE).weekday()],
+            "crack_time": f"<t:{int(crack.timestamp())}:F>", "crack_in": f"<t:{int(crack.timestamp())}:R>",
+            "max_stake": settings["heist_max_stake"], "base_chance": settings["heist_base_chance"],
+            "per_member": settings["heist_chance_per_member"], "max_chance": settings["heist_max_chance"],
+            "payout_pct": settings["heist_multiplier"], "on_fail": rules.fail_text(settings["heist_on_fail"]),
+            "seed": row["seed"]}, COLOUR)
+    if status == "cracked":
         embed = discord.Embed(
             title="💰 Data Heist: vault cracked!",
             description=f"Rolled **{row['roll']}** against a **{row['chance']}%** chance. The crew split "
