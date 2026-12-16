@@ -6,6 +6,10 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
 
 ## Changelog
 
+- **2026-12-16, Stats panel tooltips:** the short note beside each Stats panel's title (for example "Every
+  message in the channels the stats count" or "Top six and everyone else") is now a **?** beside the title.
+  No schema change.
+
 - **2026-12-16, bot status thought:** MCP can show a short "thought" under its name in the member list (a
   Discord custom status). Turn it on under **Settings, Bot status**. Each day just after midnight Pacific
   it picks a new one: Gemini writes it when **Gemini thoughts** is on (Gemini only gets the server's theme
