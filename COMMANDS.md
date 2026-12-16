@@ -1,6 +1,6 @@
 # Master Control Program commands
 
-_Last updated: 2026-12-15_
+_Last updated: 2026-12-16_
 
 Admin commands need Discord **Administrator** or the role set with `/mcp config adminrole`. Every
 admin change is written to the audit log (and the audit channel, when one is set). Replies are private.
@@ -66,7 +66,7 @@ Shield, Decrypt hint, Gift Ciphers, My Ciphers). Only the rewards an admin has s
 | `/mcp config upkeep [floor] [warnings]` | Lowest rank the weekly check can drop anyone to (default 5), and Thursday DM warnings (`off` or `dm`). |
 | `/mcp config show` | Current settings. |
 
-## `/mcp report` (StormBurst Grid Telemetry)
+## `/mcp report` (Telemetry Report)
 
 | Command | What it does |
 | --- | --- |

@@ -23,14 +23,14 @@ def test_config_needs_everything(monkeypatch):
     for name in w.ENV_NAMES:
         monkeypatch.delenv(name, raising=False)
     assert w.WebConfig.from_env() is None
-    monkeypatch.setenv("WEB_BASE_URL", "https://mcp.stormburst.net/")
+    monkeypatch.setenv("WEB_BASE_URL", "https://bot.example.com/")
     monkeypatch.setenv("DISCORD_CLIENT_ID", "1")
     monkeypatch.setenv("DISCORD_CLIENT_SECRET", "s")
     monkeypatch.setenv("WEB_SESSION_SECRET", "short")
     assert w.WebConfig.from_env() is None
     monkeypatch.setenv("WEB_SESSION_SECRET", SECRET)
     cfg = w.WebConfig.from_env()
-    assert cfg.redirect_uri == "https://mcp.stormburst.net/callback" and cfg.secure
+    assert cfg.redirect_uri == "https://bot.example.com/callback" and cfg.secure
 
 
 class Chan(FakeChannel):
@@ -39,7 +39,7 @@ class Chan(FakeChannel):
 
 
 def web_guild(guild):
-    guild.name = "Stormburst Network"
+    guild.name = "Example Server"
     for r in guild.roles.values():
         r.position, r.is_default = r.id - 1000, (lambda: False)
     guild.text_channels = [guild.add_channel(Chan(50, "general")), guild.add_channel(Chan(51, "audit"))]
@@ -87,7 +87,7 @@ def test_tabs_render_and_saving_needs_csrf():
         for tab, _ in w.TABS:
             resp = await client.get(f"/s/{guild.id}/{tab}")
             assert resp.status == 200, (tab, await resp.text())
-            assert "Stormburst Network" in await resp.text()
+            assert "Example Server" in await resp.text()
         resp = await client.post(f"/s/{guild.id}/save/game", data={"game_enabled": "1", "game_channel_id": "50"},
                                  allow_redirects=False)
         assert resp.status == 403
@@ -153,9 +153,9 @@ def test_non_admin_is_turned_away():
 
 
 def test_welcome_preview_names_channels_and_server_pages():
-    guild = SimpleNamespace(name="Stormburst Network", channels=[SimpleNamespace(name="rules", id=77)])
+    guild = SimpleNamespace(name="Example Server", channels=[SimpleNamespace(name="rules", id=77)])
     text = w.welcome_preview(guild, "Hi {user}, read {channel:Rules} and {channel:Channels & Roles} in {server}.")
-    assert text == "Hi @NewMember, read #rules and Channels & Roles in Stormburst Network."
+    assert text == "Hi @NewMember, read #rules and Channels & Roles in Example Server."
 
 
 def test_channel_labels_show_ids_kinds_and_sidebar_order():
@@ -327,6 +327,21 @@ def test_post_text_saves_previews_and_resets():
         assert (await bot.db.get_settings(guild.id))["post_trivia"] is None
         resp = await client.post(url, data={"csrf": "nope", "game": "trivia", "text": text}, allow_redirects=False)
         assert resp.status == 403
+        await client.close()
+        await bot.db.close()
+    run(go())
+
+
+def test_login_page_names_the_server_from_discord():
+    async def go():
+        bot, guild, client, csrf = await client_for()
+        client.session.cookie_jar.clear()
+        guild.name = "Neon Harbor"
+        text = await (await client.get("/")).text()
+        assert "for Neon Harbor" in text and "Log in with Discord" in text
+        bot.guilds = []
+        text = await (await client.get("/")).text()
+        assert "for your Discord server" in text and "Neon Harbor" not in text
         await client.close()
         await bot.db.close()
     run(go())

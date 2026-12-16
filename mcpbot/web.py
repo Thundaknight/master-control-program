@@ -1,4 +1,4 @@
-"""The admin web page at mcp.stormburst.net: every MCP setting, with Discord login.
+"""The admin web page: every MCP setting, with Discord login.
 
 It runs inside the bot (aiohttp comes with discord.py), so it shares the database, Discord's member cache and the
 same rules as the /mcp commands. Login is Discord OAuth2 with only the `identify` scope: Discord says who the
@@ -474,8 +474,8 @@ ASSETS = os.path.join(os.path.dirname(__file__), "data")
 def page(title: str, body: str, session: Optional[dict] = None, secret: str = "", server_name: str = "",
          nav: str = "") -> web.Response:
     """A whole page. `nav` is the tab bar's links, shown under the header when a server is open."""
-    brand = (f'<a class="brand" href="/">{LOGO}<span><b>Master Control Program</b>'
-             f'<span>{e(server_name or "Stormburst Network")}</span></span></a>')
+    sub = f'<span>{e(server_name)}</span>' if server_name else ""
+    brand = f'<a class="brand" href="/">{LOGO}<span><b>Master Control Program</b>{sub}</span></a>'
     who = ""
     if session:
         who = (f'<div class="who">{e(session.get("name", ""))}<form class="inline" method="post" action="/logout">'
@@ -1136,14 +1136,23 @@ class WebApp:
             raise web.HTTPForbidden(text="This form has expired. Go back, reload the page and try again.")
         return form
 
+    def _home_name(self) -> str:
+        """The server's name from Discord when the bot is in exactly one server, for pages that aren't
+        about a particular server (login, server picker). Empty otherwise."""
+        guilds = list(getattr(self.bot, "guilds", []))
+        return guilds[0].name if len(guilds) == 1 else ""
+
     def _page(self, title, body, session, server=None, nav: str = ""):
-        return page(title, body, session, self.config.secret, server.name if server is not None else "", nav)
+        name = server.name if server is not None else self._home_name()
+        return page(title, body, session, self.config.secret, name, nav)
 
     def _login_page(self):
+        name = self._home_name()
+        where = f"for {e(name)}" if name else "for your Discord server"
         return page("Log in", '<h1 style="margin-top:48px">Master Control Program</h1>'
-                              '<p class="sub">Ranks, Energy, Telemetry, Decrypt the Grid and renames for the Stormburst '
-                              'Network. Log in with Discord to continue.</p>'
-                              '<p><a class="btn" href="/login">Log in with Discord</a></p>')
+                              f'<p class="sub">Ranks, Energy, Telemetry, games and rewards {where}. '
+                              'Log in with Discord to continue.</p>'
+                              '<p><a class="btn" href="/login">Log in with Discord</a></p>', server_name=name)
 
     async def require_server(self, request: web.Request, session: dict):
         """(server, member) for /s/{sid}, if this person may manage it. Checked on every request."""

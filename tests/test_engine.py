@@ -94,9 +94,9 @@ def test_energy_window_and_seed_is_idempotent():
 
 
 def test_welcome_render():
-    text = render_welcome(None, user="<@5>", server="Stormburst Network",
+    text = render_welcome(None, user="<@5>", server="Example Server",
                           channels={"📜・channels-and-roles": 42, "general": 7})
-    assert text.startswith("Hey <@5>! We're absolutely thrilled to welcome you to Stormburst Network,")
+    assert text.startswith("Hey <@5>! We're absolutely thrilled to welcome you to Example Server,")
     assert text.endswith("Visit <#42> to see all channels and roles!")
     assert DEFAULT_WELCOME.count("{channel:") == 1
     assert render_welcome("Hi {user}, see {channel:rules} and {channel:123}", user="u", server="s",
@@ -126,7 +126,7 @@ def test_welcome_test_goes_to_audit_without_pings():
 
 
 def test_welcome_links_community_pages():
-    text = render_welcome(None, user="<@5>", server="Stormburst Network", channels={"general": 1})
+    text = render_welcome(None, user="<@5>", server="Example Server", channels={"general": 1})
     assert "<id:customize>" in text
     assert render_welcome("{channel:Browse Channels} {channel:Server Guide} {channel:nope}", user="u",
                           server="s", channels={}) == "<id:browse> <id:guide> nope"

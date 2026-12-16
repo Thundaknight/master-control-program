@@ -75,7 +75,7 @@ def voice_state(**kw):
 class FakeGuild:
     def __init__(self):
         self.id = SERVER
-        self.name = "Stormburst Network"
+        self.name = "Example Server"
         self.roles = {}
         self.members_by_id = {}
         self.channels_by_id = {}

@@ -1,10 +1,22 @@
 # Master Control Program: guide
 
-Master Control Program (MCP) runs the Grid on **Stormburst Network**: ranks from activity, welcomes,
-the daily StormBurst Grid Telemetry report, the Decrypt the Grid word game with Cipher Shards,
-shard-paid renames, and an admin web page at mcp.stormburst.net.
+This is the admin guide for Master Control Program (MCP), a Discord bot that runs "the Grid" on your
+server: ranks from activity, welcomes, the daily Telemetry Report, the Decrypt the Grid word game and
+other games with Cipher Shards, shard-paid renames and rewards, and an admin web page with Discord login.
+For a short overview and quick install, see [README.md](README.md); every command is in
+[COMMANDS.md](COMMANDS.md).
 
 ## Changelog
+
+- **2026-12-16, server-neutral docs:** the README is rewritten as a general introduction with features,
+  installation, usage and a screenshot of the admin page's Stats tab (`docs/images/admin-stats.png`, made
+  up names). This guide, `COMMANDS.md`, `.env.example` and `docker-compose.yml`'s comments no longer name
+  a particular server, domain or host: setup now says "your domain" and "your reverse proxy". The fixed
+  `/mcp xp exclude` in setup step 3 now reads `/mcp energy exclude`. The bot itself no longer has a server
+  name built in: the Telemetry Report's greetings ("Good morning, <server>."), the Gemini prompts for the
+  report and the daily thought, and the admin page's header and login page all use the server's name as
+  Discord gives it, live. With no name (or, on the login page, with the bot in more than one server) the
+  greeting says "programs" and the page leaves the name out. No schema or command change.
 
 - **2026-12-16, glitch tidy-up and report line:** a Glitch Hunt post is deleted 60 minutes after it's captured
   or fades. "Remove the post after" on the Glitch Hunt page changes that, and 0 keeps posts. The daily
@@ -181,7 +193,7 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
   becomes the image value). New `/mcp energy weight` keys: `media`, `voice_points`, `voice_minutes`,
   `stream_points`, `stream_minutes`.
 - **2026-12-14, report title:** the daily report's embed title is now "⚡ Telemetry Report" (was
-  "StormBurst Grid Telemetry").
+  the server name followed by "Grid Telemetry").
 
 - **2026-12-15, Decrypt the Grid shows only the length:** the round's post no longer shows the scrambled
   letters. Its **Key** line is one blank per letter, and letters fill in only as the letter hints drop.
@@ -253,16 +265,16 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
   lets bots post.
 
 - **2026-12-12, compose project name:** `docker-compose.yml` now sets `name: master-control-program`,
-  so the Unraid Compose Manager and the command line manage the same container instead of clashing.
+  so a Compose manager UI and the command line manage the same container instead of clashing.
 
 - **2026-12-12, welcome test:** `/mcp welcome test` (and a new button on the web page's Welcome tab)
   now posts the preview in the audit channel instead of the current channel, labelled as a test and
   without pinging anyone.
 
-- **2026-12-13, phases 2 to 5:** the StormBurst Grid Telemetry report (`/mcp report`), Go Live
+- **2026-12-13, phases 2 to 5:** the Grid Telemetry report (`/mcp report`), Go Live
   tracking, Decrypt the Grid with Cipher Shards (`/ciphers`, `/mcp game`), renames with the SFW name
   filter (`/rename`, `/unrename`, `/mcp rename`), and the admin web page. New setup: Gemini and web
-  variables in `.env`, an OAuth redirect, the compose port, and a Nginx Proxy Manager host (see
+  variables in `.env`, an OAuth redirect, the compose port, and a reverse proxy host (see
   "Setup").
 
 - **2026-12-12, phase 1 (foundation):** activity tracking (XP and Energy), ranks 1 to 10 with
@@ -307,10 +319,10 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
   when they're behind the pace for their upkeep.
 - Each member holds exactly one rank role. Role names and colours are read live from Discord.
 
-## StormBurst Grid Telemetry
+## Telemetry Report
 
 Every day at 09:00 Pacific MCP posts yesterday's numbers (Pacific midnight to midnight) in the report
-channel, in the layout of Frostgate's Weather Station:
+channel:
 
 - **Grid status**: DORMANT ⬛, IDLE 🟦, STABLE 🔷, ENERGIZED ⚡ or POWER SURGE 🌩️ with a load %. One
   activity unit is a message or five minutes in voice; the bands start at 40, 100, 200 and 350 units
@@ -321,7 +333,7 @@ channel, in the layout of Frostgate's Weather Station:
   with nothing to say are left out; a day with nothing posts nothing.
 - Every channel MCP can read counts toward the status, except excluded ones and the audit channel.
   Only channels @everyone (or the report's member role) can see are ever named.
-- Gemini writes the opener, a one-line summary and the sign-off. It gets numbers and public channel
+- Gemini writes the opener, a one-line summary and the sign-off. It gets numbers, the server's name and public channel
   names only, never usernames or message text. Without a key, built-in Grid quips are used.
 - The date in the post is a Discord timestamp, so everyone sees it in their own time zone.
 
@@ -374,7 +386,7 @@ the game channel otherwise. Every number below is a setting on its page under **
   with 10 Cipher Shards from MCP. Members press **Add Ciphers** to stake up to 50 of their own each week
   (taken straight away). On the crack day and hour (Friday at 6 PM by default; a vault keeps the crack time
   it opened with) MCP rolls: the chance is 40% plus 5% per crew member, at most 80%. A crack pays 150% of the whole vault,
-  split by stake. A failed crack loses the stakes and the vault (Thunder's pick; the page can carry half
+  split by stake. A failed crack loses the stakes and the vault (the default; the page can carry half
   or all of it over instead). A week with no crew closes quietly.
 - **Recognizer Patrol:** on the days ticked on its page (every day by default), at 6 PM Pacific, MCP quotes a random message at least 30 days old and
   offers four possible authors in a menu. Each member gets one guess. The author may guess too, but earns no Cipher Shards and can't take the first-right bonus. A right
@@ -444,7 +456,7 @@ the game channel otherwise. Every number below is a setting on its page under **
 
 ## Admin web page
 
-`https://mcp.stormburst.net`, log in with Discord. Members with **Administrator** get in, and so does
+At your `WEB_BASE_URL` (for example `https://bot.example.com`), log in with Discord. Members with **Administrator** get in, and so does
 the MCP admin role (picked under Settings, General by an Administrator). Top tabs: Dashboard, Stats
 (sub tabs: Overview, Messages, Voice, Media, Emoji, Channels, Members; see below), Members
 (set rank, upkeep hold, shards), Games (sub tabs: Decrypt the Grid, Glitch Hunt, Energy Surge, Data Heist,
@@ -483,33 +495,35 @@ the voice stays the Telemetry report already logs. Export CSV downloads every ta
 
 ### Admin web page and Gemini
 
-1. In the developer portal, **OAuth2 → Redirects**: add `https://mcp.stormburst.net/callback`. Copy
+1. In the developer portal, **OAuth2 → Redirects**: add `WEB_BASE_URL/callback` (for example `https://bot.example.com/callback`). Copy
    the Client ID and Client Secret into `.env` (`DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`).
 2. Set `WEB_SESSION_SECRET` to 32+ random characters.
-3. In Nginx Proxy Manager, add a proxy host `mcp.stormburst.net` → `http://192.168.10.35:8095`, with
-   an SSL certificate. In Cloudflare, add the DNS record (proxied is fine; SSL mode **Full**).
+3. Point an HTTPS reverse proxy (Nginx, Caddy, Traefik, Nginx Proxy Manager and so on) for your domain
+   at `http://<docker host>:8095`, and add the domain's DNS record. Behind Cloudflare's proxy, use SSL
+   mode **Full**.
 4. Optional: `GEMINI_API_KEY` from Google AI Studio.
 
-### On StormTower (Unraid)
+### On the Docker host
 
 ```
-git clone https://github.com/Thundaknight/master-control-program /mnt/user/appdata/master-control-program-src
-cd /mnt/user/appdata/master-control-program-src
+git clone https://github.com/Thundaknight/master-control-program
+cd master-control-program
 cp .env.example .env      # paste DISCORD_TOKEN
 docker compose -p master-control-program up -d --build
 ```
 
-The database is `/mnt/user/appdata/master-control-program/mcp.db`. Back it up nightly (the n8n cron
-that backs up AzerothCore can copy it). To update: `git pull` then the same `docker compose ... up -d
---build` (a plain `restart` doesn't pick up changes).
+The database is `mcp.db` in the folder mounted at `/data` (set under `volumes` in
+`docker-compose.yml`; the default path suits Unraid's appdata share, so change it on other hosts). Back
+it up nightly. To update: `git pull` then the same `docker compose ... up -d --build` (a plain `restart`
+doesn't pick up changes).
 
 ### In Discord, once
 
-1. Map each rank to its role: `/mcp rank set number:1 role:@Stray Bit`, and so on to Rank 10.
+1. Map each rank to its role: `/mcp rank set number:1 role:@YourRole`, and so on to Rank 10.
 2. `/mcp config auditlog`, `/mcp config promotions`, `/mcp welcome channel`, `/mcp report channel`,
    `/mcp game channel`, `/mcp rename setup`, `/mcp rewards shop` (or do all of it on the web page).
    Turn on Glitch Hunt, Energy Surge, Data Heist and Recognizer Patrol on their pages under **Games**.
-3. Exclude spam or bot channels: `/mcp xp exclude`.
+3. Exclude spam or bot channels: `/mcp energy exclude`.
 4. Run `/mcp sync` once. It keeps existing rank roles, gives Rank 1 to everyone else, and moves members
    with 5+ past messages to Rank 2.
 
@@ -522,7 +536,7 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 | `LOG_LEVEL` | `INFO` | Logging detail. |
 | `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, clues for words without one, the rename check, Grid Trivia questions, the daily status thought. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model. |
-| `WEB_BASE_URL` | (empty) | `https://mcp.stormburst.net`. The page starts only when all four web variables are set. |
+| `WEB_BASE_URL` | (empty) | The admin page's public address, such as `https://bot.example.com`. The page starts only when all four web variables are set. |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | (empty) | The application's OAuth2 client. |
 | `WEB_SESSION_SECRET` | (empty) | 32+ random characters that sign login cookies. |
 | `WEB_PORT` | `8095` | Port inside the container (the compose file maps it). |

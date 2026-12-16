@@ -1,4 +1,4 @@
-"""The daily StormBurst Grid Telemetry report: gathers yesterday's numbers and posts them at 09:00 Pacific.
+"""The daily Telemetry Report: gathers yesterday's numbers and posts them at 09:00 Pacific.
 
 Ported from Frostgate's Weather Station (bot/cogs/weather.py). Messages are read from Discord when the report is
 made; nothing about them is stored for the report. Every text channel, thread, forum post and voice chat the bot
@@ -307,9 +307,9 @@ async def make_report(bot, guild: discord.Guild, settings, now: Optional[datetim
     if not lines:
         return None
     today = end.date()
-    quips = builtin_quips(lines, today)
+    quips = builtin_quips(lines, today, guild.name)
     if settings["report_ai"]:
-        quips = merge_quips(await gemini_quips(lines, stats, today, thresholds), quips)
+        quips = merge_quips(await gemini_quips(lines, stats, today, thresholds, server=guild.name), quips)
     return build_embed(lines, quips, start, yesterday, test=test)
 
 
