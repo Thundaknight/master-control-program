@@ -111,9 +111,11 @@ class GameChannel(FakeChannel):
         self.messages, self.deleted = {}, []
         self.next_id = 500
 
-    async def send(self, content=None, embed=None, view=None, **kw):
+    async def send(self, content=None, embed=None, view=None, embeds=None, **kw):
         self.next_id += 1
+        embed = embed if embed is not None else (embeds[0] if embeds else None)
         msg = Message(self.next_id, embed, view, self)
+        msg.all_embeds = list(embeds or ([embed] if embed is not None else []))
         self.messages[msg.id] = msg
         self.sent.append(content if embed is None else embed)
         return msg

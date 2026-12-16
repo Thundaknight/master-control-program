@@ -20,7 +20,7 @@ from .. import grid
 from .. import recognizer as rules
 from ..common import NO_PINGS
 from ..trivia import parse_days
-from .surge import game_channel
+from . import gamechannel
 
 log = logging.getLogger("mcp")
 
@@ -198,8 +198,8 @@ class RecognizerPatrol(commands.Cog):
         settings = await db.get_settings(guild.id)
         if not settings["recognizer_enabled"] and not force:
             return "Recognizer Patrol is off."
-        channel = game_channel(guild, settings, "recognizer_channel_id")
-        if channel is None:
+        if gamechannel.category_of(guild, settings, "recognizer") is None \
+                and gamechannel.game_channel(guild, settings, "recognizer_channel_id") is None:
             return "Recognizer Patrol has no channel. Pick one on the admin page, or set the game channel."
         today = grid.local_day(now).isoformat()
         if await db.quiz_for_day(guild.id, today) is not None:
@@ -211,16 +211,23 @@ class RecognizerPatrol(commands.Cog):
         ids = rules.pick_choices(message.author.id, await self.decoys(guild, message.author.id, now), rng)
         if len(ids) < 2:
             return "Not enough members for a quiz."
+        channel, temp = await gamechannel.open_channel(guild, settings, "recognizer", "recognizer-patrol")
+        if channel is None:
+            return "Recognizer Patrol couldn't make its channel and has no other channel to post in."
         closes = now + timedelta(hours=settings["recognizer_open_hours"])
         quiz_id = await db.create_quiz(guild.id, today, message.channel.id, message.id, message.author.id,
                                        " ".join(map(str, ids)), iso(now), iso(closes))
         if quiz_id is None:
+            if temp:
+                await gamechannel.remove(guild, channel.id, "Recognizer Patrol")
             return "Today's quiz has already posted."
+        await db.update_quiz(quiz_id, channel_id=channel.id, temp_channel=int(temp))
         embed = quiz_embed(message.content, message.created_at, settings["recognizer_reward"],
                            settings["recognizer_first_bonus"], closes)
         sent = await channel.send(embed=embed, view=pick_view(self, guild, ids), allowed_mentions=NO_PINGS)
-        await db.update_quiz(quiz_id, channel_id=channel.id, message_id=sent.id)
-        return f"Recognizer Patrol posted in #{channel.name}."
+        await db.update_quiz(quiz_id, message_id=sent.id)
+        where = f"its own channel #{channel.name}" if temp else f"#{channel.name}"
+        return f"Recognizer Patrol posted in {where}."
 
     async def guess(self, interaction: discord.Interaction, choice: int, now: Optional[datetime] = None) -> None:
         db = self.bot.db
@@ -287,26 +294,36 @@ class RecognizerPatrol(commands.Cog):
         result = rules.result_line(right, row["first_id"])
         answer = f"It was sent by <@{row['author_id']}>."
         message = await self._own_message(guild, row)
+        identified = None
         if message is not None and message.embeds:
-            embed = message.embeds[0]
-            embed.title = "🛰️ Recognizer Patrol: identified"
-            embed.colour = REVEAL_COLOUR
-            embed.clear_fields()
-            embed.add_field(name="Answer", value=f"{answer}\n{result}", inline=False)
-            embed.set_footer(text=f"{len(guesses)} guess{'es' if len(guesses) != 1 else ''}")
-            try:
-                await message.edit(embed=embed, view=pick_view(self, guild, choice_ids(row), disabled=True,
-                                                               placeholder="Quiz closed"))
-            except discord.HTTPException as exc:
-                log.warning("Recognizer Patrol: couldn't edit quiz %s: %s", row["id"], exc)
-        channel = guild.get_channel(row["channel_id"]) if row["channel_id"] else None
+            identified = message.embeds[0]
+            identified.title = "🛰️ Recognizer Patrol: identified"
+            identified.colour = REVEAL_COLOUR
+            identified.clear_fields()
+            identified.add_field(name="Answer", value=f"{answer}\n{result}", inline=False)
+            identified.set_footer(text=f"{len(guesses)} guess{'es' if len(guesses) != 1 else ''}")
+            if not row["temp_channel"]:
+                try:
+                    await message.edit(embed=identified, view=pick_view(self, guild, choice_ids(row), disabled=True,
+                                                                        placeholder="Quiz closed"))
+                except discord.HTTPException as exc:
+                    log.warning("Recognizer Patrol: couldn't edit quiz %s: %s", row["id"], exc)
+        if row["temp_channel"]:
+            # The quiz channel is about to go: the announcement carries the quote and the answer.
+            channel = gamechannel.announce_channel(guild, await db.get_settings(guild.id), "recognizer")
+            embed = identified or discord.Embed(title="🛰️ Program identified", description=f"{answer}\n{result}",
+                                                colour=REVEAL_COLOUR)
+        else:
+            channel = guild.get_channel(row["channel_id"]) if row["channel_id"] else None
+            embed = discord.Embed(title="🛰️ Program identified", description=f"{answer}\n{result}",
+                                  colour=REVEAL_COLOUR)
         if channel is not None:
             try:
-                await channel.send(embed=discord.Embed(title="🛰️ Program identified",
-                                                       description=f"{answer}\n{result}", colour=REVEAL_COLOUR),
-                                   allowed_mentions=NO_PINGS)
+                await channel.send(embed=embed, allowed_mentions=NO_PINGS)
             except discord.HTTPException:
                 pass
+        if row["temp_channel"]:
+            await gamechannel.remove(guild, row["channel_id"], "Recognizer Patrol")
 
 
 @app_commands.guild_only()
