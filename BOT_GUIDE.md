@@ -17,6 +17,13 @@ For a short overview and quick install, see [README.md](README.md); every comman
   the Decrypt the Grid page or `/mcp game ai false`. The Plays view's Recent rounds table has a new
   **From** column (Gemini or Word list), and `/mcp game words` marks Gemini's rounds. Schema v19.
 
+- **2026-12-16, sector watch checkboxes:** on the web page's Telemetry tab, a sector watch's Counts
+  dropdown is now a list of checkboxes (Images, Videos and links, Messages, Voice time), so one watch can
+  count any mix. It reads "All (images, videos, messages, voice)" when every box is ticked, otherwise it
+  lists the ticked ones. Each watched channel or category is now one row; Remove removes everything
+  watched there. No database change: the ticked counts are stored one watch each, or as `all` when every
+  box is ticked, so `/mcp report watch` keeps working and its watches show up in the same row.
+
 - **2026-12-16, Decrypt the Grid tidies up:** when the noon round posts, MCP deletes the last round's post and
   its "Grid decrypted" post, so the game channel only holds today's round (Cipher Streak posts stay). A post
   that was already deleted by hand is skipped; one MCP can't delete is tried again at the next round.

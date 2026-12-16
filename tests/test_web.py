@@ -128,13 +128,29 @@ def test_tabs_render_and_saving_needs_csrf():
         resp = await client.post(f"/s/{guild.id}/word", data={"csrf": csrf, "action": "add", "word": "Neon",
                                                              "clue": "Glowing gas"}, allow_redirects=False)
         assert [r["word"] for r in await bot.db.list_words(guild.id)] == ["NEON"]
-        wid = await bot.db.add_watch(guild.id, 50, "messages")
-        resp = await client.get(f"/s/{guild.id}/telemetry")
-        assert f'form="watch{wid}"' in await resp.text()
-        await client.post(f"/s/{guild.id}/watch", data={"csrf": csrf, "action": "change", "watch_id": str(wid),
-                                                        "target_id": "51", "kind": "all"}, allow_redirects=False)
-        row = (await bot.db.list_watches(guild.id))[0]
-        assert (row["target_id"], row["kind"]) == (51, "all")
+        await bot.db.add_watch(guild.id, 50, "messages")
+        await bot.db.add_watch(guild.id, 50, "images")
+        page = await (await client.get(f"/s/{guild.id}/telemetry")).text()
+        assert page.count('id="watch50"') == 1 and "<summary>Images, Messages</summary>" in page
+        await client.post(f"/s/{guild.id}/watch", data=[("csrf", csrf), ("action", "change"), ("target", "50"),
+                                                        ("target_id", "51"), ("kind", "images"), ("kind", "videos"),
+                                                        ("kind", "messages"), ("kind", "voice")], allow_redirects=False)
+        assert [(r["target_id"], r["kind"]) for r in await bot.db.list_watches(guild.id)] == [(51, "all")]
+        page = await (await client.get(f"/s/{guild.id}/telemetry")).text()
+        assert "<summary>All (images, videos, messages, voice)</summary>" in page
+        await client.post(f"/s/{guild.id}/watch", data=[("csrf", csrf), ("action", "change"), ("target", "51"),
+                                                        ("target_id", "51"), ("kind", "voice"), ("kind", "images")],
+                          allow_redirects=False)
+        assert sorted(r["kind"] for r in await bot.db.list_watches(guild.id)) == ["images", "voice"]
+        resp = await client.post(f"/s/{guild.id}/watch", data={"csrf": csrf, "action": "change", "target": "51",
+                                                               "target_id": "51"}, allow_redirects=False)
+        assert "err=" in resp.headers["Location"]
+        resp = await client.post(f"/s/{guild.id}/watch", data={"csrf": csrf, "action": "add", "target_id": "51",
+                                                               "kind": "messages"}, allow_redirects=False)
+        assert "err=" in resp.headers["Location"]
+        await client.post(f"/s/{guild.id}/watch", data={"csrf": csrf, "action": "remove", "target": "51"},
+                          allow_redirects=False)
+        assert await bot.db.list_watches(guild.id) == []
         await client.close()
         await bot.db.close()
     run(go())
