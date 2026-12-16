@@ -21,6 +21,7 @@ import html
 import json
 import logging
 import os
+import random
 import re
 import secrets
 import time
@@ -43,7 +44,14 @@ from . import grid, namefilter, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
                      rank_role_name, render_welcome)
 from .cogs.decrypt import round_embed
+from .cogs.glitch import glitch_embed
 from .cogs.heist import crack_time as heist_crack_time
+from .cogs.heist import current_open as heist_current_open
+from .cogs.heist import planned_crack as heist_planned_crack
+from .cogs.heist import vault_embed
+from .cogs.recognizer import quiz_embed
+from .cogs.surge import surge_embed
+from .cogs.trivia import round_embed as trivia_embed
 from .cogs.rewards import shop_embed
 from .rewards import on_sale
 from .telemetry import WATCH_KINDS, parse_thresholds
@@ -266,6 +274,9 @@ box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 -12px 18px rgba(0,0,0,.18
 .embed code{background:#1E1F22;color:#DBDEE1;font:13px ui-monospace,Consolas,monospace}
 .embed .efoot{margin-top:12px;font-size:12px;color:#B5BAC1}
 .dbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px} .dbtn{display:inline-flex;align-items:center;min-height:32px;padding:0 16px;border-radius:4px;background:#5865F2;color:#fff;font:500 14px system-ui,sans-serif;white-space:nowrap}
+.dbtn.danger{background:#DA373C}
+.dselect{display:flex;justify-content:space-between;align-items:center;max-width:400px;min-height:40px;margin-top:8px;padding:0 12px;background:#1E1F22;border:1px solid #1A1B1E;border-radius:4px;color:#949BA4;font:15px system-ui,sans-serif}
+.embed blockquote{margin:4px 0;padding-left:12px;border-left:4px solid #4E5058}
 .discord b{color:var(--accent)} .discord p{margin:4px 0 0;white-space:pre-line;font-family:system-ui,sans-serif}
 @media (prefers-reduced-motion:no-preference){.light.on{animation:pulse 2.4s ease-in-out infinite}@keyframes pulse{50%{opacity:.4}}}
 @media (min-width:900px){nav.tabs{flex-wrap:wrap;overflow:visible}}
@@ -515,9 +526,15 @@ def discord_markdown(text: str, guild=None, now: Optional[datetime] = None) -> s
         at = datetime.fromtimestamp(int(m.group(1)), timezone.utc)
         if m.group(2) == "R":
             mins = round((at - now).total_seconds() / 60)
-            span = f"{abs(mins) // 60} hours" if abs(mins) >= 90 else f"{abs(mins)} minutes"
+            span = (f"{round(abs(mins) / 1440)} days" if abs(mins) >= 36 * 60 else
+                    f"{abs(mins) // 60} hours" if abs(mins) >= 90 else f"{abs(mins)} minutes")
             return f"in {span}" if mins >= 0 else f"{span} ago"
-        return at.astimezone(grid.ZONE).strftime("%b %-d, %-I:%M %p")
+        local = at.astimezone(grid.ZONE)
+        if m.group(2) == "D":
+            return local.strftime("%B %-d, %Y")
+        if m.group(2) == "F":
+            return local.strftime("%A, %B %-d, %Y %-I:%M %p")
+        return local.strftime("%b %-d, %-I:%M %p")
 
     def mention(m):
         who = guild.get_member(int(m.group(1))) if guild is not None else None
@@ -532,6 +549,8 @@ def discord_markdown(text: str, guild=None, now: Optional[datetime] = None) -> s
             out.append(f"<pre>{e(part.strip())}</pre>")
             continue
         part = e(part)
+        part = re.sub(r"(?m)(?:^&gt; .*(?:\n|$))+", lambda m: "<blockquote>" + "<br>".join(
+            line[5:] for line in m.group(0).rstrip("\n").split("\n")) + "</blockquote>", part)
         part = re.sub(r"`([^`]+)`", r"<code>\1</code>", part)
         part = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", part)
         part = re.sub(r"\*(.+?)\*", r"<em>\1</em>", part)
@@ -539,8 +558,10 @@ def discord_markdown(text: str, guild=None, now: Optional[datetime] = None) -> s
     return "".join(out)
 
 
-def embed_html(embed: discord.Embed, guild=None, buttons: tuple[str, ...] = (), now: Optional[datetime] = None) -> str:
-    """A Discord embed drawn the way Discord shows it: colour bar, title, text, fields, footer and buttons."""
+def embed_html(embed: discord.Embed, guild=None, buttons: tuple = (), now: Optional[datetime] = None,
+               menu: Optional[str] = None) -> str:
+    """A Discord embed drawn the way Discord shows it: colour bar, title, text, fields, footer, and buttons or a
+    select menu (`menu` is its placeholder)."""
     colour = f"#{embed.colour.value:06X}" if embed.colour else "#1E1F22"
     fields, row = [], []
     for f in embed.fields:
@@ -555,12 +576,18 @@ def embed_html(embed: discord.Embed, guild=None, buttons: tuple[str, ...] = (), 
         fields.append(cell)
     if row:
         fields.append(f'<div class="erow">{"".join(row)}</div>')
-    footer = f'<div class="efoot">{e(embed.footer.text)}</div>' if embed.footer and embed.footer.text else ""
+    foot = [embed.footer.text] if embed.footer and embed.footer.text else []
+    if embed.timestamp:
+        foot.append(embed.timestamp.astimezone(grid.ZONE).strftime("%b %-d, %-I:%M %p"))
+    footer = f'<div class="efoot">{e(" • ".join(foot))}</div>' if foot else ""
     title = f'<div class="etitle">{discord_markdown(embed.title, guild, now)}</div>' if embed.title else ""
     desc = f'<div>{discord_markdown(embed.description, guild, now)}</div>' if embed.description else ""
-    btns = "".join(f'<span class="dbtn">{e(b)}</span>' for b in buttons)
+    # A button is its label, or (label, "danger") for a red one.
+    btns = "".join(f'<span class="dbtn danger">{e(b[0])}</span>' if isinstance(b, tuple) else
+                   f'<span class="dbtn">{e(b)}</span>' for b in buttons)
+    select = f'<div class="dselect"><span>{e(menu)}</span><span aria-hidden="true">⌄</span></div>' if menu else ""
     return (f'<div class="embed" style="border-left-color:{colour}">{title}{desc}{"".join(fields)}{footer}</div>'
-            + (f'<div class="dbtns">{btns}</div>' if btns else ""))
+            + (f'<div class="dbtns">{btns}</div>' if btns else "") + select)
 
 
 def sample_round(now: datetime) -> dict:
@@ -569,6 +596,60 @@ def sample_round(now: datetime) -> dict:
     start = datetime.combine(day, datetime.min.time().replace(hour=rules.ROUND_HOUR), tzinfo=grid.ZONE)
     return {"id": 7, "word": "CIRCUIT", "day": day.isoformat(), "started_at": start.astimezone(timezone.utc).isoformat(),
             "hints_revealed": 0, "winner_id": None, "solved_at": None, "closed": 0, "guesses": 0}
+
+
+# Made-up posts for the other games' previews, built from the page's settings. Each returns the embed, the buttons
+# or menu under it, and the time it posts (so "in 10 minutes" reads right).
+SAMPLE_QUOTE = "Anyone up for a light cycle race tonight? Loser buys the energy drinks."
+
+
+def sample_glitch(settings, now: datetime):
+    low, high = sorted((settings["glitch_min_reward"], settings["glitch_max_reward"]))
+    expires = now + timedelta(minutes=settings["glitch_minutes"])
+    row = {"id": 1, "winner_id": None, "ended": 0, "reward": (low + high) // 2, "expires_at": expires.isoformat()}
+    return glitch_embed(row, now), {"buttons": (("⚡ Capture", "danger"),)}, now
+
+
+def sample_surge(settings, now: datetime):
+    day = settings["surge_start_day"]
+    start = surge_rules.current_start(now, 0 if day == surge_rules.RANDOM_DAY else day, settings["surge_hour"], grid.ZONE)
+    kind = surge_rules.next_kind(settings["surge_kind"], start)
+    pair = ("messages", "voice") if kind == "both" else (kind, None)
+    row = {"week": start.isoformat(), "kind": kind, "closed": 0, "paid_count": 0, "payout": settings["surge_payout"],
+           "min_energy": settings["surge_min_energy"],
+           "target": surge_rules.target_for(pair[0], settings["surge_messages"], settings["surge_voice_hours"]),
+           "voice_target": (surge_rules.target_for(pair[1], settings["surge_messages"], settings["surge_voice_hours"])
+                            if pair[1] else None)}
+    posted = surge_rules.posts_at(start, settings["surge_hour"], grid.ZONE)
+    return surge_embed(row, {}, settings["surge_hour"]), {}, posted
+
+
+def sample_heist(settings, now: datetime):
+    start = heist_current_open(settings, now)
+    crack = heist_planned_crack(start, settings)
+    row = {"week": start.isoformat(), "seed": settings["heist_seed"], "carry_in": 0, "status": "open",
+           "crack_at": crack.astimezone(timezone.utc).isoformat(timespec="seconds")}
+    posted = surge_rules.posts_at(start, settings["heist_open_hour"], grid.ZONE)
+    return vault_embed(row, {}, settings), {"buttons": ("💠 Add Ciphers",)}, posted
+
+
+def sample_quiz(settings, now: datetime):
+    day = now.astimezone(grid.ZONE).date()
+    posted = datetime.combine(day, clock_time(settings["recognizer_hour"]), tzinfo=grid.ZONE)
+    closes = posted + timedelta(hours=settings["recognizer_open_hours"])
+    sent = posted - timedelta(days=max(settings["recognizer_min_age_days"], 30) + 47)
+    embed = quiz_embed(SAMPLE_QUOTE, sent, settings["recognizer_reward"], settings["recognizer_first_bonus"], closes)
+    return embed, {"menu": "Who sent it?"}, posted
+
+
+def sample_trivia(settings, now: datetime):
+    day = now.astimezone(grid.ZONE).date()
+    posted = trivia_rules.start_at(day, settings["trivia_hour"], grid.ZONE)
+    questions = trivia_rules.load_builtin(random.Random(7))[:settings["trivia_questions"]]
+    row = {"questions": trivia_rules.dump(questions), "closed": 0, "seconds": settings["trivia_seconds"],
+           "reward": settings["trivia_reward"], "perfect_bonus": settings["trivia_perfect_bonus"],
+           "started_at": posted.isoformat(), "closes_at": trivia_rules.close_at(day, grid.ZONE).isoformat()}
+    return trivia_embed(row, 0), {"buttons": ("🧠 Start trivia",)}, posted
 
 
 # ---- settings sections: (key, label, help, kind) ------------------------------------------------
@@ -1270,9 +1351,7 @@ class WebApp:
                '<input class="text" name="clue" placeholder="Clue (optional)" maxlength="100"><button>Add word</button></form>')
         now = datetime.now(timezone.utc)
         rnd = sample_round(now)
-        preview = embed_html(round_embed(rnd, now), server, ("🔐 Transmit guess",), now=rules.iso_to_dt(rnd["started_at"]))
-        game_channel = server.get_channel(settings["game_channel_id"]) if settings["game_channel_id"] else None
-        where = f"#{game_channel.name}" if game_channel is not None else "the game channel"
+        sample = (round_embed(rnd, now), {"buttons": ("🔐 Transmit guess",)}, rules.iso_to_dt(rnd["started_at"]))
         plays = request.query.get("view") == "plays"
         views = ('<nav class="subtabs views" aria-label="Decrypt the Grid">'
                  + "".join(f'<a href="/s/{server.id}/game{q}"{' class="active" aria-current="page"' if on else ""}>{label}</a>'
@@ -1285,18 +1364,34 @@ class WebApp:
                     + f"<h2>Word list ({len(words)})</h2><p class='muted'>Words aren't reused for 90 days.</p>" + add
                     + table("words", [("Word", "text"), ("Clue", "text"), ("Last used", "text"), ("", None)], word_rows,
                             "The list is empty; the built-in words load with the first round."))
-        return (views + '<div class="split"><div>' + self.settings_form(server, "game", settings, csrf)
-                + f'<form class="inline" method="post" action="/s/{server.id}/run">{self.hidden(csrf, action="game_start")}'
-                  '<button class="plain">Start today\'s round now</button></form></div>'
-                + f'<div><h2 style="margin-top:0">Preview in {e(where)}</h2><div class="discord"><div class="av"></div>'
-                  '<div class="dmsg"><b>Master Control Program</b>' + preview + '</div></div>'
-                  '<p class="muted">How a new round looks when it posts at noon. The word is a sample.</p></div></div>'
+        return (views + self.with_preview(
+                    self.settings_form(server, "game", settings, csrf) + self.run_button(server, csrf, "game_start",
+                                                                                         "Start today's round now"),
+                    self.preview(server, sample, "How a new round looks when it posts at noon. The word is a sample.",
+                                 settings=settings))
                 + '<p class="muted">Rewards: a base of 4 Cipher Shards (3 after the first letter at 2 hours, 2 after the clue '
                   'at 4 hours, 1 after the last letter at 6 hours and still 1 after the scrambled middle letters at '
                   '10 hours) times the winner\'s rank multiplier: x1 for Ranks 1-2, '
                   'x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from Rank 9. A third win in one week adds 5. Every win '
                   'also gives Energy. When every round from Monday to Sunday is solved, the Cipher Streak pays '
                   'everyone at Rank 2 and up.</p>')
+
+    def preview(self, server, sample, note: str, where: Optional[str] = None, channel_key: Optional[str] = None,
+                settings=None) -> str:
+        """The "Preview in #channel" column: a game's post drawn as Discord shows it. `sample` is what a
+        sample_* function returns; the channel is `channel_key`'s, else the game channel."""
+        embed, extra, posted = sample
+        if where is None:
+            cid = (settings[channel_key] if channel_key else None) or settings["game_channel_id"]
+            channel = server.get_channel(cid) if cid else None
+            where = f"#{channel.name}" if channel is not None else "the game channel"
+        drawn = embed_html(embed, server, extra.get("buttons", ()), now=posted, menu=extra.get("menu"))
+        return (f'<div><h2 style="margin-top:0">Preview in {e(where)}</h2><div class="discord"><div class="av"></div>'
+                '<div class="dmsg"><b>Master Control Program</b>' + drawn + '</div></div>'
+                f'<p class="muted">{e(note)}</p></div>')
+
+    def with_preview(self, left: str, preview: str) -> str:
+        return f'<div class="split"><div>{left}</div>{preview}</div>'
 
     def run_button(self, server, csrf: str, action: str, label: str) -> str:
         return (f'<form class="inline" method="post" action="/s/{server.id}/run">{self.hidden(csrf, action=action)}'
@@ -1315,8 +1410,13 @@ class WebApp:
             who = member_name(server, g["winner_id"]) if g["winner_id"] else ("faded" if g["ended"] else "up now")
             rows.append([(pacific(g["posted_at"]), g["posted_at"]), (channel_name(server, g["channel_id"]), g["channel_id"] or 0),
                          (str(g["reward"]), g["reward"]), (who, "")])
-        return (self.settings_form(server, "glitch", settings, csrf)
-                + self.run_button(server, csrf, "glitch_now", "Spawn a glitch now")
+        where = "a random glitch channel" if flagged else None
+        return (self.with_preview(
+                    self.settings_form(server, "glitch", settings, csrf)
+                    + self.run_button(server, csrf, "glitch_now", "Spawn a glitch now"),
+                    self.preview(server, sample_glitch(settings, datetime.now(timezone.utc)),
+                                 "How a glitch looks when it appears. The reward shown is halfway between the "
+                                 "smallest and biggest; each glitch draws its own.", where=where, settings=settings))
                 + f"<p class='muted'>Still to come today (Pacific): {e(soon)}. Times for a day are drawn at its start, "
                   "so changes here apply from tomorrow. A glitch gives Cipher Shards only, not a game win.</p>"
                 + self.flag_section(server, csrf, "glitch_spawn", flagged, "Channels glitches can appear in", "glitch",
@@ -1357,8 +1457,12 @@ class WebApp:
                 f"hit, {r['paid_count'] or 0} paid" if r["hit_at"] else "missed")
             rows.append([(e(r["week"]), r["week"]), (e(surge_rules.goals_text(surge_rules.goals_for(r["kind"], r["target"], r["voice_target"]))), r["target"]),
                          (e(state), state), (str(r["payout"]), r["payout"])])
-        return (self.settings_form(server, "surge", settings, csrf)
-                + self.run_button(server, csrf, "surge_start", "Post this week's surge now")
+        return (self.with_preview(
+                    self.settings_form(server, "surge", settings, csrf)
+                    + self.run_button(server, csrf, "surge_start", "Post this week's surge now"),
+                    self.preview(server, sample_surge(settings, datetime.now(timezone.utc)),
+                                 "How a new surge looks when it posts, with today's goal settings. The bars fill as "
+                                 "the week goes on.", channel_key="surge_channel_id", settings=settings))
                 + now_text + avg
                 + "<p class='muted'>Goal changes apply from the next surge. Payouts are made when the next surge "
                   "posts. If you move the start day, the surge already running finishes its seven days first, "
@@ -1388,8 +1492,12 @@ class WebApp:
             roll = f"{h['roll']} vs {h['chance']}%" if h["roll"] is not None else "—"
             rows.append([(e(h["week"]), h["week"]), (str(len(stakes)), len(stakes)), (str(vault), vault),
                          (e(h["status"]), h["status"]), (e(roll), h["roll"] or 0), (str(h["payout_total"] or 0), h["payout_total"] or 0)])
-        return (self.settings_form(server, "heist", settings, csrf)
-                + self.run_button(server, csrf, "heist_open", "Open this week's vault now")
+        return (self.with_preview(
+                    self.settings_form(server, "heist", settings, csrf)
+                    + self.run_button(server, csrf, "heist_open", "Open this week's vault now"),
+                    self.preview(server, sample_heist(settings, datetime.now(timezone.utc)),
+                                 "How a new vault looks when it opens. The crew list and chance update as members "
+                                 "stake.", channel_key="heist_channel_id", settings=settings))
                 + now_text
                 + "<p class='muted'>Chance = base + extra per crew member, capped at the highest chance. Members "
                   "stake their own Cipher Shards; a crack pays the payout share of the whole vault (stakes, the "
@@ -1409,8 +1517,13 @@ class WebApp:
             rows.append([(e(q["day"]), q["day"]), (member_name(server, q["author_id"]), q["author_id"]),
                          (f"{right} of {len(guesses)}", right), (link, 0), ("open" if not q["closed"] else "revealed", "")])
         optouts = len(await db.optouts(server.id))
-        return (self.settings_form(server, "recognizer", settings, csrf)
-                + self.run_button(server, csrf, "quiz_start", "Post today's quiz now")
+        return (self.with_preview(
+                    self.settings_form(server, "recognizer", settings, csrf)
+                    + self.run_button(server, csrf, "quiz_start", "Post today's quiz now"),
+                    self.preview(server, sample_quiz(settings, datetime.now(timezone.utc)),
+                                 "How a quiz looks when it posts. The quote is a sample; a real quiz quotes an old "
+                                 "message, and the menu lists four members.", channel_key="recognizer_channel_id",
+                                 settings=settings))
                 + "<p class='muted'>Quotes come only from channels the member role (General settings) can see, never "
                   "the game, report or no-Energy channels. Messages with mentions, links or files are skipped. Only the "
                   f"message's ids and author are stored, never its text. {optouts} member{'s' if optouts != 1 else ''} "
@@ -1440,8 +1553,12 @@ class WebApp:
                 players, perfect, paid, state = await db.trivia_players(r["id"]), 0, 0, "open"
             rows.append([(e(r["day"]), r["day"]), (e(sources.get(r["source"], r["source"])), r["source"]),
                          (str(players), players), (str(perfect), perfect), (str(paid), paid), (state, state)])
-        return (self.settings_form(server, "trivia", settings, csrf)
-                + self.run_button(server, csrf, "trivia_start", "Post today's trivia now")
+        return (self.with_preview(
+                    self.settings_form(server, "trivia", settings, csrf)
+                    + self.run_button(server, csrf, "trivia_start", "Post today's trivia now"),
+                    self.preview(server, sample_trivia(settings, datetime.now(timezone.utc)),
+                                 "How a round looks when it posts. Members press Start trivia to get their questions "
+                                 "privately.", channel_key="trivia_channel_id", settings=settings))
                 + f"<p class='muted'>{when} Gemini writes a fresh set of questions for each round; if it can't, MCP "
                   "uses its built-in list. Questions from the last 60 rounds aren't asked again. Members answer "
                   "privately and only learn their score when the results post at midnight Pacific. Changes apply "

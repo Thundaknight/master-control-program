@@ -186,6 +186,32 @@ def test_game_preview_draws_the_round_embed():
     assert "<strong>Transmit guess</strong>" in out
 
 
+def test_every_game_page_has_a_preview_of_its_post():
+    async def go():
+        bot, guild, client, csrf = await client_for()
+        await bot.db.set_setting(guild.id, "trivia_channel_id", 51)
+        expect = {"game": ("Decrypt the Grid", "Transmit guess"), "glitch": ("Glitch detected", "Capture"),
+                  "surge": ("Energy Surge", "Cipher Shards each"), "heist": ("Data Heist", "Add Ciphers"),
+                  "recognizer": ("Recognizer Patrol", "Who sent it?"), "trivia": ("Grid Trivia", "Start trivia")}
+        for tab, words in expect.items():
+            page = await (await client.get(f"/s/{guild.id}/{tab}")).text()
+            assert "Preview in" in page and 'class="embed"' in page, tab
+            for word in words:
+                assert word in page, (tab, word)
+            assert "<t:" not in page and "**" not in page, tab
+        page = await (await client.get(f"/s/{guild.id}/trivia")).text()
+        assert "Preview in #audit" in page and "0 players •" in page
+        page = await (await client.get(f"/s/{guild.id}/recognizer")).text()
+        assert "<blockquote>" in page and 'class="dselect"' in page
+        await client.close()
+    run(go())
+
+
+def test_discord_markdown_quotes():
+    out = w.discord_markdown("Who?\n\n> line one\n> line <two>\nafter")
+    assert out == "Who?<br><br><blockquote>line one<br>line &lt;two&gt;</blockquote>after"
+
+
 def test_game_has_settings_and_plays_views():
     async def go():
         bot, guild, client, csrf = await client_for()
