@@ -15,6 +15,16 @@ shard-paid renames, and an admin web page at mcp.stormburst.net.
   today (top 10 since midnight Pacific) and Top Cipher Shard holders (top 10), with buttons to jump to one.
   No schema change.
 
+- **2026-12-16, temporary game channels:** Grid Trivia and Recognizer Patrol can each run in a channel of
+  their own that MCP makes when the round starts and deletes when it ends. Pick a **Temporary channel
+  category** on the game's page: at the start time MCP makes `#grid-trivia` or `#recognizer-patrol` in that
+  category with no permissions of its own, so it stays synced to the category's permissions. When the round
+  ends, the result goes to the game's **Announcement channel** (empty means the game channel): Grid Trivia
+  posts the results and the answers, Recognizer Patrol posts the quote with the author and who got it right.
+  Then the channel is deleted. Leave the category empty to keep posting in the game's usual channel. MCP
+  needs **Manage Channels** in the category. If it can't make the channel, the round posts in the usual
+  channel instead (and the log has a `couldn't make a channel` line). Schema v14.
+
 - **2026-12-15, Decrypt guess count:** when someone solves Decrypt the Grid, the "Grid decrypted" post,
   the round's post and the winner's private note say how many guesses that member made in the round,
   counting the winning one (for example "in **3** guesses" or "on the first guess"). Guesses blocked by the
@@ -326,6 +336,9 @@ the game channel otherwise. Every number below is a setting on its page under **
   all. Gemini writes a new set for each round from random categories (it never gets anything about
   members); without a Gemini key, or if its answer isn't usable, the built-in list fills in. Questions
   from the last 60 rounds aren't repeated. **Post today's trivia now** on the page posts one straight away.
+- **Temporary channels (Grid Trivia, Recognizer Patrol):** with a **Temporary channel category** picked on
+  the game's page, each round gets its own channel in that category, synced to the category's permissions.
+  When the round ends the result posts in the **Announcement channel** and the round's channel is deleted.
 
 ## Renames
 
@@ -400,7 +413,8 @@ the voice stays the Telemetry report already logs. Export CSV downloads every ta
 3. Invite the bot with the `bot` and `applications.commands` scopes and the permissions **Manage
    Roles**, **Manage Nicknames**, **Mute Members** (for the Mute reward), **View Channels**, **Send
    Messages**, **Embed Links** and **Read Message History**. A bot invited before the Rewards shop needs
-   Mute Members added to its role in Server Settings, Roles.
+   Mute Members added to its role in Server Settings, Roles. For temporary game channels, also give the
+   MCP role **Manage Channels** in the category you pick (on the category's permissions is enough).
 4. In Server Settings → Roles, drag the MCP role **above every rank role**.
 
 ### Admin web page and Gemini
@@ -466,6 +480,8 @@ that backs up AzerothCore can copy it). To update: `git pull` then the same `doc
 | No glitch, surge, vault or quiz appears | Is it turned on under **Games**, and is its channel (or the game channel) set? Each page has a button to start it now. Glitch times are drawn at the start of the day, so turning it on mid-day only uses times still left. |
 | Recognizer Patrol says no message was found | It needs channels the member role can see with messages at least 30 days old, and MCP needs Read Message History there. Lower the age on its page if the server is new. |
 | A Data Heist vault didn't open | A vault opens between the opening day and hour and the crack time (Monday 9 AM to Friday 6 PM by default). If you turn it on after the crack, the next vault opens on the next opening day. Only one vault is open at a time. |
+| A temporary game channel isn't made, and the round posts in the usual channel | MCP needs View Channel and Manage Channels on the category. Check the log for `couldn't make a channel`. |
+| A temporary game channel is left behind | MCP deletes it when the round closes. If it was offline at that moment, it closes the round and deletes the channel when it's back. A channel MCP couldn't delete (missing Manage Channels) has to be deleted by hand. |
 | A game didn't post today | Check the Days boxes on its page (Glitch Hunt, Recognizer Patrol) or the start or opening day (Energy Surge, Data Heist). |
 | `/rename` says it can't change the nickname | MCP needs Manage Nicknames and its role above the member's roles. |
 | Mute says it needs Mute Members | Give MCP's role Mute Members in Server Settings, Roles. Admins and members above MCP's role can never be muted. |
