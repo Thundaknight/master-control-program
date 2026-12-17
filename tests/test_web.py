@@ -98,11 +98,13 @@ def test_tabs_render_and_saving_needs_csrf():
         assert resp.status == 302 and "msg=" in resp.headers["Location"]
         s = await bot.db.get_settings(guild.id)
         assert s["game_enabled"] == 1 and s["game_channel_id"] == 50
-        glitch = {"csrf": csrf, "glitch_enabled": "1", "glitch_per_day": "3", "glitch_start_hour": "20",
+        glitch = {"csrf": csrf, "glitch_enabled": "1", "glitch_per_day": "3", "glitch_max_per_day": "5",
+                  "glitch_start_hour": "20",
                   "glitch_end_hour": "9", "glitch_min_reward": "3", "glitch_max_reward": "8", "glitch_minutes": "10"}
         resp = await client.post(f"/s/{guild.id}/save/glitch", data=glitch, allow_redirects=False)
         assert "err=" in resp.headers["Location"] and "latest%20hour" in resp.headers["Location"]
-        assert (await bot.db.get_settings(guild.id))["glitch_per_day"] == 3
+        saved = await bot.db.get_settings(guild.id)
+        assert saved["glitch_per_day"] == 3 and saved["glitch_max_per_day"] == 5
         resp = await client.post(f"/s/{guild.id}/flag", data={"csrf": csrf, "flag": "glitch_spawn", "channel_id": "50",
                                                               "value": "1", "tab": "glitch"}, allow_redirects=False)
         assert resp.status == 302 and await bot.db.channels_flagged(guild.id, "glitch_spawn") == {50}

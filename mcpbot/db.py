@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -671,10 +671,16 @@ ALTER TABLE settings ADD COLUMN decrypt_late_win INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE word_rounds ADD COLUMN winner_channel_id INTEGER;
 """
 
+# v21: Glitch Hunt's count a day can be random. glitch_per_day is now the fewest, glitch_max_per_day the most;
+# 0 (or anything below the fewest) keeps the count fixed at glitch_per_day, so existing servers behave the same.
+_SCHEMA_V21 = """
+ALTER TABLE settings ADD COLUMN glitch_max_per_day INTEGER NOT NULL DEFAULT 0;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
-              18: _SCHEMA_V18, 19: _SCHEMA_V19, 20: _SCHEMA_V20}
+              18: _SCHEMA_V18, 19: _SCHEMA_V19, 20: _SCHEMA_V20, 21: _SCHEMA_V21}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -716,6 +722,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "heist_open_hour": 9,
     "heist_crack_day": 4,
     "glitch_per_day": 2,
+    "glitch_max_per_day": 0,
     "glitch_start_hour": 10,
     "glitch_end_hour": 22,
     "glitch_min_reward": 3,
