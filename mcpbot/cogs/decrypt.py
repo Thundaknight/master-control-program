@@ -166,6 +166,16 @@ def streak_embed(reward: int, paid: int) -> discord.Embed:
 
 
 @dataclass
+class SimpleMention:
+    """Enough of a member for announce_winner: their mention."""
+    id: int
+
+    @property
+    def mention(self) -> str:
+        return f"<@{self.id}>"
+
+
+@dataclass
 class Win:
     shards: int
     bonus: int
@@ -292,6 +302,52 @@ class Decrypt(commands.Cog):
             await db.update_round(round_id, channel_id=channel.id, message_id=message.id)
         return f"Round started in #{channel.name}" + (" with Gemini's word." if source == "gemini" else
                                                        " with a word from the list.")
+
+    async def reopen_round(self, guild: discord.Guild, today=None) -> str:
+        """Open today's round again and repost it, for a round that was locked when it was solved before rounds
+        stayed open all day (Thunder, 2026-12-17). The old round post and the old "Grid decrypted" post (both showed
+        the word) are deleted; a fresh round post goes up with the guess button, the hints due so far post again,
+        and the winner is announced again without the word. Safe to run on an open round: it just reposts it."""
+        db = self.bot.db
+        today = today or grid.local_day()
+        async with self.lock(guild.id):
+            rnd = await db.round_for_day(guild.id, today.isoformat())
+            if rnd is None:
+                return "There's no round today yet. Start one with `/mcp game start`."
+            settings = await db.get_settings(guild.id)
+            channel = guild.get_channel(rnd["channel_id"] or settings["game_channel_id"] or 0)
+            if channel is None:
+                return "Decrypt the Grid has no channel. Set one with `/mcp game channel`."
+            await self.clear_hints(guild, rnd["id"])
+            for column, where in (("message_id", rnd["channel_id"]),
+                                  ("winner_message_id", rnd["winner_channel_id"] or rnd["channel_id"])):
+                old = guild.get_channel(where) if rnd[column] and where else None
+                if old is None:
+                    continue
+                try:
+                    await old.get_partial_message(rnd[column]).delete()
+                except discord.NotFound:
+                    pass
+                except discord.HTTPException as exc:
+                    log.warning("Decrypt the Grid: couldn't delete round %s's post %s: %s", rnd["id"], rnd[column], exc)
+            await db.update_round(rnd["id"], closed=0, hints_revealed=0, hint_message_ids=None, message_id=None,
+                                  winner_message_id=None, winner_channel_id=None)
+            rnd = await db.get_round(rnd["id"])
+            later = await db.late_solves(rnd["id"]) if rnd["winner_id"] else 0
+            message = await channel.send(embed=round_embed(rnd, streak=await self.streak_text(guild.id, rnd),
+                                                           template=settings["post_decrypt"], later=later,
+                                                           late_shards=settings["decrypt_late_shards"]),
+                                         view=self.view, allowed_mentions=NO_PINGS)
+            await db.update_round(rnd["id"], channel_id=channel.id, message_id=message.id)
+            rnd = await db.get_round(rnd["id"])
+        await self.reveal_hints(guild, rnd)                  # the hints due so far, as fresh posts
+        if rnd["winner_id"]:
+            row = await db.get_member(guild.id, rnd["winner_id"])
+            win = Win(rnd["shards_awarded"] or 0, 0, 0, 0, 1, 0, row["game_wins"] if row else 1,
+                      rnd["winner_guesses"] or 0)
+            await self.announce_winner(guild, SimpleMention(rnd["winner_id"]), await db.get_round(rnd["id"]), win)
+            return f"Today's round is open again in #{channel.name}, with the winner announced again (no word)."
+        return f"Today's round is reposted in #{channel.name}."
 
     async def gemini_word(self, guild_id: int, today: date) -> Optional[tuple[str, str]]:
         """Gemini's word and clue for today, or None (no key, an error, or two unusable answers) so the list is used.
