@@ -8,8 +8,8 @@ Hints come on a clock from the start of the round: the first letter after 2 hour
 last letter after 6 hours and the middle letters, scrambled, after 10 hours. Each hint is its own post in the game channel, removed when the round ends.
 
 A round stays open until the next round starts, even once it's solved (Thunder, 2026-12-17). Only the first solver wins
-the full reward, Energy and the win; everyone who solves it after that gets 1 Cipher Shard, whatever their rank. The word
-stays hidden until the round closes.
+the full reward, Energy and the win. Everyone who solves it after that gets the late reward, all settings: 1 Cipher
+Shard whatever their rank, half a win's Energy and a game win by default. The word stays hidden until the round closes.
 
 Gemini picks each day's word and clue when that's on (Thunder, 2026-12-16): any word of 5 letters or more, no theme.
 It gets only the length rules and the words to avoid, never anything about members. Its pick has to pass the same checks as an
@@ -28,7 +28,8 @@ HINT_HOURS = (2, 4, 6, 10)             # hint n (1-based) is due this many hours
 BASE_BY_HINTS = (4, 3, 2, 1, 1)        # base shards with 0 to 4 hints showing, times the rank multiplier
 BASE_SHARDS = BASE_BY_HINTS[0]
 MAX_MULTIPLIER = 5                     # Ranks 1-2 x1, 3-4 x2, 5-6 x3, 7-8 x4, 9 and up x5
-LATE_SHARDS = 1                        # for solving it after someone else won, no rank multiplier
+LATE_SHARDS = 1                        # default late reward (setting decrypt_late_shards), no rank multiplier
+LATE_ENERGY_PCT = 50                   # default share of a win's Energy for a late solve (decrypt_late_energy_pct)
 STREAK_WINS = 3                        # wins in one Monday-Sunday week that earn the streak bonus, once
 STREAK_BONUS = 5
 REUSE_DAYS = 90
@@ -138,7 +139,16 @@ def hint_body(n: int, word: str, clue: Optional[str], seed: int = 0) -> str:
     return f"`{pattern(word, n)}`"
 
 
-def how_to_play(next_round: datetime) -> str:
+def shards_text(n: int) -> str:
+    return f"**{n}** Cipher Shard{'s' if n != 1 else ''}"
+
+
+def late_energy(win_energy: int, pct: int) -> int:
+    """A late solver's Energy: `pct` percent of a win's, rounded half up (half of 20 is 10)."""
+    return (max(0, win_energy) * max(0, min(100, pct)) + 50) // 100
+
+
+def how_to_play(next_round: datetime, late_shards: int = LATE_SHARDS) -> str:
     """The rules on the round's post. `next_round` is shown as a Discord timestamp."""
     hours = ", ".join(str(h) for h in HINT_HOURS[:-1]) + f" and {HINT_HOURS[-1]}"
     return (
@@ -147,7 +157,7 @@ def how_to_play(next_round: datetime) -> str:
         f"3. You can guess once every {GUESS_COOLDOWN} seconds. Only you see the reply, with how many letters "
         "are in the right place.\n"
         "4. The first program to decrypt it wins Cipher Shards and Energy. Everyone who decrypts it after that "
-        f"gets {LATE_SHARDS} Cipher Shard.\n"
+        f"gets {late_shards} Cipher Shard{'s' if late_shards != 1 else ''}.\n"
         f"5. Hints post in this channel after {hours} hours. Each one lowers the reward.\n"
         f"6. The round stays open until the next transmission <t:{int(next_round.timestamp())}:R>."
     )

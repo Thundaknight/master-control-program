@@ -805,7 +805,8 @@ def sample_trivia(settings, now: datetime):
 
 def sample_decrypt(settings, now: datetime):
     rnd = sample_round(now)
-    return (round_embed(rnd, now, template=settings["post_decrypt"]), {"buttons": ("🔐 Transmit guess",)},
+    return (round_embed(rnd, now, template=settings["post_decrypt"], late_shards=settings["decrypt_late_shards"]),
+            {"buttons": ("🔐 Transmit guess",)},
             rules.iso_to_dt(rnd["started_at"]))
 
 
@@ -857,6 +858,12 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
          "post"),
         ("decrypt_announce_channel_id", "Announcement channel", "Where the \"Grid decrypted\" post goes when someone "
          "wins: who won and how many guesses it took, never the word. Empty means the game channel.", "post"),
+        ("decrypt_late_shards", "Reward after the first solve", "Cipher Shards for each member who decrypts it after "
+         "someone else won. No rank multiplier.", "int:0:1000"),
+        ("decrypt_late_energy_pct", "Energy after the first solve", "Percent of a win's Energy those members get. "
+         "50 means half.", "int:0:100"),
+        ("decrypt_late_win", "Count it as a win", "A solve after the first counts as a game win (total wins, "
+         "Rank 8's three wins). Never the weekly bonus.", "bool"),
         ("streak_enabled", "Cipher Streak", "Pay everyone at Rank 2 and up when every round from Monday to Sunday "
          "is solved.", "bool"),
         ("streak_reward", "Cipher Streak reward", "Cipher Shards each of them gets.", "int:0:10000"),

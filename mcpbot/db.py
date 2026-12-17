@@ -650,7 +650,9 @@ ALTER TABLE word_rounds ADD COLUMN word_source TEXT;
 """
 
 # v20: Decrypt the Grid stays open all day after it's solved (Thunder, 2026-12-17). The first solver still wins
-# (winner_id); everyone who solves it after that gets 1 Cipher Shard, once, recorded in word_solves. The "Grid decrypted"
+# (winner_id); everyone who solves it after that gets decrypt_late_shards Cipher Shards (no rank multiplier),
+# decrypt_late_energy_pct percent of a win's Energy and, when decrypt_late_win is on, a game win, once, recorded in
+# word_solves. The "Grid decrypted"
 # post can go to its own announcement channel (decrypt_announce_channel_id, NULL = the game channel), so the round
 # remembers where it posted (winner_channel_id) to delete it when the next round starts.
 _SCHEMA_V20 = """
@@ -663,6 +665,9 @@ CREATE TABLE word_solves (
     PRIMARY KEY (round_id, user_id)
 );
 ALTER TABLE settings ADD COLUMN decrypt_announce_channel_id INTEGER;
+ALTER TABLE settings ADD COLUMN decrypt_late_shards INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE settings ADD COLUMN decrypt_late_energy_pct INTEGER NOT NULL DEFAULT 50;
+ALTER TABLE settings ADD COLUMN decrypt_late_win INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE word_rounds ADD COLUMN winner_channel_id INTEGER;
 """
 
@@ -693,6 +698,9 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "game_enabled": 0,
     "decrypt_ai": 1,
     "decrypt_announce_channel_id": None,
+    "decrypt_late_shards": 1,
+    "decrypt_late_energy_pct": 50,
+    "decrypt_late_win": 1,
     "game_channel_id": None,
     "rename_enabled": 0,
     "rename_channel_id": None,

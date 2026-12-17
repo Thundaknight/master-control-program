@@ -256,9 +256,10 @@ def test_wrong_then_right_guess_pays_shards_xp_and_promotes():
         await bot.db.ensure_member(guild.id, 8, rank=9)                     # x5 would apply to a winner
         late = interaction(guild, late_member)
         await game.handle_guess(late, rnd["id"], "cipher")
-        assert "got there first" in late.response.sent[0] and "**1** Cipher Shard" in late.response.sent[0]
+        assert "got there first" in late.response.sent[0]
+        assert "**1** Cipher Shard, 10 Energy and a win" in late.response.sent[0]
         row = await bot.db.get_member(guild.id, 8)
-        assert row["cipher_shards"] == 1 and row["game_wins"] == 0 and row["xp"] == 0
+        assert row["cipher_shards"] == 1 and row["game_wins"] == 1 and row["xp"] == 10   # half a win's 20 Energy
         game.cooldowns.clear()
         twice = interaction(guild, late_member)
         await game.handle_guess(twice, rnd["id"], "cipher")
@@ -483,3 +484,29 @@ def test_hint_after_a_win_is_sold_but_not_to_solvers():
         assert "Hint 1 of 4" in text and "already been decrypted" in text
         await bot.db.close()
     run(go())
+
+
+def test_late_reward_follows_the_settings():
+    async def go():
+        bot, guild, channel, game = await setup_game()
+        await bot.db.set_setting(guild.id, "decrypt_late_shards", 3)
+        await bot.db.set_setting(guild.id, "decrypt_late_energy_pct", 0)
+        await bot.db.set_setting(guild.id, "decrypt_late_win", 0)
+        await game.start_round(guild, today=date(2026, 12, 12))
+        rnd = (await bot.db.open_rounds())[0]
+        for uid in (7, 8):
+            guild.add_member(uid, roles=[guild.get_role(1001)])
+            await bot.db.ensure_member(guild.id, uid)
+        await game.handle_guess(interaction(guild, guild.get_member(7)), rnd["id"], "cipher")
+        late = interaction(guild, guild.get_member(8))
+        await game.handle_guess(late, rnd["id"], "cipher")
+        assert "you get **3** Cipher Shards." in late.response.sent[0]
+        row = await bot.db.get_member(guild.id, 8)
+        assert row["cipher_shards"] == 3 and row["game_wins"] == 0 and row["xp"] == 0
+        await game.refresh(guild, rnd["id"])
+        assert "**3** Cipher Shards" in channel.messages[rnd["message_id"]].embed.description
+        for task in game.edit_tasks.values():
+            task.cancel()
+        await bot.db.close()
+    run(go())
+    assert rules.late_energy(20, 50) == 10 and rules.late_energy(25, 50) == 13 and rules.late_energy(20, 0) == 0

@@ -11,14 +11,17 @@ For a short overview and quick install, see [README.md](README.md); every comman
 - **2026-12-17, Decrypt the Grid stays open all day:** a solved round no longer locks. It stays open until the
   next round posts at noon, so everyone gets a full day to play. The first member to decrypt it still wins the
   full reward (rank multiplier, Energy, the win and the weekly bonus); everyone who decrypts it after that gets
-  **1** Cipher Shard, once, whatever their rank, and no Energy or win. The word stays hidden until the round
+  a late reward, once: **1** Cipher Shard whatever their rank, half a win's Energy (10) and a game win, but
+  never the weekly bonus. All three are settings on the Decrypt the Grid page (**Reward after the first
+  solve**, **Energy after the first solve** in percent, **Count it as a win**). The word stays hidden until the round
   closes: the round's post says who cracked it and how many have solved it since, the hints keep posting, and
   the winner's "Grid decrypted" post names the winner, their guess count and total wins, never the word. That
   post can go to its own **Announcement channel** (new setting on the Decrypt the Grid page, empty means the
   game channel) and is still deleted when the next round posts. Members who already solved it can't guess or
   buy hints again. The Telemetry Report leaves the word out while the round is still open (at 9 AM it always
   is), and the Plays view shows "(+N after)" next to the winner. If you edited the Decrypt post text, rules 4
-  and 6 of the built-in text changed: copy them over if you want them. Schema v20.
+  and 6 of the built-in text changed (rule 4 uses the new `{late_reward}` value): copy them over if you want
+  them. Schema v20.
 
 - **2026-12-16, Gemini picks the Decrypt word:** at noon, before the round posts, Gemini picks the day's word
   and writes its clue. Any word is allowed, no theme, 5 to 10 letters A to Z. Gemini only gets those rules
@@ -391,8 +394,11 @@ channel:
   set) gets a "Grid decrypted" embed with the winner, how many guesses it took them (the winning guess
   included) and how many times they've won (no ping), never the word. The winner privately sees their guess
   count, the shards and Energy they won and their new total.
-- Everyone who decrypts it after the winner gets **1** Cipher Shard, once, with no rank multiplier, Energy,
-  win or streak bonus. Members who already decrypted it can't guess again or buy hints for it.
+- Everyone who decrypts it after the winner gets the late reward, once: by default **1** Cipher Shard (no
+  rank multiplier), half a win's Energy and a game win (counts toward total wins and Rank 8's three wins),
+  never the weekly bonus. Change it on the Decrypt the Grid page: **Reward after the first solve**, **Energy
+  after the first solve** (percent of a win's Energy, 0 for none) and **Count it as a win**. Members who
+  already decrypted it can't guess again or buy hints for it.
 - The first right guess wins a base of **4** Cipher Shards (3 after the first hint, 2 after the second,
   1 after the third or fourth) times the winner's rank multiplier: x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8
   and x5 from Rank 9 (with no hints: 4, 8, 12, 16 or 20 shards), plus **5** on a member's third win in
