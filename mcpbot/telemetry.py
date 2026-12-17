@@ -182,7 +182,7 @@ class Stats:
     demotions: int = 0
     streams: int = 0
     streamers: int = 0
-    decrypt: Optional[tuple[str, Optional[int], Optional[int]]] = None   # (word, winner id, minutes to solve)
+    decrypt: Optional[tuple[Optional[str], Optional[int], Optional[int]]] = None   # (word or None while open, winner id, minutes to solve)
     glitch_catchers: list[tuple[int, int]] = field(default_factory=list)  # (user id, glitches caught), first catch first
     watches: list[WatchCount] = field(default_factory=list)
     voice_seconds: int = 0
@@ -290,7 +290,8 @@ def build_lines(stats: Stats, thresholds: tuple[int, ...] = DEFAULT_THRESHOLDS, 
         word, winner, minutes = stats.decrypt
         if winner:
             took = f" in {duration(minutes * 60)}" if minutes is not None else ""
-            text = f"🔐 Decrypt the Grid: **{word}**, cracked by <@{winner}>{took}"
+            key = f"**{word}**, " if word else ""            # no word while the round is still open
+            text = f"🔐 Decrypt the Grid: {key}cracked by <@{winner}>{took}"
         else:
             text = f"🔐 Decrypt the Grid: **{word}** went uncracked"
         lines.append(Line("decrypt", text, 1 if winner else 0))

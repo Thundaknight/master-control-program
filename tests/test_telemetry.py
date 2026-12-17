@@ -159,6 +159,9 @@ def test_gather_reads_rank_ups_streams_and_decrypt():
                           (t.utc_iso(START + timedelta(hours=12)), t.utc_iso(START + timedelta(hours=12, minutes=30)), rnd))
         stats = await cog.gather(bot, g, s, START, START + timedelta(days=1))
         assert (stats.streams, stats.streamers) == (2, 1)
+        assert stats.decrypt == (None, 7, 30)               # still open until the next noon: no word
+        await bot.db.update_round(rnd, closed=1)
+        stats = await cog.gather(bot, g, s, START, START + timedelta(days=1))
         assert stats.decrypt == ("CIPHER", 7, 30)
         await bot.db.close()
     run(go())

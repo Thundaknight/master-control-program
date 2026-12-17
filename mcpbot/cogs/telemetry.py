@@ -224,7 +224,9 @@ async def gather(bot, guild: discord.Guild, settings, start: datetime, end: date
         if rnd["winner_id"] and rnd["solved_at"]:
             minutes = int((datetime.fromisoformat(rnd["solved_at"]) - datetime.fromisoformat(rnd["started_at"]))
                           .total_seconds() // 60)
-        stats.decrypt = (rnd["word"], rnd["winner_id"], minutes)
+        # A solved round stays open until the next noon (later solvers get 1 shard), so the word only shows once it's
+        # closed.
+        stats.decrypt = (rnd["word"] if rnd["closed"] else None, rnd["winner_id"], minutes)
     catches: dict[int, int] = {}
     for row in await db.glitches_caught_between(guild.id, s_iso, e_iso):
         catches[row["winner_id"]] = catches.get(row["winner_id"], 0) + 1
