@@ -8,6 +8,11 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-17, Recognizer Patrol shows the month only:** the quiz post now says when the quote was sent as a
+  month and year, like "October 2026", instead of the full date, so the message is harder to look up with
+  Discord search. The month is in Pacific time. The `{sent}` value in an edited post text gives the same
+  month and year, so saved texts need no change. No schema change.
+
 - **2026-12-17, random glitch count:** the Glitch Hunt page now has **Fewest glitches a day** (was "Glitches a
   day", and can now be 0) and **Most glitches a day**. Each glitch day gets a random number from the fewest to
   the most, so fewest 0 and most 3 gives 0 to 3 glitches. A most of 0, or any most below the fewest, means
