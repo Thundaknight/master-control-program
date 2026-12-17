@@ -409,6 +409,16 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
         await audit(self.bot, interaction.guild, interaction.user, "Decrypt the Grid started by hand", details=result)
         await interaction.followup.send(result, ephemeral=True)
 
+    @game.command(name="reopen", description="Repost today's round with its guess button, if it was locked")
+    async def game_reopen(self, interaction: discord.Interaction):
+        cog = self.bot.get_cog("Decrypt")
+        if cog is None:
+            raise BotError("The Decrypt the Grid module isn't loaded.")
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        result = await cog.reopen_round(interaction.guild)
+        await audit(self.bot, interaction.guild, interaction.user, "Decrypt the Grid reopened by hand", details=result)
+        await interaction.followup.send(result, ephemeral=True)
+
     @game.command(name="ai", description="Let Gemini pick each day's word and clue (the word list is the fallback)")
     async def game_ai(self, interaction: discord.Interaction, enabled: bool):
         await self.bot.db.set_setting(interaction.guild_id, "decrypt_ai", int(enabled))

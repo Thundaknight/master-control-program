@@ -8,6 +8,12 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-17, `/mcp game reopen`:** reposts today's Decrypt the Grid round with its **Transmit guess** button.
+  Use it once for a round that was solved and locked before the update above: it opens the round again,
+  deletes the old round post and the old "Grid decrypted" post (both showed the word), posts the hints that
+  are due so far again and announces the winner again without the word. Anyone who saw the old posts already
+  knows the word. On a round that's already open it just reposts it. No database change.
+
 - **2026-12-17, Decrypt the Grid stays open all day:** a solved round no longer locks. It stays open until the
   next round posts at noon, so everyone gets a full day to play. The first member to decrypt it still wins the
   full reward (rank multiplier, Energy, the win and the weekly bonus); everyone who decrypts it after that gets

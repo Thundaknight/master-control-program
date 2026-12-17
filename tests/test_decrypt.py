@@ -510,3 +510,41 @@ def test_late_reward_follows_the_settings():
         await bot.db.close()
     run(go())
     assert rules.late_energy(20, 50) == 10 and rules.late_energy(25, 50) == 13 and rules.late_energy(20, 0) == 0
+
+
+def test_reopen_reposts_a_round_locked_by_the_old_rules():
+    async def go():
+        bot, guild, channel, game = await setup_game()
+        await game.start_round(guild, today=date(2026, 12, 12))
+        rnd = (await bot.db.open_rounds())[0]
+        player = guild.add_member(7, roles=[guild.get_role(1001)])
+        await bot.db.ensure_member(guild.id, 7)
+        start = datetime.fromisoformat(rnd["started_at"])
+        await game.reveal_hints(guild, rnd, now=start + timedelta(hours=2, minutes=1))
+        await game.handle_guess(interaction(guild, player), rnd["id"], "cipher")
+        # As the old rules left it: closed on the win, hints deleted.
+        await game.clear_hints(guild, rnd["id"])
+        await bot.db.update_round(rnd["id"], closed=1)
+        await bot.db._run("UPDATE word_rounds SET started_at = ? WHERE id = ?",
+                          ((start - timedelta(hours=3)).isoformat(), rnd["id"]))      # 3 hours in: 1 hint due
+        old = await bot.db.get_round(rnd["id"])
+        result = await game.reopen_round(guild, today=date(2026, 12, 12))
+        assert "open again" in result
+        new = await bot.db.get_round(rnd["id"])
+        assert new["closed"] == 0 and new["winner_id"] == 7
+        assert {old["message_id"], old["winner_message_id"]} <= set(channel.deleted)
+        post = channel.messages[new["message_id"]]
+        assert "still open" in post.embed.title and post.view is game.view
+        winner = channel.messages[new["winner_message_id"]].embed
+        assert "<@7>" in winner.description and "CIPHER" not in winner.description
+        assert "first win" in winner.description
+        assert new["hints_revealed"] == 1 and len(cog.hint_ids(new)) == 1   # the hints so far, posted again
+        late = interaction(guild, guild.add_member(8))
+        await bot.db.ensure_member(guild.id, 8)
+        await game.handle_guess(late, new["id"], "cipher")
+        assert "got there first" in late.response.sent[0]
+        assert "no round" in await game.reopen_round(guild, today=date(2026, 12, 13))
+        for task in game.edit_tasks.values():
+            task.cancel()
+        await bot.db.close()
+    run(go())

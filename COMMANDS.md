@@ -86,6 +86,7 @@ Shield, Decrypt hint, Gift Ciphers, My Ciphers). Only the rewards an admin has s
 | --- | --- |
 | `/mcp game channel [channel]` | Where the round posts at noon Pacific. Empty turns the game off. |
 | `/mcp game start` | Start today's round now, if it hasn't started. |
+| `/mcp game reopen` | Repost today's round with its **Transmit guess** button. For a round that was locked when it was solved (before rounds stayed open all day): it opens again, the old round post and "Grid decrypted" post are deleted, the hints so far post again and the winner is announced again without the word. On an open round it just reposts it. |
 | `/mcp game ai <true/false>` | Gemini picks each day's word and clue (any word, 5 to 10 letters), with the word list as the fallback. On by default. |
 | `/mcp game addword <word> [clue]` | Add a word (4 to 10 letters). Without a clue, Gemini writes one at the 4-hour hint. |
 | `/mcp game removeword <word>` | Take a word off the list. |
