@@ -52,6 +52,37 @@ def test_glitch_times_stay_in_the_window_and_apart():
     assert all(3 <= glitch.reward(3, 8, random.Random(i)) <= 8 for i in range(50))
 
 
+def test_glitch_daily_count_is_random_in_the_range_or_fixed():
+    counts = {glitch.daily_count(0, 3, random.Random(i)) for i in range(200)}
+    assert counts == {0, 1, 2, 3}
+    assert {glitch.daily_count(2, 0, random.Random(i)) for i in range(50)} == {2}     # max 0 = always the min
+    assert {glitch.daily_count(4, 2, random.Random(i)) for i in range(50)} == {4}     # max below min = the min
+    assert glitch.daily_count(3, 3) == 3 and glitch.daily_count(0, 0) == 0
+    assert glitch.daily_count(5, 50, random.Random(1)) <= glitch.MAX_PER_DAY
+
+
+def test_glitch_day_draws_a_random_count_between_the_settings():
+    async def go():
+        bot, guild, channel = await setup()
+        db = bot.db
+        await db.set_setting(guild.id, "glitch_enabled", 1)
+        await db.set_setting(guild.id, "glitch_per_day", 0)
+        await db.set_setting(guild.id, "glitch_max_per_day", 3)
+        hunt = glitch_cog.GlitchHunt(bot)
+        seen = set()
+        for i in range(12):
+            morning = local(2026, 12, 1 + i, 8).astimezone(timezone.utc)
+            settings = await db.get_settings(guild.id)
+            seen.add(await hunt.draw_day(guild, settings, morning, random.Random(i)))
+        assert seen <= {0, 1, 2, 3} and len(seen) > 1
+        await db.set_setting(guild.id, "glitch_per_day", 2)
+        await db.set_setting(guild.id, "glitch_max_per_day", 0)            # max 0: always the fewest
+        settings = await db.get_settings(guild.id)
+        assert await hunt.draw_day(guild, settings, local(2026, 12, 20, 8).astimezone(timezone.utc)) == 2
+        await db.close()
+    run(go())
+
+
 def test_glitch_posts_is_captured_once_and_pays():
     async def go():
         bot, guild, channel = await setup()

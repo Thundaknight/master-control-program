@@ -871,8 +871,10 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
     "glitch": [
         ("glitch_enabled", "Glitch Hunt", "Post Capture buttons at random times on the days below.", "bool"),
         ("glitch_days", "Days", "Pacific days glitches can appear on.", "days"),
-        ("glitch_per_day", "Glitches a day", f"At least {glitch_rules.MIN_GAP_MINUTES} minutes apart.",
-         f"int:1:{glitch_rules.MAX_PER_DAY}"),
+        ("glitch_per_day", "Fewest glitches a day", f"At least {glitch_rules.MIN_GAP_MINUTES} minutes apart. "
+         "0 allows a day with none.", f"int:0:{glitch_rules.MAX_PER_DAY}"),
+        ("glitch_max_per_day", "Most glitches a day", "Each day gets a random number from the fewest to this. 0 (or "
+         "anything below the fewest) means always the fewest.", f"int:0:{glitch_rules.MAX_PER_DAY}"),
         ("glitch_start_hour", "Earliest hour", "Pacific, 0 to 23. 10 means 10 AM.", "int:0:23"),
         ("glitch_end_hour", "Latest hour", "Pacific, 1 to 24. 22 means none after 10 PM.", "int:1:24"),
         ("glitch_min_reward", "Smallest reward", "Cipher Shards.", "int:0:1000"),

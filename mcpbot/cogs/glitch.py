@@ -130,7 +130,8 @@ class GlitchHunt(commands.Cog):
         if not await db.glitch_day_drawn(guild.id, today.isoformat()):
             return 0
         rng = rng or random.Random()
-        times = rules.spawn_times(today, grid.ZONE, settings["glitch_per_day"], settings["glitch_start_hour"],
+        count = rules.daily_count(settings["glitch_per_day"], settings["glitch_max_per_day"], rng)
+        times = rules.spawn_times(today, grid.ZONE, count, settings["glitch_start_hour"],
                                   settings["glitch_end_hour"], rng, after=now)
         for at in times:
             reward = rules.reward(settings["glitch_min_reward"], settings["glitch_max_reward"], rng)

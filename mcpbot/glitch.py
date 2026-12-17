@@ -50,6 +50,17 @@ def spawn_times(day: date, zone: tzinfo, count: int, start_hour: int, end_hour: 
             for i, o in enumerate(offsets)]
 
 
+def daily_count(low: int, high: int, rng: Optional[random.Random] = None) -> int:
+    """How many glitches today: a random number from `low` to `high`. A `high` of 0, or any `high` below `low`,
+    means always `low` (min 2, max 0 is always 2; min 0, max 3 is 0 to 3)."""
+    rng = rng or random.Random()
+    low = max(0, min(MAX_PER_DAY, low))
+    high = max(0, min(MAX_PER_DAY, high))
+    if high <= low:
+        return low
+    return rng.randint(low, high)
+
+
 def pick_channel(channel_ids: Sequence[int], fallback: Optional[int], rng: Optional[random.Random] = None) -> Optional[int]:
     """A random channel from the admin's list, or the fallback (the game channel) when the list is empty."""
     rng = rng or random.Random()

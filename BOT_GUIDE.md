@@ -8,6 +8,12 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-17, random glitch count:** the Glitch Hunt page now has **Fewest glitches a day** (was "Glitches a
+  day", and can now be 0) and **Most glitches a day**. Each glitch day gets a random number from the fewest to
+  the most, so fewest 0 and most 3 gives 0 to 3 glitches. A most of 0, or any most below the fewest, means
+  always the fewest, so fewest 2 and most 0 is always 2. Most starts at 0, so nothing changes until you set
+  it. The count is drawn with the day's times, so a change applies from the next day. Schema v21.
+
 - **2026-12-17, `/mcp game reopen`:** reposts today's Decrypt the Grid round with its **Transmit guess** button.
   Use it once for a round that was solved and locked before the update above: it opens the round again,
   deletes the old round post and the old "Grid decrypted" post (both showed the word), posts the hints that
@@ -418,7 +424,8 @@ channel:
 All of these pay Cipher Shards. Each posts in its own channel when one is set on its admin page, and in
 the game channel otherwise. Every number below is a setting on its page under **Games**.
 
-- **Glitch Hunt:** on the days ticked on its page (every day by default), 2 glitches a day at random times
+- **Glitch Hunt:** on the days ticked on its page (every day by default), 2 glitches a day (or a random number
+  between **Fewest glitches a day** and **Most glitches a day**, drawn each morning) at random times
   between 10 AM and 10 PM Pacific, at least an hour apart, each in a random channel from the page's list (the game channel when the list is empty). The
   first member to press **Capture** wins 3 to 8 Cipher Shards (random). A glitch nobody catches fades
   after 10 minutes. Either way, the post is deleted 60 minutes later (0 on the page keeps it), and the next
