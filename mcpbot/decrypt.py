@@ -5,8 +5,11 @@ Every day at noon Pacific a round posts showing only how many letters the hidden
 the winner's rank multiplier (x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from Rank 9).
 
 Hints come on a clock from the start of the round: the first letter after 2 hours, a clue after 4 hours, the
-last letter after 6 hours and the middle letters, scrambled, after 10 hours. Each hint is its own post in the game channel, removed when the round ends. A round
-stays open until it's solved or the next round starts.
+last letter after 6 hours and the middle letters, scrambled, after 10 hours. Each hint is its own post in the game channel, removed when the round ends.
+
+A round stays open until the next round starts, even once it's solved (Thunder, 2026-12-17). Only the first solver wins
+the full reward, Energy and the win; everyone who solves it after that gets 1 Cipher Shard, whatever their rank. The word
+stays hidden until the round closes.
 
 Gemini picks each day's word and clue when that's on (Thunder, 2026-12-16): any word of 5 letters or more, no theme.
 It gets only the length rules and the words to avoid, never anything about members. Its pick has to pass the same checks as an
@@ -25,6 +28,7 @@ HINT_HOURS = (2, 4, 6, 10)             # hint n (1-based) is due this many hours
 BASE_BY_HINTS = (4, 3, 2, 1, 1)        # base shards with 0 to 4 hints showing, times the rank multiplier
 BASE_SHARDS = BASE_BY_HINTS[0]
 MAX_MULTIPLIER = 5                     # Ranks 1-2 x1, 3-4 x2, 5-6 x3, 7-8 x4, 9 and up x5
+LATE_SHARDS = 1                        # for solving it after someone else won, no rank multiplier
 STREAK_WINS = 3                        # wins in one Monday-Sunday week that earn the streak bonus, once
 STREAK_BONUS = 5
 REUSE_DAYS = 90
@@ -142,9 +146,10 @@ def how_to_play(next_round: datetime) -> str:
         "2. Press **Transmit guess** below and type your answer in the window that opens.\n"
         f"3. You can guess once every {GUESS_COOLDOWN} seconds. Only you see the reply, with how many letters "
         "are in the right place.\n"
-        "4. The first program to decrypt it wins Cipher Shards and Energy.\n"
+        "4. The first program to decrypt it wins Cipher Shards and Energy. Everyone who decrypts it after that "
+        f"gets {LATE_SHARDS} Cipher Shard.\n"
         f"5. Hints post in this channel after {hours} hours. Each one lowers the reward.\n"
-        f"6. The round stays open until someone decrypts it or the next transmission <t:{int(next_round.timestamp())}:R>."
+        f"6. The round stays open until the next transmission <t:{int(next_round.timestamp())}:R>."
     )
 
 
@@ -158,6 +163,11 @@ def wins_line(total_wins: int) -> str:
     if total_wins <= 1:
         return "This is their first win!"
     return f"They have now won **{total_wins}** times."
+
+
+def later_line(count: int) -> str:
+    """How many decrypted it after the winner, for the round's post."""
+    return f"{count} more program{'s' if count != 1 else ''} decrypted it after."
 
 
 def guesses_phrase(guesses) -> str:

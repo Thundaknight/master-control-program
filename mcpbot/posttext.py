@@ -55,9 +55,9 @@ An encrypted transmission was intercepted. Decrypt the key word before anyone el
 1. Work out the hidden key word. You only know how many letters it has until the hints drop.
 2. Press **Transmit guess** below and type your answer in the window that opens.
 3. You can guess once every {cooldown} seconds. Only you see the reply, with how many letters are in the right place.
-4. The first program to decrypt it wins Cipher Shards and Energy.
+4. The first program to decrypt it wins Cipher Shards and Energy. Everyone who decrypts it after that gets 1 Cipher Shard.
 5. Hints post in this channel after {hint_hours} hours. Each one lowers the reward.
-6. The round stays open until someone decrypts it or the next transmission {next_round}.
+6. The round stays open until the next transmission {next_round}.
 ## Hints
 {hints}
 ## Cipher Streak

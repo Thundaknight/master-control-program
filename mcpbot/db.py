@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -649,10 +649,27 @@ ALTER TABLE settings ADD COLUMN decrypt_ai INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE word_rounds ADD COLUMN word_source TEXT;
 """
 
+# v20: Decrypt the Grid stays open all day after it's solved (Thunder, 2026-12-17). The first solver still wins
+# (winner_id); everyone who solves it after that gets 1 Cipher Shard, once, recorded in word_solves. The "Grid decrypted"
+# post can go to its own announcement channel (decrypt_announce_channel_id, NULL = the game channel), so the round
+# remembers where it posted (winner_channel_id) to delete it when the next round starts.
+_SCHEMA_V20 = """
+CREATE TABLE word_solves (
+    round_id  INTEGER NOT NULL,
+    user_id   INTEGER NOT NULL,
+    shards    INTEGER NOT NULL,
+    guesses   INTEGER,
+    solved_at TEXT NOT NULL,
+    PRIMARY KEY (round_id, user_id)
+);
+ALTER TABLE settings ADD COLUMN decrypt_announce_channel_id INTEGER;
+ALTER TABLE word_rounds ADD COLUMN winner_channel_id INTEGER;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
-              18: _SCHEMA_V18, 19: _SCHEMA_V19}
+              18: _SCHEMA_V18, 19: _SCHEMA_V19, 20: _SCHEMA_V20}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -675,6 +692,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "report_last_posted": None,
     "game_enabled": 0,
     "decrypt_ai": 1,
+    "decrypt_announce_channel_id": None,
     "game_channel_id": None,
     "rename_enabled": 0,
     "rename_channel_id": None,
@@ -1199,7 +1217,7 @@ class Database:
 
     async def update_round(self, round_id: int, **fields: Any) -> None:
         allowed = {"channel_id", "message_id", "hints_revealed", "clue", "closed", "shards_awarded", "hint_message_ids",
-                   "winner_message_id"}
+                   "winner_message_id", "winner_channel_id"}
         bad = set(fields) - allowed
         if bad:
             raise ValueError(f"unknown round fields {bad}")
@@ -1234,14 +1252,38 @@ class Database:
 
     async def claim_win(self, round_id: int, user_id: int, shards: int, guesses: Optional[int] = None) -> bool:
         """Record the winner, only if nobody won first. True if this call won. `guesses` is how many guesses the
-        winner made in the round, the winning one included."""
+        winner made in the round, the winning one included. The round stays open for later solvers."""
         cur = await self.conn.execute(
-            "UPDATE word_rounds SET winner_id = ?, solved_at = ?, shards_awarded = ?, winner_guesses = ?, closed = 1 "
+            "UPDATE word_rounds SET winner_id = ?, solved_at = ?, shards_awarded = ?, winner_guesses = ? "
             "WHERE id = ? AND winner_id IS NULL AND closed = 0",
             (user_id, now(), shards, guesses, round_id),
         )
         await self.conn.commit()
         return cur.rowcount == 1
+
+    async def claim_late_solve(self, round_id: int, user_id: int, shards: int, guesses: Optional[int] = None) -> bool:
+        """Record a solve after the winner's, once per member, only while the round is open and someone else won.
+        True if this call recorded it."""
+        cur = await self.conn.execute(
+            "INSERT INTO word_solves (round_id, user_id, shards, guesses, solved_at) "
+            "SELECT ?, ?, ?, ?, ? FROM word_rounds WHERE id = ? AND closed = 0 AND winner_id IS NOT NULL "
+            "AND winner_id != ? ON CONFLICT DO NOTHING",
+            (round_id, user_id, shards, guesses, now(), round_id, user_id),
+        )
+        await self.conn.commit()
+        return cur.rowcount == 1
+
+    async def has_solved(self, round_id: int, user_id: int) -> bool:
+        """True if this member already decrypted this round, as its winner or after."""
+        row = await self._one(
+            "SELECT 1 AS x FROM word_rounds WHERE id = ? AND winner_id = ? UNION ALL "
+            "SELECT 1 FROM word_solves WHERE round_id = ? AND user_id = ? LIMIT 1", (round_id, user_id, round_id, user_id))
+        return row is not None
+
+    async def late_solves(self, round_id: int) -> int:
+        """How many members decrypted the round after its winner."""
+        row = await self._one("SELECT COUNT(*) AS n FROM word_solves WHERE round_id = ?", (round_id,))
+        return int(row["n"])
 
     async def add_game_win(self, server_id: int, user_id: int, xp: int, day: str, channel_id: int) -> None:
         await self.conn.execute(

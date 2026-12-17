@@ -236,21 +236,48 @@ def test_wrong_then_right_guess_pays_shards_xp_and_promotes():
         row = await bot.db.get_member(guild.id, 7)
         assert row["cipher_shards"] == 3 and row["game_wins"] == 1 and row["xp"] == 20
         done = await bot.db.get_round(rnd["id"])
-        assert done["winner_id"] == 7 and done["guesses"] == 2 and done["hint_message_ids"] is None
+        assert done["winner_id"] == 7 and done["guesses"] == 2 and done["closed"] == 0   # stays open
         assert done["winner_guesses"] == 2
-        assert channel.deleted == hint_ids                                 # hints removed on a win
+        assert done["hint_message_ids"] == " ".join(map(str, hint_ids)) and channel.deleted == []  # hints stay up
         main = channel.messages[rnd["message_id"]]
-        assert [b.disabled for b in main.view.children] == [True]
-        assert "locked until the next transmission" in main.embed.description
+        assert [b.disabled for b in main.view.children] == [False]          # still guessable
+        assert "still open" in main.embed.title and "CIPHER" not in main.embed.description
         assert "Cracked by <@7> in **2** guesses" in main.embed.description
         winner = channel.sent[-1]
         assert winner.title == "🏆 Grid decrypted" and "<@7>" in winner.description
-        assert "first win" in winner.description
-        assert "decrypted **CIPHER** in **2** guesses!" in winner.description
+        assert "first win" in winner.description and "CIPHER" not in winner.description
+        assert "decrypted today's key in **2** guesses!" in winner.description
 
-        late = interaction(guild, guild.add_member(8))
+        # The winner can't play again; later solvers get 1 shard, once, with no rank bonus, Energy or win.
+        again = interaction(guild, player, rnd["message_id"])
+        await game.open_guess(again)
+        assert again.response.modal is None and "already decrypted" in again.response.sent[0]
+        late_member = guild.add_member(8, roles=[guild.get_role(1006)])
+        await bot.db.ensure_member(guild.id, 8, rank=9)                     # x5 would apply to a winner
+        late = interaction(guild, late_member)
         await game.handle_guess(late, rnd["id"], "cipher")
-        assert "closed" in late.response.sent[0]
+        assert "got there first" in late.response.sent[0] and "**1** Cipher Shard" in late.response.sent[0]
+        row = await bot.db.get_member(guild.id, 8)
+        assert row["cipher_shards"] == 1 and row["game_wins"] == 0 and row["xp"] == 0
+        game.cooldowns.clear()
+        twice = interaction(guild, late_member)
+        await game.handle_guess(twice, rnd["id"], "cipher")
+        assert "already decrypted" in twice.response.sent[0]
+        assert (await bot.db.get_member(guild.id, 8))["cipher_shards"] == 1
+        assert await bot.db.late_solves(rnd["id"]) == 1
+        await game.refresh(guild, rnd["id"])
+        assert "1 more program decrypted it after" in main.embed.description
+        later_hint = cog.hint_embed(await bot.db.get_round(rnd["id"]), 2)
+        assert "Already decrypted" in later_hint.description
+
+        # The next round closes it: the word shows (if the post can't go) and the hints go.
+        await game.start_round(guild, today=date(2026, 12, 13))
+        closed = await bot.db.get_round(rnd["id"])
+        assert closed["closed"] == 1 and set(hint_ids) <= set(channel.deleted)
+        assert "The key was **CIPHER**" in main.embed.description and main.view.children[0].disabled
+        late2 = interaction(guild, guild.add_member(9))
+        await game.handle_guess(late2, rnd["id"], "cipher")
+        assert "closed" in late2.response.sent[0]
         for task in game.edit_tasks.values():
             task.cancel()
         await bot.db.close()
@@ -348,8 +375,10 @@ def test_guess_counts_are_per_member_and_the_phrase_reads_well():
     assert rules.guesses_phrase(None) == "" and rules.guesses_phrase(0) == ""
     assert rules.guesses_phrase(1) == " on the first guess"
     assert rules.guesses_phrase(4) == " in **4** guesses"
-    assert "decrypted **GRID** on the first guess!" in cog.winner_embed("<@1>", "GRID", 1, 1).description
-    assert "decrypted **GRID**!" in cog.winner_embed("<@1>", "GRID", 1).description
+    assert "decrypted today's key on the first guess!" in cog.winner_embed("<@1>", 1, 1).description
+    assert "decrypted today's key!" in cog.winner_embed("<@1>", 1).description
+    assert rules.later_line(1) == "1 more program decrypted it after."
+    assert rules.later_line(3) == "3 more programs decrypted it after."
 
 
 def test_gemini_word_reply_is_checked():
@@ -408,5 +437,49 @@ def test_no_gemini_key_uses_the_list_without_retrying(monkeypatch):
         await game.start_round(guild, today=date(2026, 12, 11))
         rnd = await bot.db.round_for_day(guild.id, "2026-12-11")
         assert (rnd["word"], rnd["word_source"]) == ("CIPHER", "list") and len(calls) == 1
+        await bot.db.close()
+    run(go())
+
+
+def test_winner_post_goes_to_the_announcement_channel_and_is_deleted_next_round():
+    async def go():
+        bot, guild, channel, game = await setup_game()
+        news = guild.add_channel(GameChannel(61, "announcements"))
+        await bot.db.set_setting(guild.id, "decrypt_announce_channel_id", 61)
+        await game.start_round(guild, today=date(2026, 12, 11))
+        rnd = (await bot.db.open_rounds())[0]
+        player = guild.add_member(7, roles=[guild.get_role(1001)])
+        await bot.db.ensure_member(guild.id, 7)
+        await game.handle_guess(interaction(guild, player), rnd["id"], "cipher")
+        rnd = await bot.db.get_round(rnd["id"])
+        assert rnd["winner_channel_id"] == 61 and rnd["winner_message_id"] in news.messages
+        post = news.messages[rnd["winner_message_id"]].embed
+        assert "<@7>" in post.description and "on the first guess" in post.description
+        assert "CIPHER" not in post.description and f"/{rnd['message_id']})" in post.description
+        assert len(channel.messages) == 1                                   # only the round in the game channel
+        await game.start_round(guild, today=date(2026, 12, 12))
+        assert rnd["winner_message_id"] in news.deleted
+        await bot.db.close()
+    run(go())
+
+
+def test_hint_after_a_win_is_sold_but_not_to_solvers():
+    import pytest
+    from mcpbot.common import BotError
+
+    async def go():
+        bot, guild, channel, game = await setup_game()
+        await game.start_round(guild, today=date(2026, 12, 12))
+        rnd = (await bot.db.open_rounds())[0]
+        winner = guild.add_member(7, roles=[guild.get_role(1001)])
+        other = guild.add_member(8, roles=[guild.get_role(1001)])
+        for uid in (7, 8):
+            await bot.db.ensure_member(guild.id, uid)
+            await bot.db.change_shards(guild.id, uid, 10, "test")
+        await game.handle_guess(interaction(guild, winner), rnd["id"], "cipher")
+        with pytest.raises(BotError, match="already decrypted"):
+            await game.buy_hint(guild, winner, 5)
+        text = await game.buy_hint(guild, other, 5)
+        assert "Hint 1 of 4" in text and "already been decrypted" in text
         await bot.db.close()
     run(go())

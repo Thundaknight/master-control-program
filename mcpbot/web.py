@@ -855,6 +855,8 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
          "Gemini can't answer.", "bool"),
         ("game_channel_id", "Game channel", "Also where the other games post unless they have their own channel.",
          "post"),
+        ("decrypt_announce_channel_id", "Announcement channel", "Where the \"Grid decrypted\" post goes when someone "
+         "wins: who won and how many guesses it took, never the word. Empty means the game channel.", "post"),
         ("streak_enabled", "Cipher Streak", "Pay everyone at Rank 2 and up when every round from Monday to Sunday "
          "is solved.", "bool"),
         ("streak_reward", "Cipher Streak reward", "Cipher Shards each of them gets.", "int:0:10000"),
@@ -1724,6 +1726,9 @@ class WebApp:
         rounds = []
         for r in recent:
             state = member_name(server, r["winner_id"]) if r["winner_id"] else ("unsolved" if r["closed"] else "in progress")
+            later = await db.late_solves(r["id"]) if r["winner_id"] else 0
+            if later:
+                state += f" (+{later} after)"
             source = {"gemini": "Gemini", "list": "Word list"}.get(r["word_source"] or "", "—")
             rounds.append([(e(r["day"]), r["day"]), (f"<code>{e(r['word'])}</code>", r["word"]), (source, source), (state, ""),
                            (str(r["guesses"]), r["guesses"]), (str(r["shards_awarded"] or "—"), r["shards_awarded"] or 0)])
