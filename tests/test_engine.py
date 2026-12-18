@@ -1,7 +1,7 @@
 """Rank engine against a real (in-memory) database and fake Discord members."""
 from datetime import date, datetime, timedelta, timezone
 
-from mcpbot import grid
+from mcpbot import engine as engine_mod, grid, rankup
 from mcpbot.common import DEFAULT_WELCOME, render_welcome
 from tests.fakes import mapped_guild, make_bot, run
 
@@ -35,9 +35,61 @@ def test_promotion_is_announced_without_pings():
         m = guild.add_member(1)
         await bot.db.add_activity(guild.id, 1, 50, grid.local_day().isoformat(), messages=5, xp=15, energy=15)
         await bot.engine.check_promotion(m)
-        assert ch.sent == ["⬆️ Program upgrade complete: <@1> is now a **Role2**."]
+        await bot.engine.wait_for_posts()
+        assert len(ch.sent) == 1
+        assert ch.sent[0] in [rankup.render(t, "<@1>", "Role2") for t in rankup.BUILTIN]   # no Gemini key here
         await bot.db.close()
     run(go())
+
+
+def test_gemini_writes_the_upgrade_line_without_member_names(monkeypatch):
+    prompts = []
+
+    async def fake_gemini(prompt, **kw):
+        prompts.append((prompt, kw["label"]))
+        return '{"line": "⚡ {member} just hit **{rank}**! The Grid is buzzing!"}'
+
+    monkeypatch.setattr(engine_mod, "gemini_text", fake_gemini)
+
+    async def go():
+        bot = await make_bot()
+        guild = await mapped_guild(bot)
+        from tests.fakes import FakeChannel
+        ch = guild.add_channel(FakeChannel(77, "promotions"))
+        await bot.db.set_setting(guild.id, "promo_channel_id", 77)
+        m = guild.add_member(1)
+        await bot.db.add_activity(guild.id, 1, 50, grid.local_day().isoformat(), messages=5, xp=15, energy=15)
+        await bot.engine.check_promotion(m)
+        await bot.engine.wait_for_posts()
+        assert ch.sent == ["⚡ <@1> just hit **Role2**! The Grid is buzzing!"]
+        prompt, label = prompts[0]
+        assert label == "Rank up" and "Role2" in prompt and "<@1>" not in prompt and m.display_name not in prompt
+        # Off: no Gemini call, a built-in line instead.
+        await bot.db.set_setting(guild.id, "rankup_ai", 0)
+        await bot.engine.announce(m, 2, 3, "Role3")
+        await bot.engine.wait_for_posts()
+        assert len(prompts) == 1 and ch.sent[1] in [rankup.render(t, "<@1>", "Role3") for t in rankup.BUILTIN]
+        await bot.db.close()
+    run(go())
+
+
+def test_rankup_lines_are_checked_before_posting():
+    assert rankup.clean("🎉 {member} is now {rank}!") == "🎉 {member} is now {rank}!"
+    assert rankup.clean("🎉 {member} is now **{rank}**!") == "🎉 {member} is now {rank}!"
+    assert rankup.clean("🎉 {member} reached Grid Guard!") is None                  # no {rank}
+    assert rankup.clean("{member} and {member} are {rank}") is None                 # twice
+    assert rankup.clean("{member} is {rank}, thanks {admin}") is None               # unknown placeholder
+    assert rankup.clean("@everyone {member} is {rank}") is None
+    assert rankup.clean("{member} is {rank} https://x.example") is None
+    assert rankup.clean("{member} is {rank} " + "!" * 300) is None
+    assert rankup.parse_reply("not json") is None
+    assert rankup.parse_reply('{"line": "🚀 {member} is {rank}"}') == "🚀 {member} is {rank}"
+    assert rankup.render("{member} is {rank}", "<@1>", "Grid *Guard*") == "<@1> is **Grid Guard**"
+    recent = list(rankup.BUILTIN[:-1])
+    assert rankup.pick_fallback(recent) == rankup.BUILTIN[-1]
+    assert all(rankup.clean(t) == t for t in rankup.BUILTIN)
+    prompt = rankup.prompt_for(9, "Grid Legend", "Grid Guard", 10, ["old line"], "Stormburst")
+    assert "rank 9 of 10" in prompt and "old line" in prompt and "epic" in prompt
 
 
 def test_weekly_demotion_respects_upkeep_floor_and_hold():

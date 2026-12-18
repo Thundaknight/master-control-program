@@ -901,6 +901,8 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
          "Administrators can change it.", "role"),
         ("audit_channel_id", "Audit log channel", "Every MCP change is posted here. Telemetry tests go here too.", "post"),
         ("promo_channel_id", "Rank announcements", "Where rank upgrades are announced. Empty means none.", "post"),
+        ("rankup_ai", "Gemini rank-up lines", "Gemini writes a fresh, fun line for each rank upgrade. It only gets "
+         "the rank names, never who ranked up. Off, or when Gemini can't answer, a built-in line is picked.", "bool"),
         ("announce_demotions", "Announce demotions", "Also announce weekly demotions there.", "bool"),
         ("demotion_floor", "Demotion floor", "The weekly check never drops anyone below this rank.", "int:1:100"),
         ("upkeep_warning", "Midweek warnings", "DM members on Thursday when they are behind on upkeep.", "choice:off|dm"),

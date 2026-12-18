@@ -12,8 +12,9 @@ from typing import TYPE_CHECKING, Optional
 
 import discord
 
-from . import grid
+from . import grid, rankup
 from .common import NO_PINGS, apply_rank_role, audit, rank_role_name
+from .telemetry import gemini_text
 
 if TYPE_CHECKING:
     from .main import MasterControlProgram
@@ -25,6 +26,8 @@ class RankEngine:
     def __init__(self, bot: "MasterControlProgram"):
         self.bot = bot
         self._weekly_lock = asyncio.Lock()   # the rank and Telemetry loops both start it at 9:00 on Mondays
+        self.recent_lines = rankup.Recent()  # rank-up lines posted lately, so they don't repeat
+        self._posts: set[asyncio.Task] = set()
 
     @property
     def db(self):
@@ -84,17 +87,46 @@ class RankEngine:
         return warnings
 
     async def announce(self, member: discord.Member, from_rank: int, new_rank: int, new_name: str) -> None:
+        """Post the rank change. An upgrade's line can come from Gemini, which can take a few seconds, so it's
+        posted in the background: a promotion found while answering a button press never holds up the answer."""
         settings = await self.db.get_settings(member.guild.id)
         channel_id = settings["promo_channel_id"]
         channel = member.guild.get_channel(channel_id) if channel_id else None
         if channel is None:
             return
         if new_rank > from_rank:
-            text = f"⬆️ Program upgrade complete: {member.mention} is now a **{new_name}**."
+            task = asyncio.create_task(self._announce_upgrade(channel, member, from_rank, new_rank, new_name,
+                                                              bool(settings["rankup_ai"])))
+            self._posts.add(task)
+            task.add_done_callback(self._posts.discard)
         elif settings["announce_demotions"]:
-            text = f"⬇️ Signal lost: {member.mention} has dropped to **{new_name}**."
-        else:
-            return
+            await self._post(channel, f"⬇️ Signal lost: {member.mention} has dropped to **{new_name}**.")
+
+    async def _announce_upgrade(self, channel, member: discord.Member, from_rank: int, new_rank: int,
+                                new_name: str, use_ai: bool) -> None:
+        try:
+            guild = member.guild
+            recent = self.recent_lines.get(guild.id)
+            line = None
+            if use_ai:
+                ranks = await self.ranks(guild.id)
+                top = max((r["rank_number"] for r in ranks), default=new_rank)
+                old_name = rank_role_name(guild, _role_of(ranks, from_rank), from_rank)
+                prompt = rankup.prompt_for(new_rank, new_name, old_name, top, recent, guild.name)
+                line = rankup.parse_reply(await gemini_text(prompt, temperature=1.1, label="Rank up"))
+            line = line or rankup.pick_fallback(recent)
+            self.recent_lines.add(guild.id, line)
+            await self._post(channel, rankup.render(line, member.mention, new_name))
+        except Exception:
+            log.exception("Could not announce a rank upgrade for %s", member.id)
+
+    async def wait_for_posts(self) -> None:
+        """Wait for rank-up posts still being written (tests, and shutdown)."""
+        while self._posts:
+            await asyncio.gather(*list(self._posts), return_exceptions=True)
+
+    @staticmethod
+    async def _post(channel, text: str) -> None:
         try:
             await channel.send(text, allowed_mentions=NO_PINGS)
         except discord.HTTPException as exc:
