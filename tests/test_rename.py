@@ -56,6 +56,7 @@ class Member:
         self.top_role = Role(id=0, position=position)
         self.roles = list(roles)
         self.edits = []
+        self.guild_permissions = SimpleNamespace(administrator=False)
 
     @property
     def display_name(self):
@@ -162,5 +163,139 @@ def test_expiry_restores_and_own_change_ends_it():
         target.nick = "My Own Name"
         await cog.on_member_update(before, target)
         assert (await bot.db.list_renames(g.id))[0]["end_reason"] == "changed"
+        await bot.db.close()
+    run(go())
+
+
+# ---- name changes the admins do by hand -----------------------------------------------------------
+class Message:
+    def __init__(self, channel, content, kwargs):
+        self.channel, self.content, self.kwargs = channel, content, kwargs
+        self.id = 5000 + len(channel.posts)
+        self.edited = None
+
+    async def edit(self, **kwargs):
+        self.edited = kwargs
+
+
+class AuditChannel(FakeChannel):
+    def __init__(self, id):
+        super().__init__(id, "audit")
+        self.posts = []
+
+    async def send(self, content=None, **kwargs):
+        self.sent.append(content)
+        message = Message(self, content, kwargs)
+        self.posts.append(message)
+        return message
+
+
+async def manual_setup():
+    bot, g, announce, cog = await setup()
+    audit_ch = g.add_channel(AuditChannel(80))
+    await bot.db.set_setting(g.id, "audit_channel_id", 80)
+    g.add_role(900, "MCP Admin")
+    await bot.db.set_setting(g.id, "admin_role_id", 900)
+    g.members_by_id[5] = Member(5, g, nick="Boss", position=60)             # above MCP
+    await bot.db.change_shards(g.id, 5, 50, "test")
+    admin = Member(6, g, roles=[g.get_role(900)])
+    g.members_by_id[6] = admin
+    return bot, g, announce, audit_ch, cog, admin
+
+
+def press(cog, g, who, message, request_id, action="done"):
+    return cog.press_request(SimpleNamespace(guild=g, user=who, message=message), request_id, action)
+
+
+def test_rename_above_mcp_goes_to_admins_and_complete_charges():
+    async def go():
+        bot, g, announce, audit_ch, cog, admin = await manual_setup()
+        renamer, boss = g.get_member(2), g.get_member(5)
+        reply = await cog.do_rename(g, renamer, boss, "Tiny Boss")
+        assert "admins" in reply and boss.nick == "Boss" and boss.edits == []
+        assert (await bot.db.get_member(g.id, 2))["cipher_shards"] == 100      # nothing taken yet
+        post = audit_ch.posts[-1]
+        assert "<@&900>" in post.content and post.kwargs["view"] is not None
+        request = await bot.db.open_name_request(g.id, target_id=5)
+        assert request["kind"] == "rename" and request["new_nick"] == "Tiny Boss" and request["original_nick"] == "Boss"
+        with pytest.raises(BotError, match="waiting"):
+            await cog.do_rename(g, renamer, g.get_member(4), "Other Name")      # one open request at a time
+
+        with pytest.raises(BotError, match="administrators"):
+            await press(cog, g, g.get_member(4), post, request["id"])
+        boss.nick = "Tiny Boss"                                                 # the admin does it by hand
+        await cog.on_member_update(SimpleNamespace(nick="Boss"), boss)
+        text = await press(cog, g, admin, post, request["id"])
+        assert "25 Cipher Shards" in text
+        assert post.edited["view"] is None and "Completed by" in str(post.edited["embed"].to_dict())
+        assert (await bot.db.get_member(g.id, 2))["cipher_shards"] == 75
+        current = await bot.db.active_rename(g.id, 5)
+        assert current["new_name"] == "Tiny Boss" and current["original_nick"] == "Boss"
+        assert "Tiny Boss" in announce.sent[-1]
+        with pytest.raises(BotError, match="already been handled"):
+            await press(cog, g, admin, post, request["id"])
+
+        past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(timespec="seconds")
+        await bot.db._run("UPDATE renames SET expires_at = ?", (past,))
+        await cog.expiry.coro(cog)                                              # MCP can't put it back itself
+        assert boss.edits == []
+        restore = await bot.db.open_name_request(g.id, target_id=5)
+        assert restore["kind"] == "restore" and restore["new_nick"] == "Boss"
+        assert "Marked as done" in await press(cog, g, admin, audit_ch.posts[-1], restore["id"])
+        await bot.db.close()
+    run(go())
+
+
+def test_undo_and_cancel_by_hand():
+    async def go():
+        bot, g, announce, audit_ch, cog, admin = await manual_setup()
+        boss = g.get_member(5)
+        request = await bot.db.add_name_request(g.id, "rename", 2, 5, "Tiny Boss", "Boss", 25, 7)
+        await press(cog, g, admin, None, request)
+        reply = await cog.undo(g, boss)
+        assert "admins" in reply
+        undo = await bot.db.open_name_request(g.id, target_id=5)
+        assert undo["kind"] == "undo" and undo["new_nick"] == "Boss"
+        assert (await bot.db.get_member(g.id, 5))["cipher_shards"] == 50
+        await press(cog, g, admin, audit_ch.posts[-1], undo["id"])
+        assert (await bot.db.get_member(g.id, 5))["cipher_shards"] == 40
+        assert await bot.db.active_rename(g.id, 5) is None
+
+        await cog.do_rename(g, g.get_member(4), boss, "Big Boss")
+        req = await bot.db.open_name_request(g.id, target_id=5)
+        assert "Cancelled" in await press(cog, g, admin, audit_ch.posts[-1], req["id"], "cancel")
+        assert (await bot.db.get_member(g.id, 4))["cipher_shards"] == 100
+        assert await bot.db.active_rename(g.id, 5) is None
+        await bot.db.close()
+    run(go())
+
+
+def test_complete_refuses_when_buyer_spent_the_shards():
+    async def go():
+        bot, g, announce, audit_ch, cog, admin = await manual_setup()
+        await cog.do_rename(g, g.get_member(2), g.get_member(5), "Tiny Boss")
+        req = await bot.db.open_name_request(g.id, target_id=5)
+        await bot.db.change_shards(g.id, 2, -90, "spent")
+        with pytest.raises(BotError, match="Cancel"):
+            await press(cog, g, admin, audit_ch.posts[-1], req["id"])
+        assert (await bot.db.get_name_request(req["id"]))["status"] == "open"
+        await bot.db.close()
+    run(go())
+
+
+def test_discord_refusal_goes_to_admins():
+    async def go():
+        import discord
+        bot, g, announce, audit_ch, cog, admin = await manual_setup()
+        target = g.get_member(4)
+
+        async def refuse(nick=None, reason=None):
+            raise discord.HTTPException(SimpleNamespace(status=403, reason="Forbidden"), "Missing Permissions")
+        target.edit = refuse
+        reply = await cog.do_rename(g, g.get_member(2), target, "Neon Byte")
+        assert "admins" in reply
+        assert (await bot.db.get_member(g.id, 2))["cipher_shards"] == 100      # refunded until Complete
+        req = await bot.db.open_name_request(g.id, target_id=4)
+        assert "Discord refused" in req["why"]
         await bot.db.close()
     run(go())
