@@ -1,4 +1,4 @@
-"""Decrypt the Grid: the daily word game, posted at noon Pacific, and Cipher Shards.
+"""Decrypt the Grid: the word game, posted at each of the day's round times (noon Pacific by default), and Cipher Shards.
 
 The round is one embed in the game channel with the rules and a "Transmit guess" button. The button opens a
 pop-up; every guess gets a reply only the guesser sees, and one member can guess once every 30 seconds. Hints are
@@ -7,7 +7,9 @@ Energy: the announcement channel (or the game channel) gets a winner embed with 
 their total wins, never the word, and the winner gets a private note with their shards and balance. The round stays
 open until the next round starts (Thunder, 2026-12-17): anyone who decrypts it after the winner gets 1 Cipher Shard,
 once, and the word stays hidden until the round closes. When the next round posts, the last round's post and its
-winner embed are deleted, so the channel holds only today's round.
+winner embed are deleted, so the channel holds only the current round. With several round times a day (Thunder,
+2026-12-18), each round runs until the next time and its hints fit inside it; a check every minute starts a round once
+its time comes.
 
 The button's custom_id is fixed, so it keeps working after a restart. Rules live in ../decrypt.py.
 """
@@ -32,7 +34,6 @@ from ..telemetry import gemini_text
 
 log = logging.getLogger("mcp")
 
-ROUND_TIME = time(12, 0, tzinfo=grid.ZONE)
 BUTTON_ID = "mcp:decrypt:guess"
 COLOUR = 0x00F0FF
 SOLVED_COLOUR = 0x00FF88
@@ -55,13 +56,31 @@ def fallback_clue(word: str) -> str:
     return f"It has {vowels} vowel{'s' if vowels != 1 else ''}."
 
 
+def column(rnd, key: str):
+    """A round column that rounds from before v23 (and made-up preview rounds) may not have."""
+    try:
+        return rnd[key]
+    except (KeyError, IndexError):
+        return None
+
+
 def next_round(rnd) -> datetime:
+    """When the round after this one is due: its ends_at, or noon the next day for rounds from before v23."""
+    if column(rnd, "ends_at"):
+        return rules.iso_to_dt(rnd["ends_at"])
     return rules.next_round_at(date.fromisoformat(rnd["day"]), grid.ZONE)
 
 
-def hints_text(started: datetime, revealed: int) -> str:
-    total = len(rules.HINT_HOURS)
-    nxt = rules.next_hint_at(started, revealed)
+def offsets(rnd) -> list[int]:
+    return rules.hint_offsets(column(rnd, "hint_minutes"))
+
+
+def hints_text(started: datetime, revealed: int, hint_offsets: Optional[list[int]] = None) -> str:
+    hint_offsets = hint_offsets if hint_offsets is not None else rules.hint_offsets(None)
+    total = len(hint_offsets)
+    if not total:
+        return "No hints in a round this short."
+    nxt = rules.next_hint_at(started, revealed, hint_offsets)
     if revealed == 0:
         return f"The first hint posts <t:{int(nxt.timestamp())}:R>."
     if nxt is None:
@@ -99,7 +118,7 @@ def round_embed(rnd, now: Optional[datetime] = None, streak: Optional[str] = Non
             colour=SOLVED_COLOUR,
         )
         embed.add_field(name="Key", value=f"```{rules.pattern(word, revealed)}```", inline=False)
-        embed.add_field(name="Hints", value=hints_text(started, revealed), inline=False)
+        embed.add_field(name="Hints", value=hints_text(started, revealed, offsets(rnd)), inline=False)
     elif rnd["closed"]:
         embed = discord.Embed(
             title="🔒 Decrypt the Grid: transmission lost",
@@ -107,11 +126,12 @@ def round_embed(rnd, now: Optional[datetime] = None, streak: Optional[str] = Non
             colour=CLOSED_COLOUR,
         )
     else:
-        hints = hints_text(started, revealed)
+        hints = hints_text(started, revealed, offsets(rnd))
         embed = post_embed("decrypt", template, {
             "key": rules.pattern(word, revealed), "letters": len(word), "reward": rules.base_for(revealed),
             "max_multiplier": rules.MAX_MULTIPLIER, "late_reward": f"{late_shards} Cipher Shard{'s' if late_shards != 1 else ''}", "cooldown": rules.GUESS_COOLDOWN,
-            "hint_hours": ", ".join(str(h) for h in rules.HINT_HOURS[:-1]) + f" and {rules.HINT_HOURS[-1]}",
+            "hint_times": rules.hints_phrase(offsets(rnd)) or "no time (this round has none)",
+            "hint_hours": rules.hint_hours_value(offsets(rnd)),
             "hints": hints, "next_round": f"<t:{int(next_round(rnd).timestamp())}:R>", "streak": streak or "",
         }, COLOUR)
     embed.set_footer(text=f"{rnd['guesses']} guess{'es' if rnd['guesses'] != 1 else ''} transmitted")
@@ -130,7 +150,7 @@ def hint_embed(rnd, n: int, jump_url: Optional[str] = None, late_shards: int = r
     lines = [rules.hint_body(n, rnd["word"], rnd["clue"], rnd["id"]), "", reward]
     if jump_url:
         lines.append(f"[Back to the transmission]({jump_url}) to guess.")
-    return discord.Embed(title=f"📡 {rules.hint_title(n)}", description="\n".join(lines), colour=HINT_COLOUR)
+    return discord.Embed(title=f"📡 {rules.hint_title(n, len(offsets(rnd)))}", description="\n".join(lines), colour=HINT_COLOUR)
 
 
 def winner_embed(member_mention: str, total_wins: int, guesses: Optional[int] = None,
@@ -185,6 +205,7 @@ class Win:
     energy: int
     total_wins: int
     guesses: int = 0
+    pct: int = 100
 
 
 class GuessModal(discord.ui.Modal, title="Transmit guess"):
@@ -220,25 +241,47 @@ class Decrypt(commands.Cog):
 
     async def cog_load(self) -> None:
         self.bot.add_view(self.view)
-        self.noon.start()
+        self.schedule.start()
         self.hints.start()
 
     async def cog_unload(self) -> None:
-        self.noon.cancel()
+        self.schedule.cancel()
         self.hints.cancel()
         self.view.stop()
 
     def lock(self, guild_id: int) -> asyncio.Lock:
         return self.locks.setdefault(guild_id, asyncio.Lock())
 
-    # ---- the daily round ------------------------------------------------------------------
-    @tasks.loop(time=ROUND_TIME)
-    async def noon(self) -> None:
+    # ---- the rounds -----------------------------------------------------------------------
+    @tasks.loop(minutes=1)
+    async def schedule(self) -> None:
         for guild in list(self.bot.guilds):
             try:
-                await self.start_round(guild)
+                await self.start_due_round(guild)
             except Exception:
                 log.exception("Decrypt the Grid: couldn't start a round in %s", guild.id)
+
+    async def start_due_round(self, guild: discord.Guild, now: Optional[datetime] = None) -> Optional[str]:
+        """Start the round whose time has come, if it hasn't started. A time missed by more than half an hour (the
+        bot was down) is skipped: the round before keeps running until the next time. A round started by hand
+        before a time is replaced when that time comes."""
+        db = self.bot.db
+        settings = await db.get_settings(guild.id)
+        if not settings["game_enabled"]:
+            return None
+        now = (now or utcnow()).astimezone(grid.ZONE)
+        due = rules.slot_due(settings["decrypt_times"], now)
+        if due is None:
+            return None
+        day, slot, start = due
+        if now - start > rules.SLOT_GRACE:
+            return None
+        last = await db.latest_round(guild.id)
+        if last is not None and rules.iso_to_dt(last["started_at"]) >= start:
+            return None
+        if await db.round_at(guild.id, day.isoformat(), slot) is not None:
+            return None
+        return await self.start_round(guild, today=day, slot=slot, now=now)
 
     @tasks.loop(minutes=5)
     async def hints(self) -> None:
@@ -251,13 +294,16 @@ class Decrypt(commands.Cog):
             except Exception:
                 log.exception("Decrypt the Grid: hint update failed for round %s", rnd["id"])
 
-    @noon.before_loop
+    @schedule.before_loop
     @hints.before_loop
     async def _wait_ready(self) -> None:
         await self.bot.wait_until_ready()
 
-    async def start_round(self, guild: discord.Guild, today=None, force: bool = False) -> str:
-        """Close yesterday's round and post today's. Returns what happened, for the admin command."""
+    async def start_round(self, guild: discord.Guild, today=None, force: bool = False, slot: Optional[str] = None,
+                          now: Optional[datetime] = None) -> str:
+        """Close the running round and post a new one. Returns what happened, for the admin command. `slot` is the
+        round time it's for ("HH:MM" Pacific); with `force` (started by hand) and no slot, it's the time now, and the
+        round runs until the next round time."""
         db = self.bot.db
         settings = await db.get_settings(guild.id)
         if not settings["game_enabled"] and not force:
@@ -265,16 +311,25 @@ class Decrypt(commands.Cog):
         channel = guild.get_channel(settings["game_channel_id"]) if settings["game_channel_id"] else None
         if channel is None:
             return "Decrypt the Grid has no channel. Set one with `/mcp game channel`."
-        today = today or grid.local_day()
+        now = (now or utcnow()).astimezone(grid.ZONE)
+        today = today or now.date()
+        times = settings["decrypt_times"]
+        if slot is None:
+            slots = rules.active_slots(times)
+            slot = now.strftime("%H:%M") if force or not slots else slots[0]
+        start = now if force else rules.slot_start(today, slot, grid.ZONE)   # hints fit the round's planned length
+        ends, minutes = rules.plan_round(times, settings["decrypt_hint_mode"], start)
+        hint_minutes = " ".join(map(str, minutes))
         async with self.lock(guild.id):
-            if await db.round_for_day(guild.id, today.isoformat()) is not None:
-                return "Today's round has already started."
+            if await db.round_at(guild.id, today.isoformat(), slot) is not None:
+                return "That round has already started."
+            pct = 100 if not await db.rounds_on_day(guild.id, today.isoformat()) else settings["decrypt_extra_pct"]
             for old in await db.open_rounds():
                 if old["server_id"] == guild.id:
                     await db.update_round(old["id"], closed=1)
                     await self.refresh(guild, old["id"])        # reveals the word if the post can't be deleted
                     await self.clear_hints(guild, old["id"])
-            await self.clear_old_posts(guild, today)
+            await self.clear_old_posts(guild)
             words = await db.list_words(guild.id)
             if not words:
                 await db.seed_words(guild.id, rules.load_words())
@@ -288,9 +343,10 @@ class Decrypt(commands.Cog):
             if picked is None:
                 return "The word list is empty."
             word, clue = picked
-            round_id = await db.create_round(guild.id, today.isoformat(), word, source)
+            round_id = await db.create_round(guild.id, today.isoformat(), word, source, slot=slot, ends_at=iso(ends),
+                                             hint_minutes=hint_minutes, reward_pct=pct)
             if round_id is None:
-                return "Today's round has already started."
+                return "That round has already started."
             await db.mark_word_used(guild.id, word, today.isoformat())
             if clue:
                 await db.update_round(round_id, clue=clue)
@@ -304,16 +360,15 @@ class Decrypt(commands.Cog):
                                                        " with a word from the list.")
 
     async def reopen_round(self, guild: discord.Guild, today=None) -> str:
-        """Open today's round again and repost it, for a round that was locked when it was solved before rounds
+        """Open the current (latest) round again and repost it, for a round that was locked when it was solved before rounds
         stayed open all day (Thunder, 2026-12-17). The old round post and the old "Grid decrypted" post (both showed
         the word) are deleted; a fresh round post goes up with the guess button, the hints due so far post again,
         and the winner is announced again without the word. Safe to run on an open round: it just reposts it."""
         db = self.bot.db
-        today = today or grid.local_day()
         async with self.lock(guild.id):
-            rnd = await db.round_for_day(guild.id, today.isoformat())
+            rnd = await db.round_for_day(guild.id, today.isoformat()) if today else await db.latest_round(guild.id)
             if rnd is None:
-                return "There's no round today yet. Start one with `/mcp game start`."
+                return "There's no round yet. Start one with `/mcp game start`."
             settings = await db.get_settings(guild.id)
             channel = guild.get_channel(rnd["channel_id"] or settings["game_channel_id"] or 0)
             if channel is None:
@@ -346,8 +401,8 @@ class Decrypt(commands.Cog):
             win = Win(rnd["shards_awarded"] or 0, 0, 0, 0, 1, 0, row["game_wins"] if row else 1,
                       rnd["winner_guesses"] or 0)
             await self.announce_winner(guild, SimpleMention(rnd["winner_id"]), await db.get_round(rnd["id"]), win)
-            return f"Today's round is open again in #{channel.name}, with the winner announced again (no word)."
-        return f"Today's round is reposted in #{channel.name}."
+            return f"The current round is open again in #{channel.name}, with the winner announced again (no word)."
+        return f"The current round is reposted in #{channel.name}."
 
     async def gemini_word(self, guild_id: int, today: date) -> Optional[tuple[str, str]]:
         """Gemini's word and clue for today, or None (no key, an error, or two unusable answers) so the list is used.
@@ -389,7 +444,7 @@ class Decrypt(commands.Cog):
         if await db.has_solved(rnd["id"], member.id):
             raise BotError("You've already decrypted today's key.")
         seen = max(rnd["hints_revealed"], await db.hints_bought(rnd["id"], member.id))
-        total = len(rules.HINT_HOURS)
+        total = len(offsets(rnd))
         if seen >= total:
             raise BotError("You've already seen every hint for today's round.")
         n = seen + 1
@@ -407,11 +462,11 @@ class Decrypt(commands.Cog):
         note = ("Only you can see this. It's already been decrypted, so solving it now gets "
                 f"{rules.shards_text(late)}." if rnd["winner_id"] else
                 "Only you can see this. You paid for it, so your reward if you win doesn't drop.")
-        return f"📡 **{rules.hint_title(n)}**\n{rules.hint_body(n, rnd['word'], rnd['clue'], rnd['id'])}\n\n{note}"
+        return f"📡 **{rules.hint_title(n, total)}**\n{rules.hint_body(n, rnd['word'], rnd['clue'], rnd['id'])}\n\n{note}"
 
     async def reveal_hints(self, guild: discord.Guild, rnd, now: Optional[datetime] = None) -> None:
         """Post every hint that has come due since the last check, each as its own embed."""
-        due = rules.hints_due(rules.iso_to_dt(rnd["started_at"]), now or utcnow())
+        due = rules.hints_due(rules.iso_to_dt(rnd["started_at"]), now or utcnow(), offsets(rnd))
         if due <= rnd["hints_revealed"]:
             return
         db = self.bot.db
@@ -451,11 +506,11 @@ class Decrypt(commands.Cog):
                     log.warning("Decrypt the Grid: couldn't delete hint %s: %s", message_id, exc)
         await self.bot.db.update_round(round_id, hint_message_ids=None)
 
-    async def clear_old_posts(self, guild: discord.Guild, today) -> None:
+    async def clear_old_posts(self, guild: discord.Guild) -> None:
         """Delete earlier rounds' posts and their "Grid decrypted" posts. An id is forgotten once its post is gone
         (or was deleted by hand); one that fails for another reason is kept and tried again next round."""
         db = self.bot.db
-        for rnd in await db.rounds_with_posts(guild.id, today.isoformat()):
+        for rnd in await db.rounds_with_posts(guild.id):
             gone = {}
             for column in ("message_id", "winner_message_id"):
                 if not rnd[column]:
@@ -504,7 +559,8 @@ class Decrypt(commands.Cog):
             return None
         day = date.fromisoformat(rnd["day"])
         monday = grid.week_start(day)
-        solved = await self.bot.db.solved_days(guild_id, monday.isoformat(), (monday + timedelta(days=6)).isoformat())
+        solved = await self.bot.db.solved_days(guild_id, monday.isoformat(), (monday + timedelta(days=6)).isoformat(),
+                                               settings["streak_needs"])
         return rules.streak_line(solved, monday, day, settings["streak_reward"])
 
     async def check_streak(self, guild: discord.Guild, rnd) -> int:
@@ -515,8 +571,11 @@ class Decrypt(commands.Cog):
         reward = settings["streak_reward"]
         if not settings["streak_enabled"] or not reward:
             return 0
+        if settings["streak_needs"] == "all" and rules.later_slot_on_day(settings["decrypt_times"], rnd["slot"]):
+            return 0                     # every round of the day counts: wait for the day's last round
         monday = grid.week_start(date.fromisoformat(rnd["day"]))
-        solved = await db.solved_days(guild.id, monday.isoformat(), (monday + timedelta(days=6)).isoformat())
+        solved = await db.solved_days(guild.id, monday.isoformat(), (monday + timedelta(days=6)).isoformat(),
+                                      settings["streak_needs"])
         if not rules.streak_complete(solved, monday) or not await db.claim_streak(guild.id, monday.isoformat(), reward):
             return 0
         paid = 0
@@ -601,6 +660,8 @@ class Decrypt(commands.Cog):
             await self.late_solve(interaction, round_id, mine)
             return
         how = f"{win.base} × your x{win.multiplier} rank multiplier"
+        if win.pct != 100:
+            how += f", {win.pct}% for a later round of the day"
         if win.bonus:
             how += f", plus a {win.bonus}-Cipher Shard streak bonus for your third win this week"
         await interaction.response.send_message(
@@ -647,8 +708,8 @@ class Decrypt(commands.Cog):
             return
         rnd = await db.get_round(round_id)
         balance = await db.change_shards(guild.id, user.id, shards, f"Decrypt the Grid {rnd['day']} (after the winner)")
-        energy = rules.late_energy(grid.weights(await db.get_xp_weights(guild.id))["game_win"],
-                                   settings["decrypt_late_energy_pct"])
+        energy = rules.late_energy(rules.scaled(grid.weights(await db.get_xp_weights(guild.id))["game_win"],
+                                                rnd["reward_pct"]), settings["decrypt_late_energy_pct"])
         await db.ensure_member(guild.id, user.id)
         today, channel_id = grid.local_day().isoformat(), rnd["channel_id"] or 0
         if settings["decrypt_late_win"]:
@@ -687,11 +748,12 @@ class Decrypt(commands.Cog):
             return None
         wins = await db.wins_between(guild.id, member.id, week.isoformat(), rnd["day"])
         bonus = rules.streak_bonus(wins)
-        total = base + bonus
-        if bonus:
+        pct = rnd["reward_pct"]
+        total = rules.scaled(base, pct) + bonus          # a later round of the day pays its share; the bonus stays whole
+        if total != base:
             await db.update_round(rnd["id"], shards_awarded=total)
         balance = await db.change_shards(guild.id, member.id, total, f"Decrypt the Grid {rnd['day']}")
-        energy = grid.weights(await db.get_xp_weights(guild.id))["game_win"]
+        energy = rules.scaled(grid.weights(await db.get_xp_weights(guild.id))["game_win"], pct)
         await db.ensure_member(guild.id, member.id)
         await db.add_game_win(guild.id, member.id, energy, grid.local_day().isoformat(), rnd["channel_id"] or 0)
         total_wins = (await db.get_member(guild.id, member.id))["game_wins"]
@@ -700,7 +762,7 @@ class Decrypt(commands.Cog):
         except Exception:
             log.exception("Decrypt the Grid: promotion check failed for %s", member.id)
         return Win(total, bonus, balance, rules.base_for(rnd["hints_revealed"]), rules.rank_multiplier(rank),
-                   energy, total_wins, guesses or 0)
+                   energy, total_wins, guesses or 0, pct)
 
 
 @app_commands.guild_only()

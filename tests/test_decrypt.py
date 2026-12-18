@@ -548,3 +548,97 @@ def test_reopen_reposts_a_round_locked_by_the_old_rules():
             task.cancel()
         await bot.db.close()
     run(go())
+
+
+# ---- several rounds a day (Thunder, 2026-12-18) -------------------------------------------------------
+def pacific(y, m, d, hh, mm=0):
+    return datetime(y, m, d, hh, mm, tzinfo=cog.grid.ZONE)
+
+
+def test_round_times_parse_and_schedule():
+    rows = rules.parse_times("18:00 8:00 -21:30 25:00 junk 08:00")
+    assert rows == [("18:00", True), ("08:00", True), ("21:30", False)]
+    assert rules.format_times(rows) == "18:00 08:00 -21:30"
+    assert rules.active_slots("18:00 08:00 -21:30 12:00") == ["08:00", "12:00", "18:00"]
+    times = "08:00 12:00 18:00"
+    assert rules.slot_due(times, pacific(2026, 12, 18, 12, 5))[1:] == ("12:00", pacific(2026, 12, 18, 12))
+    day, slot, _ = rules.slot_due(times, pacific(2026, 12, 18, 2))         # before 8 AM: last night's round
+    assert (day, slot) == (date(2026, 12, 17), "18:00")
+    assert rules.slot_due("-12:00", pacific(2026, 12, 18, 13)) is None
+    assert rules.next_slot_after(times, pacific(2026, 12, 18, 12)) == pacific(2026, 12, 18, 18)
+    assert rules.next_slot_after(times, pacific(2026, 12, 18, 18)) == pacific(2026, 12, 19, 8)
+    assert rules.next_slot_after("12:00", pacific(2026, 12, 18, 12)) == pacific(2026, 12, 19, 12)
+    assert rules.later_slot_on_day(times, "12:00") and not rules.later_slot_on_day(times, "18:00")
+    assert rules.slot_label("18:00") == "6:00 PM" and rules.slot_label("00:30") == "12:30 AM"
+
+
+def test_hint_times_fit_the_round():
+    assert rules.hint_minutes(24 * 60) == [120, 240, 360, 600]                # one round a day: as before
+    assert rules.hint_minutes(6 * 60) == [30, 60, 90, 150]
+    assert rules.hint_minutes(6 * 60, "fixed") == [120, 240]                  # the rest would come after the end
+    assert rules.hints_phrase([120, 240, 360, 600]) == "2, 4, 6 and 10 hours"
+    assert rules.hints_phrase([30, 60, 90, 150]) == "30 minutes, 1 hour, 1½ hours and 2½ hours"
+    assert rules.hint_hours_value([30, 60, 90, 150]) == "0.5, 1, 1.5 and 2.5"
+    start = pacific(2026, 12, 18, 12)
+    assert rules.hints_due(start, start + timedelta(minutes=61), [30, 60, 90, 150]) == 2
+    assert rules.next_hint_at(start, 3, [30, 60, 90, 150]) == start + timedelta(minutes=150)
+    assert rules.next_hint_at(start, 2, [120, 240]) is None
+    assert rules.scaled(6, 50) == 3 and rules.scaled(1, 50) == 1 and rules.scaled(5, 0) == 0
+    assert rules.scaled(20, 100) == 20 and rules.scaled(3, 50) == 2
+
+
+def test_rounds_start_at_each_time_and_later_rounds_pay_less():
+    async def go():
+        bot, guild, channel, game = await setup_game()
+        await bot.db.set_setting(guild.id, "decrypt_times", "08:00 12:00 18:00")
+        await bot.db.set_setting(guild.id, "decrypt_ai", 0)
+        assert await game.start_due_round(guild, now=pacific(2026, 12, 18, 7, 0)) is None   # 6 PM was too long ago
+        assert (await game.start_due_round(guild, now=pacific(2026, 12, 18, 8, 1))).startswith("Round started")
+        assert await game.start_due_round(guild, now=pacific(2026, 12, 18, 8, 2)) is None   # once per time
+        first = await bot.db.latest_round(guild.id)
+        assert first["slot"] == "08:00" and first["reward_pct"] == 100 and first["hint_minutes"] == "20 40 60 100"
+        assert cog.next_round(first) == pacific(2026, 12, 18, 12)
+        how = next(f.value for f in channel.messages[first["message_id"]].embed.fields if f.name == "How to play")
+        assert "after 20 minutes, 40 minutes, 1 hour and 1 hour 40 minutes" in how
+
+        assert (await game.start_due_round(guild, now=pacific(2026, 12, 18, 12, 0))).startswith("Round started")
+        second = await bot.db.latest_round(guild.id)
+        assert second["slot"] == "12:00" and second["reward_pct"] == 50 and second["day"] == "2026-12-18"
+        assert (await bot.db.get_round(first["id"]))["closed"] == 1
+        assert first["message_id"] in channel.deleted                         # only the current round stays up
+
+        player = guild.add_member(7, roles=[guild.get_role(1001)])
+        await bot.db.ensure_member(guild.id, 7)
+        right = interaction(guild, player)
+        await game.handle_guess(right, second["id"], "cipher")
+        assert "**2** Cipher Shards" in right.response.sent[0] and "50% for a later round" in right.response.sent[0]
+        row = await bot.db.get_member(guild.id, 7)
+        assert row["cipher_shards"] == 2 and row["xp"] == 10                  # half of 4 shards and of 20 Energy
+        assert (await bot.db.get_round(second["id"]))["shards_awarded"] == 2
+
+        # A round started by hand runs until the next time, which replaces it.
+        await game.start_round(guild, force=True, now=pacific(2026, 12, 18, 16, 0))
+        manual = await bot.db.latest_round(guild.id)
+        assert manual["slot"] == "16:00" and cog.next_round(manual) == pacific(2026, 12, 18, 18)
+        assert (await game.start_due_round(guild, now=pacific(2026, 12, 18, 18, 0))).startswith("Round started")
+        assert (await bot.db.latest_round(guild.id))["slot"] == "18:00"
+        for task in game.edit_tasks.values():
+            task.cancel()
+        await bot.db.close()
+    run(go())
+
+
+def test_streak_can_need_every_round_of_a_day():
+    async def go():
+        bot, guild, channel, game = await setup_game()
+        db = bot.db
+        for slot, winner in (("08:00", 5), ("18:00", None)):
+            rid = await db.create_round(guild.id, "2026-12-14", "CIPHER", slot=slot)
+            if winner:
+                await db.claim_win(rid, winner, 4, 1)
+        rid = await db.create_round(guild.id, "2026-12-15", "CIPHER", slot="08:00")
+        await db.claim_win(rid, 5, 4, 1)
+        assert await db.solved_days(guild.id, "2026-12-14", "2026-12-20") == {"2026-12-14", "2026-12-15"}
+        assert await db.solved_days(guild.id, "2026-12-14", "2026-12-20", "all") == {"2026-12-15"}
+        await db.close()
+    run(go())
