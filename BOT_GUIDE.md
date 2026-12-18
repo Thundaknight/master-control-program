@@ -8,6 +8,13 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-18, Energy Surge overcharge:** a new **Overcharge** switch (off by default) and **Overcharge bonus**
+  (10) on the Energy Surge page. With it on, the Grid can go past the goal, and every further full goal adds the
+  bonus times that level's number to everyone's payout: x1 = 10, x2 = 10 + 20 = 30, x3 = 10 + 20 + 30 = 60. For
+  a both-goals week, the slower goal sets the level. The surge post gets an Overcharge section (the `{overcharge}`
+  value for edited post text; older edited text gets it added at the end), the channel hears each new level, and
+  Recent surges shows the level and what was paid. Each surge keeps the setting it started with, so turning it
+  on applies from the next surge. Schema v28.
 - **2026-12-18, Name changes MCP can't make go to the admins:** when a member buys a rename (or an undo) for
   someone whose roles are above MCP's, or Discord refuses the change, MCP no longer turns the buyer away. It posts
   the request in the audit channel, pinging the MCP admin role and every role with Administrator (the owner if
@@ -526,7 +533,10 @@ the game channel otherwise. Every number below is a setting on its page under **
   goal was hit, everyone who earned at least 20 Energy that week gets 10 Cipher Shards. The page shows the last four weeks' averages to help pick goals. Moving the
   start day lets the running surge finish its seven days, and the new schedule starts after it. With a
   **Random** start day, each surge runs seven days and the next starts on a random day up to six days
-  after it closes (shown only on the admin page).
+  after it closes (shown only on the admin page). With **Overcharge** on (off by default), the Grid can keep
+  going past the goal: every further full goal (2x, 3x, 4x...) adds the **Overcharge bonus** (10) times that
+  number to the payout, so x1 = 10, x2 = 10 + 20 = 30, x3 = 60, x4 = 100. The post shows the ladder and the
+  next step, the channel hears each new level, and payouts use the level reached when the surge ends.
 - **Data Heist:** every week on its opening day and hour (Monday at 9 AM Pacific by default) a vault opens
   with 10 Cipher Shards from MCP. Members press **Add Ciphers** to stake up to 50 of their own each week
   (taken straight away). On the crack day and hour (Friday at 6 PM by default; a vault keeps the crack time

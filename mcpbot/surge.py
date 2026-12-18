@@ -179,9 +179,48 @@ def week_label(monday: date) -> str:
     return f"{monday:%b} {monday.day} to {sunday:%b} {sunday.day}"
 
 
-def result_line(hit: bool, paid: int, payout: int) -> Optional[str]:
+def result_line(hit: bool, paid: int, payout: int, level: int = 1) -> Optional[str]:
     if not hit:
         return "The surge fell short this week. No payout."
     if paid == 0:
         return "Goal reached, but nobody earned enough Energy for the payout."
-    return f"Goal reached! **{paid}** program{'s' if paid != 1 else ''} got **{payout}** Cipher Shards each."
+    reached = f"Overcharged to x{level}!" if level >= 2 else "Goal reached!"
+    return f"{reached} **{paid}** program{'s' if paid != 1 else ''} got **{payout}** Cipher Shards each."
+
+
+# ---- Overcharge (Thunder, 2026-12-18) ---------------------------------------------------------------------------
+# With overcharge on, the Grid can keep going past the goal. Each further full goal is one more overcharge level:
+# x1 is the goal itself, x2 is twice the goal, x3 three times, and so on. Each level adds the bonus times its number
+# to everyone's payout, so with a 10 shard payout and a 10 shard bonus: x1 = 10, x2 = 10 + 20 = 30,
+# x3 = 10 + 20 + 30 = 60, x4 = 100.
+
+def overcharge_level(progress: dict[str, int], goals: dict[str, int]) -> int:
+    """How many full goals the Grid has reached: 0 short of the goal, 1 at the goal, 2 at twice it... For a "both"
+    week, the slower of the two goals decides."""
+    return min(progress.get(k, 0) // max(1, t) for k, t in goals.items())
+
+
+def overcharge_reward(payout: int, bonus: int, level: int) -> int:
+    """Each member's payout at an overcharge level: the payout, plus bonus x 2 at x2, plus bonus x 3 at x3..."""
+    if level < 2 or bonus <= 0:
+        return payout
+    return payout + bonus * (level * (level + 1) // 2 - 1)
+
+
+def overcharge_text(payout: int, bonus: int, progress: dict[str, int], goals: dict[str, int],
+                    closed: bool = False) -> str:
+    """The Overcharge section of the post: the ladder, where the Grid is now, and what the next level needs. Empty
+    when overcharge is off (bonus 0)."""
+    if bonus <= 0:
+        return ""
+    level = overcharge_level(progress, goals)
+    ladder = ", ".join(f"x{n} **{overcharge_reward(payout, bonus, n)}**" for n in range(1, 5))
+    lines = [f"Keep going past the goal! Every time the Grid reaches another full goal, the payout grows: "
+             f"{ladder} and on up."]
+    if level >= 1:
+        lines.append(f"Overcharged to **x{level}**: **{overcharge_reward(payout, bonus, level)}** Cipher Shards each.")
+    if not closed:
+        nxt = max(level + 1, 2)
+        need = goals_text({k: t * nxt for k, t in goals.items()})
+        lines.append(f"Next: **x{nxt}** at {need} for **{overcharge_reward(payout, bonus, nxt)}** each.")
+    return "\n".join(lines)
