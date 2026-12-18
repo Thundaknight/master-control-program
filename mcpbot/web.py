@@ -319,7 +319,7 @@ h1 .qtip{width:22px;height:22px;margin-left:12px;font-size:14px}
 .rotator:not(.live) .rot-pane h2{padding-right:0}
 .panel{padding:24px}
 .postedit{margin:16px 0 0} .postedit summary{display:flex;align-items:center;gap:10px;font-weight:600;color:var(--link)}
-.postedit form{margin-top:8px} .postedit textarea{font:14px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;min-height:320px}
+.cfield{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px} .cfield input.text{flex:1 1 180px} .postedit form{margin-top:8px} .postedit textarea{font:14px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;min-height:320px}
 .postedit h3{margin:14px 0 8px;font-size:15px} .perr{color:var(--warnink);min-height:1.2em;margin:6px 0 0}
 ul.chips{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}
 ul.chips li{display:flex;align-items:baseline;gap:8px;font-size:14px;color:var(--sub)}
@@ -2360,28 +2360,74 @@ class WebApp:
                         number("cost", values["cost"], 0, reward_rules.COST_MAX))
                 + buttons + "</form>")
 
+    def custom_fields_html(self, server, csrf: str, reward) -> str:
+        """The fields a reward asks for when it's redeemed: one editable row each, then a row to add one."""
+        fields = reward_rules.load_fields(reward["fields"])
+        kinds = list(reward_rules.FIELD_KINDS.items())
+        action = f"/s/{server.id}/customreward"
+
+        def inputs(f) -> str:
+            return (f'<input class="text" name="field_name" maxlength="{reward_rules.FIELD_NAME_MAX}" required '
+                    f'placeholder="Field name" aria-label="Field name" value="{e(f["name"])}">'
+                    f'<input class="text" name="field_request" maxlength="{reward_rules.FIELD_REQUEST_MAX}" '
+                    f'placeholder="What you need from them" aria-label="Item requested" value="{e(f["request"])}">'
+                    + select("field_kind", kinds, f["kind"]) + switch("field_required", f["required"], "Required"))
+        rows = "".join(
+            f'<form class="inline cfield" method="post" action="{action}">'
+            + self.hidden(csrf, reward_id=reward["id"], index=i) + inputs(f)
+            + '<button class="plain" name="action" value="field_save">Save</button>'
+              '<button class="plain" name="action" value="field_remove">Remove</button></form>'
+            for i, f in enumerate(fields))
+        add = ("" if len(fields) >= reward_rules.MAX_FIELDS else
+               f'<form class="inline cfield" method="post" action="{action}">'
+               + self.hidden(csrf, reward_id=reward["id"], action="field_add")
+               + inputs({"name": "", "request": "", "kind": "text", "required": True})
+               + '<button>Add field</button></form>')
+        return ('<h2>Fields</h2><p class="muted">What the member fills in when they redeem it, in a pop-up: a text '
+                f'box, an image upload, or a media upload (an image, sound or video). Up to '
+                f'{reward_rules.MAX_FIELDS}. With no fields, they can add an optional note instead. Answers and '
+                'uploads go to the admins with the request. Uploads are checked: only images, sounds and video are '
+                'accepted, by name, by type and by what the file really contains, so programs (.exe), disk images '
+                '(.iso), documents and archives are refused.</p>'
+                + (rows or '<p class="muted">No fields yet.</p>') + add)
+
     async def rewards_custom(self, server, settings, csrf, request) -> str:
         db = self.bot.db
         custom = await db.custom_rewards(server.id)
+        ids = [str(r["id"]) for r in custom]
+        item = request.query.get("item", "")
+        if item not in ids + ["new", "requests"]:
+            item = ids[0] if ids else "new"
+        tabs = [("new", "New")] + [(str(r["id"]), r["label"] + ("" if r["enabled"] else " (off)")) for r in custom] \
+            + [("requests", "Recent requests")]
+        nav = ('<nav class="subtabs views" aria-label="Custom rewards">'
+               + "".join(f'<a href="/s/{server.id}/rewards?view=custom&amp;item={k}"'
+                         f'{' class="active" aria-current="page"' if k == item else ""}>{e(label)}</a>'
+                         for k, label in tabs) + "</nav>")
         audit_ch = server.get_channel(settings["audit_channel_id"]) if settings["audit_channel_id"] else None
         warn = ("" if audit_ch is not None else
                 f'<div class="box bad">Pick an audit log channel on <a href="/s/{server.id}/settings">Settings</a> '
                 'first. Requests for custom rewards go there, so they can\'t be bought without one.</div>')
-        cards = "".join(f'<h2>{e(r["label"])}{"" if r["enabled"] else " (off)"}</h2>'
-                        + self.custom_reward_form(server, csrf, r) for r in custom)
-        rows = []
-        for q in await db.recent_reward_requests(server.id, 20):
-            state = {"open": "Waiting", "done": "Completed", "cancelled": "Cancelled"}.get(q["status"], q["status"])
-            rows.append([(member_name(server, q["buyer_id"]), q["buyer_id"]), (e(q["label"]), q["label"]),
-                         (str(q["cost"]), q["cost"]), (e(state), state), (pacific(q["created_at"]), q["created_at"])])
-        return (warn + '<p class="muted">Make your own rewards for the shop. MCP can\'t hand these out itself, so '
-                'when a member buys one it posts a request in the audit log channel, pinging the admins, with '
-                '<b>Complete</b> and <b>Cancel</b> buttons. The Cipher Shards are only taken when an admin presses '
-                f'Complete. Up to {reward_rules.MAX_CUSTOM_ON_SALE} can be on at once.</p>'
-                + cards + "<h2>New reward</h2>" + self.custom_reward_form(server, csrf)
-                + "<h2>Recent requests</h2>" + table("rewardreqs", [("Member", None), ("Reward", None), ("Ciphers", None),
-                                                                   ("Status", None), ("When (Pacific)", None)], rows,
-                                                     "No requests yet.", search=False))
+        if item == "requests":
+            rows = []
+            for q in await db.recent_reward_requests(server.id, 50):
+                state = {"open": "Waiting", "done": "Completed", "cancelled": "Cancelled"}.get(q["status"], q["status"])
+                rows.append([(member_name(server, q["buyer_id"]), q["buyer_id"]), (e(q["label"]), q["label"]),
+                             (str(q["cost"]), q["cost"]), (e(state), state),
+                             (pacific(q["created_at"]), q["created_at"])])
+            return nav + warn + table("rewardreqs", [("Member", None), ("Reward", "text"), ("Ciphers", "num"),
+                                                     ("Status", "text"), ("When (Pacific)", None)], rows,
+                                      "No requests yet.")
+        if item == "new":
+            return (nav + warn + '<p class="muted">Make your own rewards for the shop. MCP can\'t hand these out '
+                    'itself, so when a member buys one it posts a request in the audit log channel, pinging the '
+                    'admins, with <b>Complete</b> and <b>Cancel</b> buttons. The Cipher Shards are only taken when '
+                    f'an admin presses Complete. Up to {reward_rules.MAX_CUSTOM_ON_SALE} can be on at once. Add '
+                    'fields on the reward\'s own tab once it\'s made.</p>'
+                    + self.custom_reward_form(server, csrf))
+        reward = next(r for r in custom if str(r["id"]) == item)
+        return (nav + warn + self.custom_reward_form(server, csrf, reward)
+                + self.custom_fields_html(server, csrf, reward))
 
     async def custom_reward_action(self, request: web.Request) -> web.StreamResponse:
         server, member, form = await self._post(request)
@@ -2389,15 +2435,44 @@ class WebApp:
         page = "rewards?view=custom"
         action = form.get("action")
         reward = None
-        if action in ("save", "delete"):
+        if action != "add":
             raw = str(form.get("reward_id", ""))
             reward = await db.get_custom_reward(int(raw)) if raw.isdigit() else None
             if reward is None or reward["server_id"] != server.id:
                 raise self._back(server, page, "That reward was already deleted.", bad=True)
+            page = f"rewards?view=custom&item={reward['id']}"
         if action == "delete":
             await db.delete_custom_reward(reward["id"])
             await self.log(server, member, "Settings changed: reward_custom", details=f"deleted {reward['label']}")
-            msg = f"Deleted {reward['label']}."
+            msg, page = f"Deleted {reward['label']}.", "rewards?view=custom"
+        elif action in ("field_add", "field_save", "field_remove"):
+            fields = reward_rules.load_fields(reward["fields"])
+            raw = str(form.get("index", ""))
+            index = int(raw) if raw.isdigit() else -1
+            if action != "field_add" and not 0 <= index < len(fields):
+                raise self._back(server, page, "That field was already removed.", bad=True)
+            if action == "field_remove":
+                gone = fields.pop(index)
+                msg = f"Removed {gone['name']}."
+            else:
+                name = " ".join(str(form.get("field_name", "")).split())
+                asked = " ".join(str(form.get("field_request", "")).split())
+                kind = str(form.get("field_kind", ""))
+                problem = reward_rules.field_problem(name, asked, kind)
+                if problem is None and action == "field_add" and len(fields) >= reward_rules.MAX_FIELDS:
+                    problem = f"A reward can have up to {reward_rules.MAX_FIELDS} fields."
+                if problem:
+                    raise self._back(server, page, problem, bad=True)
+                field_row = {"name": name, "request": asked, "kind": kind, "required": form.get("field_required") == "1"}
+                if action == "field_add":
+                    fields.append(field_row)
+                else:
+                    fields[index] = field_row
+                msg = f"Saved the {name} field."
+            await db.set_custom_reward_fields(reward["id"], fields)
+            await self.log(server, member, "Settings changed: reward_custom",
+                           details=f"{reward['label']} fields: " + ", ".join(f["name"] for f in fields))
+            raise self._back(server, page, msg)
         elif action in ("add", "save"):
             label = " ".join(str(form.get("label", "")).split())
             description = " ".join(str(form.get("description", "")).split())
@@ -2411,10 +2486,10 @@ class WebApp:
                     problem = (f"{reward_rules.MAX_CUSTOM_ON_SALE} custom rewards are already on, the most a shop "
                                "post can hold. Turn one off first.")
             if problem:
-                raise self._back(server, page, problem, bad=True)
+                raise self._back(server, page if reward else "rewards?view=custom&item=new", problem, bad=True)
             if reward is None:
-                await db.add_custom_reward(server.id, label, description, cost, enabled)
-                msg = f"Added {label}."
+                new_id = await db.add_custom_reward(server.id, label, description, cost, enabled)
+                msg, page = f"Added {label}. Add any fields it needs below.", f"rewards?view=custom&item={new_id}"
             else:
                 await db.update_custom_reward(reward["id"], label, description, cost, enabled)
                 msg = f"Saved {label}."

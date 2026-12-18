@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 29
+SCHEMA_VERSION = 30
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -976,12 +976,21 @@ CREATE TABLE reward_requests (
 CREATE INDEX idx_reward_requests_server ON reward_requests (server_id, status);
 """
 
+# v30 (Thunder, 2026-12-18): custom rewards can ask the buyer for things when they redeem: up to 5 fields, each a
+# text box, an image upload or a file upload (rewards.normalize_fields). `fields` is a JSON list of
+# {"name", "request", "kind", "required"}; a request's `answers` is a JSON list of {"name", "kind", "value"} where
+# value is the text, or the names of the files posted with the request in the audit channel.
+_SCHEMA_V30 = """
+ALTER TABLE custom_rewards ADD COLUMN fields TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE reward_requests ADD COLUMN answers TEXT NOT NULL DEFAULT '[]';
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
               18: _SCHEMA_V18, 19: _SCHEMA_V19, 20: _SCHEMA_V20, 21: _SCHEMA_V21,
               22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24, 25: _SCHEMA_V25, 26: _SCHEMA_V26,
-              27: _SCHEMA_V27, 28: _SCHEMA_V28, 29: _SCHEMA_V29}
+              27: _SCHEMA_V27, 28: _SCHEMA_V28, 29: _SCHEMA_V29, 30: _SCHEMA_V30}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1777,14 +1786,18 @@ class Database:
         await self._run("UPDATE custom_rewards SET label = ?, description = ?, cost = ?, enabled = ? WHERE id = ?",
                         (label, description, cost, int(enabled), reward_id))
 
+    async def set_custom_reward_fields(self, reward_id: int, fields: list[dict]) -> None:
+        await self._run("UPDATE custom_rewards SET fields = ? WHERE id = ?", (json.dumps(fields), reward_id))
+
     async def delete_custom_reward(self, reward_id: int) -> None:
         await self._run("DELETE FROM custom_rewards WHERE id = ?", (reward_id,))
 
     async def add_reward_request(self, server_id: int, reward_id: int, label: str, cost: int, buyer_id: int,
-                                 note: str = "") -> int:
+                                 note: str = "", answers: Optional[list[dict]] = None) -> int:
         return await self._run(
-            "INSERT INTO reward_requests (server_id, reward_id, label, cost, buyer_id, note, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)", (server_id, reward_id, label, cost, buyer_id, note, now()))
+            "INSERT INTO reward_requests (server_id, reward_id, label, cost, buyer_id, note, answers, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (server_id, reward_id, label, cost, buyer_id, note, json.dumps(answers or []), now()))
 
     async def get_reward_request(self, request_id: int) -> Optional[aiosqlite.Row]:
         return await self._one("SELECT * FROM reward_requests WHERE id = ?", (request_id,))

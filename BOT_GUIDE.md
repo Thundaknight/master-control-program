@@ -8,6 +8,19 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-18, Upload security check:** custom reward uploads only accept images, sounds and video. Each file
+  must have an allowed extension (PNG, JPG, GIF, WebP; MP3, WAV, OGG, Opus, FLAC, M4A, AAC; MP4, M4V, MOV, WebM,
+  MKV, AVI), Discord must report the same kind, and MCP reads the file's first bytes to make sure it really is one
+  (a renamed .exe is refused). Programs, disk images (.iso), documents and archives are refused with a private
+  message, and nothing is sent. Files bigger than the server lets MCP post are refused instead of passed on as a
+  link. The **File upload** field type is now **Media upload (image, sound or video)**.
+- **2026-12-18, Fields and tabs for custom rewards:** each custom reward can ask the member for up to 5 things
+  when they redeem it: a **text** box, an **image upload** or a **file upload**, each with a field name, a line
+  saying what's requested, and a Required switch. They show in the pop-up after the member presses the button
+  (a reward with no fields still offers the optional note). Answers go in the request in the audit channel, and
+  uploads are posted with it (a file too big for MCP to post again is passed on as its link). An image field
+  only takes images. The Custom page now has its own tabs: **New**, one per reward (where its fields are set),
+  and **Recent requests**. Needs discord.py 2.7 or later (`requirements.txt`). Schema v30.
 - **2026-12-18, Telemetry covers report to report:** the daily Telemetry report now counts everything from
   9 AM yesterday up to 8:59 AM today (Pacific), the time between two posts, instead of midnight to midnight.
   It is still named for yesterday: the Dec 18 post is "Telemetry for December 17". The date in the post now
@@ -633,8 +646,12 @@ the game channel otherwise. Every number below is a setting on its page under **
 - **Custom rewards** (Settings, Rewards, Custom): rewards admins make, with their own button text,
   description, cost and on/off switch (up to 15 on at once). Buying one sends a request to the audit channel
   with Complete and Cancel; the admin gives the member the reward by hand, then presses Complete, which takes
-  the Cipher Shards. Cancel charges nothing. The member can add a short note for the admins. Needs an audit
-  channel.
+  the Cipher Shards. Cancel charges nothing. Needs an audit channel. The Custom page has a tab per reward, plus
+  New and Recent requests.
+- A custom reward's **fields** (up to 5, on its tab) are what the member fills in when they redeem it: text, an
+  image upload or a media upload (image, sound or video), each with a name and what's requested. Uploads are
+  checked by name, type and contents; anything else (.exe, .iso, documents, archives) is refused. The answers and uploads come with the
+  request in the audit channel. With no fields, the member can add an optional note instead.
 - Renames, mutes, shields, gifts and completed custom rewards are announced in the announcement channel (if
   set) and audit-logged.
 
@@ -785,6 +802,7 @@ doesn't pick up changes).
 | A name change request is in the audit channel | MCP couldn't change that nickname itself. Change it by hand (right-click the member, Edit Server Profile or Change Nickname), then press **Complete**. Complete says the buyer no longer has enough Cipher Shards: press **Cancel**. |
 | A custom reward says it can't be bought right now | Set an audit log channel on Settings, General. Custom reward requests go there. |
 | A reward request is in the audit channel | A member bought a custom reward. Give it to them, then press **Complete** (that takes the Cipher Shards). If Complete says they no longer have enough, or it can't be done, press **Cancel**. |
+| A member's upload for a custom reward was refused | Uploads take only images, sounds and video (by extension, type and the file's contents), up to the server's upload size for bots. Ask them to send a PNG, JPG, MP3, MP4 or similar. |
 | Mute says it needs Mute Members | Give MCP's role Mute Members in Server Settings, Roles. Admins and members above MCP's role can never be muted. |
 | A member is still server muted after their mute ended | They left voice before it ended. MCP unmutes them when they next join voice, or an admin can unmute them by hand. |
 | Shop buttons say "This interaction failed" | The bot was offline when pressed, or the post is from an old version: press Post shop again. |

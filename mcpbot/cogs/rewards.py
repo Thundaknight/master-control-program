@@ -20,6 +20,7 @@ Complete. A member can have one open request per custom reward. With no audit ch
 """
 from __future__ import annotations
 
+import io
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -243,25 +244,66 @@ class GiftModal(discord.ui.Modal, title="Gift Ciphers"):
 
 
 class CustomModal(discord.ui.Modal):
-    """Buying a custom reward: an optional note for the admins, then Submit sends the request."""
+    """Redeeming a custom reward: the reward's own fields (text boxes, image or file uploads), or an optional note
+    for the admins when it has none. Submit sends the request."""
 
     def __init__(self, cog: "Rewards", reward):
         super().__init__(title=f"Buy {reward['label']}"[:45])
         self.cog, self.reward_id = cog, reward["id"]
+        self.fields = rewards.load_fields(reward["fields"])
+        self.inputs: list = []
         price = rewards.ciphers(reward["cost"]) if reward["cost"] else "Free"
-        self.note = discord.ui.TextInput(label="Note for the admins (optional)", required=False,
-                                         max_length=rewards.NOTE_MAX, style=discord.TextStyle.paragraph,
-                                         placeholder=f"{price}, taken when an admin completes it."[:100])
-        self.add_item(self.note)
+        if not self.fields:
+            self.note = discord.ui.TextInput(label="Note for the admins (optional)", required=False,
+                                             max_length=rewards.NOTE_MAX, style=discord.TextStyle.paragraph,
+                                             placeholder=f"{price}, taken when an admin completes it."[:100])
+            self.add_item(self.note)
+            return
+        for field in self.fields:
+            if field["kind"] == "text":
+                item = discord.ui.TextInput(style=discord.TextStyle.paragraph, required=field["required"],
+                                            max_length=rewards.ANSWER_MAX)
+            else:
+                item = discord.ui.FileUpload(required=field["required"], min_values=1 if field["required"] else 0,
+                                             max_values=1)
+            self.inputs.append(item)
+            self.add_item(discord.ui.Label(text=field["name"], description=field["request"] or None, component=item))
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            text = await self.cog.request_custom(interaction.guild, interaction.user, self.reward_id,
-                                                 self.note.value or "")
+            answers, files = await self.collect(interaction.guild)
+            note = "" if self.fields else (self.note.value or "")
+            text = await self.cog.request_custom(interaction.guild, interaction.user, self.reward_id, note,
+                                                 answers, files)
         except BotError as exc:
             text = f"⚠️ {exc}"
         await interaction.followup.send(text, ephemeral=True, allowed_mentions=NO_PINGS)
+
+    async def collect(self, guild) -> tuple[list[dict], list[discord.File]]:
+        """The answers to save, and the uploads to post with the request. Every upload is checked (rewards.py):
+        only images, sounds and video, by name, by type and by its actual contents, and no bigger than the
+        server lets MCP post."""
+        answers, files = [], []
+        limit = getattr(guild, "filesize_limit", 10 * 1024 * 1024)
+        for field, item in zip(self.fields, self.inputs):
+            if field["kind"] == "text":
+                answers.append({"name": field["name"], "kind": "text", "value": (item.value or "").strip()})
+                continue
+            uploads = list(item.values)
+            problem = rewards.upload_problem(field, [(a.filename, a.content_type, a.size) for a in uploads], limit)
+            if problem:
+                raise BotError(problem)
+            names = []
+            for upload in uploads:
+                data = await upload.read()
+                problem = rewards.content_problem(field, upload.filename, data[:rewards.SNIFF_BYTES])
+                if problem:
+                    raise BotError(problem)
+                files.append(discord.File(io.BytesIO(data), filename=upload.filename))
+                names.append(upload.filename)
+            answers.append({"name": field["name"], "kind": field["kind"], "value": names})
+        return answers, files
 
 
 class ConfirmShield(discord.ui.View):
@@ -462,20 +504,23 @@ class Rewards(commands.Cog):
         reward = await self.custom_checks(interaction.guild, interaction.user, reward_id)
         await interaction.response.send_modal(CustomModal(self, reward))
 
-    async def request_custom(self, guild: discord.Guild, member, reward_id: int, note: str = "") -> str:
+    async def request_custom(self, guild: discord.Guild, member, reward_id: int, note: str = "",
+                             answers: Optional[list[dict]] = None, files: Optional[list] = None) -> str:
         """Send the admins a request for a custom reward. Nothing is charged until they press Complete."""
         db = self.bot.db
         reward = await self.custom_checks(guild, member, reward_id)
         settings = await db.get_settings(guild.id)
         channel = guild.get_channel(settings["audit_channel_id"])
         note = " ".join(note.split())[:rewards.NOTE_MAX]
-        request_id = await db.add_reward_request(guild.id, reward_id, reward["label"], reward["cost"], member.id, note)
+        request_id = await db.add_reward_request(guild.id, reward_id, reward["label"], reward["cost"], member.id, note,
+                                                 answers)
         request = await db.get_reward_request(request_id)
         roles = admin_roles(guild, settings)
         pings = " ".join(r.mention for r in roles) or f"<@{guild.owner_id}>"
         try:
             message = await channel.send(
                 f"{pings} a reward needs an admin.", embed=self.request_embed(request), view=request_view(request_id),
+                files=files or [],
                 allowed_mentions=discord.AllowedMentions(everyone=False, users=not roles, roles=roles))
         except discord.HTTPException as exc:
             log.warning("Could not post a reward request: %s", exc)
@@ -500,6 +545,14 @@ class Rewards(commands.Cog):
                               timestamp=discord.utils.utcnow())
         if request["note"]:
             embed.add_field(name="Their note", value=discord.utils.escape_markdown(request["note"])[:1024],
+                            inline=False)
+        for answer in rewards.load_answers(request["answers"])[:rewards.MAX_FIELDS]:
+            value = answer.get("value")
+            if isinstance(value, list):
+                shown = ", ".join(v if v.startswith("https://") else f"`{v}` (attached)" for v in map(str, value))
+            else:
+                shown = discord.utils.escape_markdown(str(value or ""))
+            embed.add_field(name=str(answer.get("name", "Field"))[:256], value=(shown or "(left empty)")[:1024],
                             inline=False)
         if status:
             embed.add_field(name="Completed by" if status == "done" else "Cancelled by", value=f"<@{by}>")

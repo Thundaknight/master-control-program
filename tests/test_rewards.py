@@ -258,3 +258,118 @@ def test_shop_view_has_a_button_per_custom_reward():
         assert ids == ["mcp:shop:mute", "mcp:shop:custom:7", "mcp:shop:balance"]
         assert any(isinstance(item, CustomShopButton) for item in view.children)
     run(go())
+
+
+def test_field_rules():
+    assert rewards.field_problem("", "", "text") == "Give the field a name."
+    assert "45" in rewards.field_problem("x" * 46, "", "text")
+    assert "100" in rewards.field_problem("Movie", "x" * 101, "text")
+    assert "Pick" in rewards.field_problem("Movie", "", "video")
+    assert rewards.field_problem("Movie", "Which film?", "image") is None
+    raw = ('[{"name": " Movie ", "request": "Which", "kind": "text"}, {"name": "", "kind": "file"}, 3, '
+           '{"name": "Clip", "kind": "odd", "required": false}]')
+    assert rewards.load_fields(raw) == [{"name": "Movie", "request": "Which", "kind": "text", "required": True},
+                                        {"name": "Clip", "request": "", "kind": "text", "required": False}]
+    assert rewards.load_fields("not json") == [] and rewards.load_fields(None) == []
+    image = {"name": "Poster", "kind": "image", "required": True}
+    media = dict(image, kind="file")
+    mb = 10 * 1024 * 1024
+    assert "Add a file" in rewards.upload_problem(image, [], mb)
+    assert "needs an image" in rewards.upload_problem(image, [("a.pdf", "application/pdf", 10)], mb)
+    assert "needs an image" in rewards.upload_problem(image, [("song.mp3", "audio/mpeg", 10)], mb)
+    assert rewards.upload_problem(image, [("a.PNG", "image/png", 10)], mb) is None
+    assert rewards.upload_problem(dict(image, required=False), [], mb) is None
+    for name, ctype in (("setup.exe", "application/x-msdownload"), ("disk.iso", "application/x-iso9660-image"),
+                        ("notes.pdf", "application/pdf"), ("evil.exe", "image/png"), ("evil.png.exe", "image/png"),
+                        ("noext", "video/mp4"), ("clip.mp4", "application/octet-stream")):
+        assert "needs an image, sound or video" in rewards.upload_problem(media, [(name, ctype, 10)], mb), name
+    for name, ctype in (("a.jpg", "image/jpeg"), ("b.mp3", "audio/mpeg"), ("c.ogg", "audio/ogg"),
+                        ("d.mp4", "video/mp4"), ("e.webm", "video/webm"), ("f.mov", "video/quicktime")):
+        assert rewards.upload_problem(media, [(name, ctype, 10)], mb) is None, name
+    assert "too big" in rewards.upload_problem(media, [("big.mp4", "video/mp4", mb + 1)], mb)
+
+
+@pytest.mark.parametrize("head,kind", [(b"\x89PNG\r\n\x1a\n" + b"\0" * 8, "image"), (b"\xff\xd8\xff\xe0", "image"),
+                                       (b"GIF89a", "image"), (b"RIFF\0\0\0\0WEBP", "image"),
+                                       (b"ID3\x04", "audio"), (b"\xff\xfb\x90", "audio"), (b"OggS", "audio"),
+                                       (b"fLaC", "audio"), (b"RIFF\0\0\0\0WAVE", "audio"),
+                                       (b"\0\0\0\x20ftypM4A ", "audio"), (b"\0\0\0\x18ftypmp42", "video"),
+                                       (b"\0\0\0\x14ftypqt  ", "video"), (b"\x1a\x45\xdf\xa3", "video"),
+                                       (b"RIFF\0\0\0\0AVI ", "video"), (b"MZ\x90\0", None),
+                                       (b"\0" * 16, None), (b"%PDF-1.7", None), (b"PK\x03\x04", None),
+                                       (b"#!/bin/sh", None)])
+def test_media_kind_reads_the_file_itself(head, kind):
+    assert rewards.media_kind(head) == kind
+
+
+def test_content_check_catches_renamed_files():
+    media = {"name": "Clip", "kind": "file", "required": True}
+    assert "isn't a real" in rewards.content_problem(media, "funny.mp4", b"MZ\x90\0\x03")       # an .exe
+    assert rewards.content_problem(media, "funny.mp4", b"\0\0\0\x18ftypmp42") is None
+    image = dict(media, kind="image")
+    assert "isn't a real" in rewards.content_problem(image, "pic.png", b"OggS")
+    assert rewards.content_problem(image, "pic.png", b"\x89PNG\r\n\x1a\n") is None
+
+
+class Upload(SimpleNamespace):
+    async def read(self):
+        return self.data
+
+
+def test_redeem_pop_up_asks_for_the_fields_and_passes_answers_and_files():
+    import discord
+    from mcpbot.cogs.rewards import CustomModal
+    from tests.test_rename import AuditChannel
+    async def go():
+        bot, g, announce, rename, cog = await setup()
+        audit_ch = g.add_channel(AuditChannel(80))
+        await bot.db.set_setting(g.id, "audit_channel_id", 80)
+        g.filesize_limit = 1000
+        reward_id = await bot.db.add_custom_reward(g.id, "Custom emoji", "", 30, True)
+        reward = await bot.db.get_custom_reward(reward_id)
+        modal = CustomModal(cog, reward)                                   # no fields: just the optional note
+        assert [type(c) for c in modal.children] == [discord.ui.TextInput]
+
+        await bot.db.set_custom_reward_fields(reward_id, [
+            {"name": "Emoji name", "request": "One word", "kind": "text", "required": True},
+            {"name": "Picture", "request": "", "kind": "image", "required": True},
+            {"name": "Extra", "request": "Anything else", "kind": "file", "required": False}])
+        modal = CustomModal(cog, await bot.db.get_custom_reward(reward_id))
+        assert all(isinstance(c, discord.ui.Label) for c in modal.children) and len(modal.children) == 3
+        assert isinstance(modal.inputs[1], discord.ui.FileUpload) and modal.inputs[2].required is False
+        assert modal.children[0].text == "Emoji name" and modal.children[0].description == "One word"
+
+        modal.inputs[0]._value = " neon "
+        png = b"\x89PNG\r\n\x1a\n" + b"\0" * 20
+        modal.inputs[1]._values = [Upload(filename="a.pdf", content_type="application/pdf", size=10, data=b"%PDF")]
+        with pytest.raises(BotError, match="needs an image"):
+            await modal.collect(g)
+        modal.inputs[1]._values = [Upload(filename="neon.png", content_type="image/png", size=len(png), data=png)]
+        modal.inputs[2]._values = [Upload(filename="setup.exe", content_type="application/x-msdownload", size=10,
+                                          data=b"MZ")]
+        with pytest.raises(BotError, match="image, sound or video"):
+            await modal.collect(g)
+        modal.inputs[2]._values = [Upload(filename="clip.mp4", content_type="video/mp4", size=10, data=b"MZ\x90\0")]
+        with pytest.raises(BotError, match="isn't a real"):                # an .exe renamed to .mp4
+            await modal.collect(g)
+        modal.inputs[2]._values = [Upload(filename="big.mp4", content_type="video/mp4", size=5000, data=b"")]
+        with pytest.raises(BotError, match="too big"):
+            await modal.collect(g)
+        mp3 = b"ID3\x04" + b"\0" * 20
+        modal.inputs[2]._values = [Upload(filename="hum.mp3", content_type="audio/mpeg", size=len(mp3), data=mp3)]
+        answers, files = await modal.collect(g)
+        assert answers == [{"name": "Emoji name", "kind": "text", "value": "neon"},
+                           {"name": "Picture", "kind": "image", "value": ["neon.png"]},
+                           {"name": "Extra", "kind": "file", "value": ["hum.mp3"]}]
+        assert [f.filename for f in files] == ["neon.png", "hum.mp3"] and files[0].fp.read() == png
+
+        await cog.request_custom(g, g.get_member(2), reward_id, "", answers, files)
+        post = audit_ch.posts[-1]
+        assert post.kwargs["files"] == files
+        fields = {f["name"]: f["value"] for f in post.kwargs["embed"].to_dict()["fields"]}
+        assert fields == {"Emoji name": "neon", "Picture": "`neon.png` (attached)",
+                          "Extra": "`hum.mp3` (attached)"}
+        request = (await bot.db.recent_reward_requests(g.id))[0]
+        assert rewards.load_answers(request["answers"]) == answers
+        await bot.db.close()
+    run(go())

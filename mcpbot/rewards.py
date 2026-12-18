@@ -4,6 +4,7 @@ No Discord calls here; cogs/rewards.py does the Discord work. Every price and ti
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Optional
@@ -20,6 +21,13 @@ LABEL_MAX = 40                # button text
 DESCRIPTION_MAX = 300         # the reward's line in the shop post
 NOTE_MAX = 200                # what the buyer can tell the admins
 COST_MAX = 10000
+
+# Fields a custom reward asks for when it's redeemed (Thunder, 2026-12-18). A Discord pop-up holds 5 questions.
+FIELD_KINDS = {"text": "Text", "image": "Image upload", "file": "Media upload (image, sound or video)"}
+MAX_FIELDS = 5
+FIELD_NAME_MAX = 45           # Discord's limit for a question's name
+FIELD_REQUEST_MAX = 100       # and for the line under it
+ANSWER_MAX = 1000             # a text answer
 
 
 @dataclass(frozen=True)
@@ -54,6 +62,100 @@ def custom_problem(label: str, description: str, cost) -> Optional[str]:
         return f"The description can be up to {DESCRIPTION_MAX} characters."
     if not isinstance(cost, int) or not 0 <= cost <= COST_MAX:
         return f"The cost must be a whole number from 0 to {COST_MAX}."
+    return None
+
+
+def field_problem(name: str, request: str, kind: str) -> Optional[str]:
+    """Why a field can't be saved, or None. `name` and `request` are already trimmed."""
+    if not name:
+        return "Give the field a name."
+    if len(name) > FIELD_NAME_MAX:
+        return f"A field name can be up to {FIELD_NAME_MAX} characters."
+    if len(request) > FIELD_REQUEST_MAX:
+        return f"What's requested can be up to {FIELD_REQUEST_MAX} characters."
+    if kind not in FIELD_KINDS:
+        return "Pick text, image or file."
+    return None
+
+
+def load_fields(raw) -> list[dict]:
+    """A reward's fields from its JSON column, cleaned up: at most MAX_FIELDS, each with name, request, kind and
+    required. Bad entries are dropped."""
+    try:
+        items = json.loads(raw or "[]")
+    except (TypeError, ValueError):
+        return []
+    out = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        name = " ".join(str(item.get("name", "")).split())[:FIELD_NAME_MAX]
+        kind = item.get("kind") if item.get("kind") in FIELD_KINDS else "text"
+        if name:
+            out.append({"name": name, "request": " ".join(str(item.get("request", "")).split())[:FIELD_REQUEST_MAX],
+                        "kind": kind, "required": bool(item.get("required", True))})
+    return out[:MAX_FIELDS]
+
+
+def load_answers(raw) -> list[dict]:
+    try:
+        items = json.loads(raw or "[]")
+    except (TypeError, ValueError):
+        return []
+    return [a for a in items if isinstance(a, dict)] if isinstance(items, list) else []
+
+
+# Uploads (Thunder, 2026-12-18): only images, sounds and video, so no programs, disk images or documents get
+# passed to the admins. Each file must pass three checks: its name ends in an allowed extension, Discord's
+# content type is the same kind, and its first bytes are really that kind of file (a renamed .exe fails).
+IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp"}
+AUDIO_EXTENSIONS = {"mp3", "wav", "ogg", "oga", "opus", "flac", "m4a", "aac"}
+VIDEO_EXTENSIONS = {"mp4", "m4v", "mov", "webm", "mkv", "avi"}
+UPLOAD_EXTENSIONS = {"image": IMAGE_EXTENSIONS, "file": IMAGE_EXTENSIONS | AUDIO_EXTENSIONS | VIDEO_EXTENSIONS}
+UPLOAD_TYPES = {"image": ("image/",), "file": ("image/", "audio/", "video/")}
+SNIFF_BYTES = 16
+
+
+def media_kind(head: bytes) -> Optional[str]:
+    """"image", "audio" or "video" from a file's first bytes, or None if it isn't a format MCP accepts."""
+    if head.startswith(b"\x89PNG\r\n\x1a\n") or head.startswith(b"\xff\xd8\xff") or head[:6] in (b"GIF87a", b"GIF89a"):
+        return "image"
+    if head[:4] == b"RIFF":
+        return {b"WEBP": "image", b"WAVE": "audio", b"AVI ": "video"}.get(head[8:12])
+    if head.startswith(b"ID3") or (len(head) > 1 and head[0] == 0xFF and head[1] & 0xF6 in (0xF0, 0xF2, 0xF4, 0xF6)):
+        return "audio"                                             # MP3 (with or without a tag), AAC
+    if head.startswith(b"OggS") or head.startswith(b"fLaC"):
+        return "audio"
+    if head[4:8] == b"ftyp":                                       # MP4, M4A, MOV
+        return "audio" if head[8:11] == b"M4A" else "video"
+    if head.startswith(b"\x1a\x45\xdf\xa3"):                       # WebM, MKV
+        return "video"
+    return None
+
+
+def upload_problem(field: dict, uploads: list[tuple[str, Optional[str], int]], size_limit: int) -> Optional[str]:
+    """Why the files given for an upload field won't do, or None. `uploads` is (filename, content type, size)
+    for each file; the file contents are checked after download with content_problem."""
+    name = field["name"]
+    if field["required"] and not uploads:
+        return f"Add a file for **{name}**."
+    allowed = "an image (PNG, JPG, GIF or WebP)" if field["kind"] == "image" else "an image, sound or video"
+    for filename, content_type, size in uploads:
+        ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+        if ext not in UPLOAD_EXTENSIONS[field["kind"]] \
+                or not (content_type or "").lower().startswith(UPLOAD_TYPES[field["kind"]]):
+            return f"**{name}** needs {allowed}. `{filename[:60]}` isn't one."
+        if size > size_limit:
+            return f"`{filename[:60]}` is too big. Files can be up to {size_limit // (1024 * 1024)} MB."
+    return None
+
+
+def content_problem(field: dict, filename: str, head: bytes) -> Optional[str]:
+    """Why a downloaded file isn't really what its name says, or None."""
+    found = media_kind(head)
+    ok = found == "image" if field["kind"] == "image" else found is not None
+    if not ok:
+        return f"`{filename[:60]}` isn't a real image, sound or video file, so it wasn't sent."
     return None
 
 
