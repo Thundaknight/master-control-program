@@ -23,7 +23,7 @@ admin web page so most settings can be changed without typing commands.
   server mute someone in voice, buy a shield, buy a puzzle hint or gift shards. Names go through a
   safe-for-work filter that sees through leetspeak and lookalike letters.
 - **Admin web page** with Discord login: a dashboard, server stats with charts and CSV export, member
-  management, game settings with live previews of each post, and a full audit log.
+  management, game settings with live previews of each post, and a full audit log and Gemini AI token usage.
 - **Privacy by design.** Only counts and ids are stored, never message text. The optional Gemini
   integration never receives usernames or messages.
 

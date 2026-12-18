@@ -40,7 +40,7 @@ from . import glitch as glitch_rules
 from . import heist as heist_rules
 from . import surge as surge_rules
 from . import trivia as trivia_rules
-from . import grid, namefilter, posttext, thoughts, webevents, webstats
+from . import grid, namefilter, posttext, thoughts, webai, webevents, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
                      rank_role_name, render_welcome)
 from .cogs.decrypt import round_embed
@@ -79,7 +79,7 @@ TABS = (("dashboard", "Dashboard"), ("stats", "Overview"), ("stats_messages", "M
         ("ranks", "Ranks"), ("members", "Members"), ("activity", "Energy"),
         ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("glitch", "Glitch Hunt"), ("surge", "Energy Surge"),
         ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("welcome", "Welcome"), ("status", "Bot status"), ("rewards", "Rewards"),
-        ("settings", "General"), ("audit", "Audit log"),
+        ("settings", "General"), ("audit", "Logs"), ("audit_ai", "AI Usage"),
         ("events_calendar", "Calendar"), ("events", "Events"), ("events_games", "Games"),
         ("events_settings", "Settings"))
 # The top bar: (key, label, pages under it). A group's link opens its first page, which shows a sub tab bar.
@@ -89,7 +89,7 @@ NAV = (("dashboard", "Dashboard", ()),
        ("members", "Members", ()), ("games", "Games", ("game", "glitch", "surge", "heist", "recognizer", "trivia")),
        ("events", "Events", ("events_calendar", "events", "events_games", "events_settings")),
        ("config", "Settings", ("ranks", "activity", "telemetry", "welcome", "status", "rewards", "settings")),
-       ("audit", "Audit log", ()))
+       ("audit", "Audit", ("audit", "audit_ai")))
 
 
 @dataclass
@@ -288,8 +288,8 @@ box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 -12px 18px rgba(0,0,0,.18
 .gcard details{margin-top:6px} .gcard summary{cursor:pointer;color:var(--link)} .gcard ol{margin:8px 0 0;padding-left:22px} .gcard li{margin:0 0 8px}
 .qtip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-left:8px;vertical-align:middle;border:1px solid var(--edge);border-radius:50%;font:600 12px/1 var(--bfont);letter-spacing:0;text-transform:none;color:var(--sub);-webkit-text-fill-color:var(--sub);background:rgba(255,255,255,.04);cursor:help}
 .qtip:hover,.qtip:focus{color:#fff;-webkit-text-fill-color:#fff;border-color:var(--sub)}
-.qtip::after{content:attr(data-tip);position:absolute;left:-10px;bottom:calc(100% + 8px);width:max-content;max-width:min(320px,80vw);padding:7px 10px;border-radius:6px;background:#1E2126;border:1px solid var(--line);box-shadow:0 8px 20px rgba(0,0,0,.45);font:500 13px/1.35 var(--bfont);color:var(--ink);-webkit-text-fill-color:var(--ink);white-space:normal;text-align:left;opacity:0;pointer-events:none;transition:opacity .12s;z-index:5}
-.qtip:hover::after,.qtip:focus::after{opacity:1}
+.qtip::after{content:attr(data-tip);position:absolute;left:-10px;bottom:calc(100% + 8px);width:max-content;max-width:min(320px,80vw);padding:7px 10px;border-radius:6px;background:#1E2126;border:1px solid var(--line);box-shadow:0 8px 20px rgba(0,0,0,.45);font:500 13px/1.35 var(--bfont);color:var(--ink);-webkit-text-fill-color:var(--ink);white-space:normal;text-align:left;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s,visibility .12s;z-index:5}
+.qtip:hover::after,.qtip:focus::after{opacity:1;visibility:visible}
 .qtip.down::after{bottom:auto;top:calc(100% + 8px)}
 h1 .qtip{width:22px;height:22px;margin-left:12px;font-size:14px}
 .subrow{display:flex;align-items:center;gap:12px;margin:0 0 22px} .subrow nav.subtabs{margin:0;min-width:0} .subrow .qtip{margin:0;flex:none}
@@ -1481,7 +1481,7 @@ class WebApp:
                 since = date.fromisoformat(first[:10])
                 sub = (f'<div class="subrow">{sub}'
                        + qtip(f"Stats counted since {since:%b} {since.day}, {since.year}.", down=True) + "</div>")
-        bare = name.startswith("stats") or name.startswith("events")    # these pages carry their own headings
+        bare = name.startswith(("stats", "events")) or name == "audit_ai"    # these pages carry their own headings
         parts = [] if name == "dashboard" else [sub] if bare else [sub + "<h1>{title}</h1>"]
         if request.query.get("msg"):
             parts.append(f'<div class="box">{e(request.query["msg"])}</div>')
@@ -2356,6 +2356,9 @@ class WebApp:
     async def events_game(self, request): return await webevents.game_action(self, request)
     async def events_posttext(self, request): return await webevents.save_posttext(self, request)
     async def events_posttext_preview(self, request): return await webevents.preview_posttext(self, request)
+
+    async def tab_audit_ai(self, server, member, csrf, request) -> str:
+        return await webai.render(self.bot, server, request)
 
     async def tab_audit(self, server, member, csrf, request) -> str:
         try:

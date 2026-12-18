@@ -8,6 +8,17 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-18, Audit tab with AI Usage:** the **Audit log** top tab is now **Audit**, with two sub tabs: **Logs**
+  (the audit log, same address as before) and **AI Usage**. MCP now logs every Gemini call with the token counts
+  Gemini sends back (input, output, thinking and total), the model, the feature that made it (Decrypt word,
+  Decrypt clue, Grid Trivia, Telemetry quips, Bot status, Rename check) and whether it failed. Only the counts are
+  kept: no prompt, reply or member. AI Usage shows totals with the change against the previous period, tokens per
+  day stacked by feature, tokens by hour and a weekday/hour heatmap of when usage is highest, a share by feature,
+  a by-feature table and a day-by-day table (Export CSV downloads both), over 7, 14, 30, 90 days or all time. All
+  servers share one Gemini key, so the numbers are the whole bot's. Counting starts when this version is
+  installed. Schema v26. Also fixed: a **?** tooltip inside a big heading no longer shows through the
+  heading text on a phone.
+
 - **2026-12-18, Data Heist waits for its opening day:** turning Data Heist on partway through the week no
   longer opens a vault straight away. The vault opens only on its opening day (Monday by default), at the
   opening hour or later that day if MCP was offline then. **Open this week's vault now** on the Data Heist page still opens one
@@ -607,7 +618,7 @@ the MCP admin role (picked under Settings, General by an Administrator). Top tab
 (set rank, upkeep hold, shards), Games (sub tabs: Decrypt the Grid, Glitch Hunt, Energy Surge, Data Heist,
 Recognizer Patrol, Grid Trivia), Events (sub tabs: Calendar, Events, Games, Settings; see Event planner below), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Bot status (the daily thought under MCP's name), Rewards with its own
 Shop, Rename, Mute, Shield, Decrypt hint and Gift tabs (Rename has the filter tester, terms and active renames),
-and General) and Audit log.
+and General) and Audit (sub tabs: Logs, the audit log; AI Usage, Gemini tokens by day, hour and feature).
 Page addresses didn't change, so old bookmarks still work. Every change is audit-logged with "(via the
 web page)". Times on the page are Pacific. The Dashboard has three columns: Modules (every module,
 white light = on), Games (today's state, answers hidden until clicked) and a panel that turns every 30
@@ -682,7 +693,7 @@ doesn't pick up changes).
 | `DB_PATH` | `/data/mcp.db` | Database file inside the container. |
 | `LOG_LEVEL` | `INFO` | Logging detail. |
 | `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, the daily Decrypt word and clue, clues for list words without one, the rename check, Grid Trivia questions, the daily status thought. |
-| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model. |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model. Token use per call shows under Audit, AI Usage. |
 | `WEB_BASE_URL` | (empty) | The admin page's public address, such as `https://bot.example.com`. The page starts only when all four web variables are set. |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | (empty) | The application's OAuth2 client. |
 | `WEB_SESSION_SECRET` | (empty) | 32+ random characters that sign login cookies. |
@@ -707,6 +718,7 @@ doesn't pick up changes).
 | Decrypt the Grid button says "closed" or is greyed out | That round ended; the newest post has the live button. |
 | Yesterday's Decrypt post is still there | MCP deletes it when the next round posts. A "Grid decrypted" post from before 2026-12-16 wasn't saved: delete it by hand. Otherwise check the log for `couldn't delete round` lines. |
 | No thought under MCP's name | Settings, Bot status: is Daily thought on? Discord only shows it while MCP is online, and the member list can take a minute to update. A thought from the built-in list every day means Gemini wasn't reached: check `GEMINI_API_KEY` and the log for `Status:` lines. |
+| Audit, AI Usage is empty | It counts Gemini calls from the day this version was installed. With no `GEMINI_API_KEY` MCP makes no calls (the page says so). Failed calls count as calls with no tokens; the log shows why (`Gemini answered HTTP ...`). |
 | Old Decrypt hints didn't disappear | MCP deletes only the hints it saved. If a hint was posted but couldn't be saved (rare), delete it by hand. |
 | No glitch, surge, vault or quiz appears | Is it turned on under **Games**, and is its channel (or the game channel) set? Each page has a button to start it now. Glitch times are drawn at the start of the day, so turning it on mid-day only uses times still left. |
 | Recognizer Patrol says no message was found | It needs channels the member role can see with messages at least 30 days old, and MCP needs Read Message History there. Lower the age on its page if the server is new. |

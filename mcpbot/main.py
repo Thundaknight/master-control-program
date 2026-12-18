@@ -9,7 +9,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from . import decrypt, grid
+from . import aiusage, decrypt, grid
 from .common import BotError
 from .db import Database
 from .engine import RankEngine
@@ -88,6 +88,7 @@ class MasterControlProgram(commands.Bot):
 
     async def setup_hook(self) -> None:
         self.db = await Database.open(self.config.db_path)
+        aiusage.set_recorder(self.db.add_ai_usage)     # Gemini token counts for Audit > AI Usage
         for ext in EXTENSIONS:
             await self.load_extension(ext)
         synced = await self.tree.sync()
