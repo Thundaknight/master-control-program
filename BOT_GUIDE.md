@@ -14,7 +14,15 @@ For a short overview and quick install, see [README.md](README.md); every comman
   a both-goals week, the slower goal sets the level. The surge post gets an Overcharge section (the `{overcharge}`
   value for edited post text; older edited text gets it added at the end), the channel hears each new level, and
   Recent surges shows the level and what was paid. Each surge keeps the setting it started with, so turning it
-  on applies from the next surge. Schema v27.
+  on applies from the next surge. Schema v28.
+- **2026-12-18, Name changes MCP can't make go to the admins:** when a member buys a rename (or an undo) for
+  someone whose roles are above MCP's, or Discord refuses the change, MCP no longer turns the buyer away. It posts
+  the request in the audit channel, pinging the MCP admin role and every role with Administrator (the owner if
+  there are none), with **Complete** and **Cancel** buttons. An admin changes the nickname by hand and presses
+  **Complete**: only then are the Cipher Shards taken and the rename started (announced as usual). When such a
+  rename ends, MCP posts another request to put the old name back. Cancel charges nothing. Buttons keep working
+  after a restart. Without an audit channel MCP refuses these renames as before. Schema v27 (`name_requests`).
+
 - **2026-12-18, Audit tab with AI Usage:** the **Audit log** top tab is now **Audit**, with two sub tabs: **Logs**
   (the audit log, same address as before) and **AI Usage**. MCP now logs every Gemini call with the token counts
   Gemini sends back (input, output, thinking and total), the model, the feature that made it (Decrypt word,
@@ -563,8 +571,13 @@ the game channel otherwise. Every number below is a setting on its page under **
 ## Renames
 
 - `/rename @member name` costs 25 Cipher Shards and lasts 7 days, or until someone else renames that
-  member (a fresh 7 days starts). One rename per member per day. The bot can't rename the owner, bots,
-  members with roles above MCP, or the immune role.
+  member (a fresh 7 days starts). One rename per member per day. The owner, bots and the immune role
+  can't be renamed.
+- **Members with roles above MCP** (or any rename Discord refuses): MCP posts the request in the audit
+  channel, pinging the admins, with **Complete** and **Cancel**. Change the nickname by hand, then press
+  Complete: that takes the buyer's Cipher Shards and starts the rename. Undos and putting the old name back
+  when the rename ends work the same way (putting it back costs nothing). Only MCP admins can press the
+  buttons. Without an audit channel, MCP refuses these renames.
 - The renamed member can pay 10 shards with `/unrename`. When a rename ends, the nickname they had
   before the first rename comes back.
 - **Tip:** members who have Change Nickname can simply change it themselves, which ends the rename.
@@ -744,7 +757,8 @@ doesn't pick up changes).
 | A temporary game channel isn't made, and the round posts in the usual channel | MCP needs View Channel and Manage Channels on the category. Check the log for `couldn't make a channel`. |
 | A temporary game channel is left behind | MCP deletes it when the round closes. If it was offline at that moment, it closes the round and deletes the channel when it's back. A channel MCP couldn't delete (missing Manage Channels) has to be deleted by hand. |
 | A game didn't post today | Check the Days boxes on its page (Glitch Hunt, Recognizer Patrol) or the start or opening day (Energy Surge, Data Heist). |
-| `/rename` says it can't change the nickname | MCP needs Manage Nicknames and its role above the member's roles. |
+| `/rename` says it can't change the nickname | MCP needs Manage Nicknames and its role above the member's roles. Set an audit channel and those renames go to the admins instead. |
+| A name change request is in the audit channel | MCP couldn't change that nickname itself. Change it by hand (right-click the member, Edit Server Profile or Change Nickname), then press **Complete**. Complete says the buyer no longer has enough Cipher Shards: press **Cancel**. |
 | Mute says it needs Mute Members | Give MCP's role Mute Members in Server Settings, Roles. Admins and members above MCP's role can never be muted. |
 | A member is still server muted after their mute ended | They left voice before it ended. MCP unmutes them when they next join voice, or an admin can unmute them by hand. |
 | Shop buttons say "This interaction failed" | The bot was offline when pressed, or the post is from an old version: press Post shop again. |

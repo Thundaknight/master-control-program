@@ -27,6 +27,11 @@ spawn the new games by hand from their pages under **Games** on the admin web pa
 The **Rewards shop** has no command either: press a button on the shop post (Rename, Undo rename, Mute,
 Shield, Decrypt hint, Gift Ciphers, My Ciphers). Only the rewards an admin has switched on show up.
 
+**Name change requests** have no command: when MCP can't change a nickname itself (the member's roles are
+above MCP's, or Discord refuses), `/rename`, `/unrename` and the shop post it in the audit channel for the
+admins. An MCP admin changes the nickname by hand and presses **Complete** (charges the Cipher Shards and
+starts or ends the rename) or **Cancel** (nothing charged).
+
 ## `/mcp rank`
 
 | Command | What it does |
