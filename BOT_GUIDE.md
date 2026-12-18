@@ -21,7 +21,24 @@ For a short overview and quick install, see [README.md](README.md); every comman
   time; `/mcp game reopen` works on the current round. A round time missed by more than 30 minutes (bot down) is
   skipped. Every setting on the page now has its help in a **?** tooltip, and the On boxes are toggle switches.
   The post text has a new value **{hint_times}** ("2, 4, 6 and 10 hours"); saved texts using {hint_hours} keep
-  working. Schema v23.
+  working. Schema v25.
+- **2026-12-18, poll times in hours or minutes, option tooltips:** **Suggestions close** and **Poll ends**
+  (on an event's Options tab, and as defaults under Events, Settings, Default Times) now take a number plus
+  **hours** or **minutes** before the start, like reminders. Existing events keep their hours. The poll must
+  end after suggestions close, or the event isn't saved. The explanations under each option on the Events
+  pages are now in a **?** tooltip beside the option's name. Schema v24.
+
+- **2026-12-18, on/off toggles:** every on/off setting on the admin pages (the "On" boxes on Settings, Games
+  and Rewards tabs) is now the chrome toggle switch the Events pages use, instead of a tick box. Lists where
+  you pick several (weekdays, sector watch counts) and the Bot status "Forever" box stay tick boxes. Saving
+  works the same.
+- **2026-12-18, event signup start time and post text on new events:** the event page's Event tab has
+  **Signup start time**: how many days or hours before the start the signup post, the suggestions post and
+  the Discord event go up. 0 (the default) keeps the old way: as soon as the date is set up, right after the
+  last date ends. Events, Settings has **Default signup start time** for new events. An event with a poll
+  can't open its signup after suggestions close. The **New event** page now shows every post's preview with
+  an **Edit text** box, so the wording can be changed before the event is created; the text is saved when
+  you press **Create event**. Schema v25.
 
 - **2026-12-18, event planner:** a new top tab **Events** with sub tabs **Calendar**, **Events** and
   **Settings**. Each event has a planning channel and a voice channel, and each date of it becomes a Discord
@@ -549,8 +566,10 @@ the game channel otherwise. Every number below is a setting on its page under **
   The event page has an **Event** tab (name, description, planning channel, voice channel, first date and
   start time in Pacific time, length, repeat, ping role) and an **Options** tab (the switches, the reminders
   list and the game poll). Beside it, a preview of every post with an **Edit text** box.
-- MCP sets up one date at a time: within a minute of saving it makes the Discord event and posts the signup
-  (and the suggestions post when the event has a poll), pinging the event's role. When a date finishes, the
+- MCP sets up one date at a time. At the date's **Signup start time** (days or hours before the start; 0 =
+  within a minute of the date being set up) it makes the Discord event and posts the signup (and the
+  suggestions post when the event has a poll), pinging the event's role. Post text can be edited on the New
+  event page before the event exists, and on the event's page after. When a date finishes, the
   next one is set up. Discord doesn't let bots add people to an event, so MCP keeps its own signup list:
   pressing **Sign up** and clicking **Interested** on the Discord event both put a member on it.
 - Reminders post in the planning channel with no ping. A **Final** reminder tags those signed up and has two

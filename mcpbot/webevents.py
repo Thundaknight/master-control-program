@@ -66,14 +66,8 @@ a.upc:hover{border-color:var(--accent)} a.upc.now{border-color:var(--accent);box
 .ud{flex:none;width:48px;text-align:center;border-right:1px solid var(--rule);padding-right:12px} .ud b{display:block;font:600 22px/1 var(--hfont)} .ud span{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
 a.upc .muted{font-size:13px}
 td.n,th.n{text-align:right}
-.switch{display:inline-flex;align-items:center;gap:8px;font-weight:600;margin-right:12px;cursor:pointer;color:var(--sub)} .switch:has(input:checked){color:var(--ink)}
-.switch input[type=checkbox]{appearance:none;-webkit-appearance:none;position:relative;flex:none;width:42px;height:24px;margin:0;border-radius:12px;background:var(--field);border:1px solid var(--edge);box-shadow:inset 0 2px 4px rgba(0,0,0,.5);cursor:pointer;transition:background .15s,border-color .15s}
-.switch input[type=checkbox]::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#5A616C;box-shadow:0 1px 3px rgba(0,0,0,.5);transition:transform .15s,background .15s}
-.switch input[type=checkbox]:checked{background:var(--metal);border-color:#C9D0D9;box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 0 8px var(--glow)}
-.switch input[type=checkbox]:checked::after{transform:translateX(18px);background:#0B0C0E}
-@media (prefers-reduced-motion:reduce){.switch input[type=checkbox],.switch input[type=checkbox]::after{transition:none}}
 .tlist{display:grid;gap:10px} .tlist .switch{margin:0}
-.numu{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;color:var(--sub);font-size:15px;margin:4px 12px 4px 0} .numu input{flex:none}
+.numu{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;color:var(--sub);font-size:15px;margin:4px 12px 4px 0} .numu input{flex:none} .numu select{width:auto;min-width:0;flex:none}
 .evpage .field,.evset .field{grid-template-columns:minmax(150px,240px) minmax(0,1fr)} .field.full,form.settings.two .field.full{grid-template-columns:1fr;gap:12px}
 .field textarea.desc{min-height:90px}
 input[type=date],input[type=time]{min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--edge);background:var(--field);color:var(--ink);font:16px var(--bfont);color-scheme:dark}
@@ -123,6 +117,10 @@ function tabs(sel,item,pane,key){document.querySelectorAll(sel).forEach(function
  box.querySelectorAll(pane).forEach(function(p){p.classList.toggle('on',p.dataset[key]===a.dataset[key]);});});});});}
 tabs('nav.pv','a','.ppane','p'); tabs('nav.et','a','.tpane','t');
 var n=1000;
+document.querySelectorAll('form.etabs[data-new]').forEach(function(f){f.addEventListener('submit',function(){
+ f.querySelectorAll('input.posttext').forEach(function(i){i.remove();});
+ document.querySelectorAll('details.postedit textarea[data-kind]').forEach(function(t){if(t.value===t.defaultValue)return;
+  var i=document.createElement('input');i.type='hidden';i.className='posttext';i.name='post_'+t.dataset.kind;i.value=t.value;f.appendChild(i);});});});
 document.addEventListener('click',function(ev){var t=ev.target;
  if(t.closest('.addrem')){var c=t.closest('.ocard');var h=c.querySelector('template.remtpl').innerHTML.replace(/__N__/g,String(n++));
   c.querySelector('.rems').insertAdjacentHTML('beforeend',h);}
@@ -151,8 +149,9 @@ def num(name: str, value, unit: str, low: int = 0, high: int = 100000, width: in
 
 
 def field(label: str, help_text: str, control: str) -> str:
-    from .web import field as _f
-    return _f(label, help_text, control)
+    """A settings row with its explanation in a ? tooltip beside the label (Thunder, 2026-12-18), not under it."""
+    tip = qtip(help_text) if help_text else ""
+    return f'<div class="field"><div><strong>{e(label)}</strong>{tip}</div><div>{control}</div></div>'
 
 
 def voice_channels(guild) -> list[tuple[int, str]]:
@@ -205,9 +204,11 @@ def defaults_from(settings, server_id: int) -> dict[str, Any]:
             "signup_enabled": settings["event_on_signup"], "autostart_enabled": settings["event_on_autostart"],
             "autostart_window": settings["event_window_minutes"], "cancel_enabled": settings["event_on_cancel"],
             "poll_enabled": settings["event_on_poll"], "suggest_close_hours": settings["event_suggest_hours"],
-            "poll_end_hours": settings["event_poll_hours"], "poll_answers": settings["event_poll_answers"],
+            "poll_end_hours": settings["event_poll_hours"],
+            "suggest_close_unit": settings["event_suggest_unit"], "poll_end_unit": settings["event_poll_unit"], "poll_answers": settings["event_poll_answers"],
             "poll_remembered": 1, "reward_enabled": settings["event_on_reward"], "reward_energy": 10,
-            "reward_shards": 0, "reward_minutes": 60, "paused": 0}
+            "reward_shards": 0, "reward_minutes": 60, "paused": 0,
+            "signup_open_amount": settings["event_signup_amount"], "signup_open_unit": settings["event_signup_unit"]}
 
 
 def default_reminders(settings) -> list[dict]:
@@ -283,7 +284,9 @@ def kind_html(guild, event, date_row, kind: str, texts: dict, settings, signups=
     return ""
 
 
-def post_editor(server, event_id: int, kind: str, texts: dict, csrf: str) -> str:
+def post_editor(server, event_id, kind: str, texts: dict, csrf: str) -> str:
+    """The Edit text box under a post's preview. On a new event (event_id None) the text is kept in the box and saved
+    with the event when Create event is pressed."""
     saved = texts.get(kind)
     text = posttext.template_for(kind, saved)
     chips = "".join(f'<li><button type="button" class="chip" data-insert="{{{e(n)}}}">{{{e(n)}}}</button>'
@@ -291,18 +294,21 @@ def post_editor(server, event_id: int, kind: str, texts: dict, csrf: str) -> str
     state = "Edited" if saved else "Built-in text"
     reset = ('<button class="plain" name="action" value="reset" formnovalidate>Reset to built-in</button>'
              if saved else "")
+    new = event_id is None
+    buttons = ('<p class="muted">Saved with the event when you press <b>Create event</b>.</p>' if new else
+               f'<div class="pbtns"><button name="action" value="save">Save text</button>{reset}</div>')
     return (f'<details class="postedit"><summary>Edit text <span class="tag{"" if saved else " off"}">{state}</span>'
             f'</summary><form method="post" action="/s/{server.id}/events/posttext" '
             f'data-preview="/s/{server.id}/events/posttext/preview">'
-            f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="event" value="{event_id}">'
+            f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="event" value="{"new" if new else event_id}">'
             f'<input type="hidden" name="kind" value="{kind}">'
             '<p class="muted">The first line, starting with <code>#</code>, is the title. <code>##</code> starts a '
             'full-width section and <code>###</code> a small side-by-side box. Times from a value show in each '
             'reader\'s own time zone. A section that comes out empty is left out.</p>'
-            f'<textarea name="text" rows="10" maxlength="{posttext.TEMPLATE_MAX}" aria-label="Post text">{e(text)}</textarea>'
+            f'<textarea name="text" rows="10" maxlength="{posttext.TEMPLATE_MAX}" aria-label="Post text" data-kind="{kind}">{e(text)}</textarea>'
             '<p class="perr" role="status" aria-live="polite"></p>'
             f'<h3>Values</h3><ul class="chips">{chips}</ul>'
-            f'<div class="pbtns"><button name="action" value="save">Save text</button>{reset}</div></form></details>')
+            f'{buttons}</form></details>')
 
 
 # ---- Calendar -------------------------------------------------------------------------------------------------------
@@ -476,6 +482,14 @@ async def events_list(app, server) -> str:
               f'<th class="n">Signups</th><th>Status</th><th></th></tr></thead><tbody>{body}</tbody></table>')
 
 
+def unit_pick(name: str, amount, unit_name: str, unit: str, after: str, units_from=rules.SIGNUP_UNITS,
+              low: int = 0) -> str:
+    units = "".join(f'<option value="{u}"{" selected" if u == unit else ""}>{u}</option>' for u in units_from)
+    return (f'<span class="numu"><input type="number" name="{name}" value="{e(str(amount))}" min="{low}" max="1440" '
+            f'style="width:80px" aria-label="How long before"> <select name="{unit_name}" aria-label="Unit">{units}'
+            f'</select> {e(after)}</span>')
+
+
 def reminder_row(uid: str, enabled: bool, final: bool, amount: int, unit: str) -> str:
     units = "".join(f'<option value="{u}"{" selected" if u == unit else ""}>{u}</option>' for u in rules.UNITS)
     return (f'<div class="rem"><input type="hidden" name="rem" value="{uid}">'
@@ -506,6 +520,10 @@ def event_form(server, ev: dict, reminders: list, csrf: str, settings) -> str:
               + field("Date and start", "Pacific time (BC, UTC-7). For a repeating event, the first date.",
                       f'<div class="row" style="margin:0"><input type="date" name="first_date" value="{e(first)}" required>'
                       f'<input type="time" name="start_time" value="{e(ev["start_time"])}" required></div>')
+              + field("Signup start time", "When the signup post and the Discord event go up. 0 = as soon as the "
+                      "date is set up (right after the last date ends).",
+                      unit_pick("signup_open_amount", ev["signup_open_amount"], "signup_open_unit",
+                                ev["signup_open_unit"], "before the start"))
               + field("Length", "", num("length_hours", f'{ev["length_minutes"] / 60:g}', "hours", 0, 24, 80)
                       .replace('type="number"', 'type="number" step="0.25"'))
               + field("Repeat", "", repeat + (f'<div class="muted" style="margin-top:6px">{e(hint)}</div>' if hint else ""))
@@ -527,11 +545,12 @@ def event_form(server, ev: dict, reminders: list, csrf: str, settings) -> str:
               + field("Pause", "A paused event sets up no new dates.", tog("paused", ev["paused"])))
     rems = "".join(reminder_row(str(i), bool(r["enabled"]), bool(r["final"]), r["amount"], r["unit"])
                    for i, r in enumerate(reminders))
-    reminders_card = ('<div class="ocard"><div class="ohead"><h3>Reminders</h3><button type="button" '
-                      'class="plain sm addrem">+ Add reminder</button></div><p class="muted rhelp">A reminder posts a '
-                      'countdown in the planning channel with no ping. <b>Final</b> tags only those signed up and adds '
-                      f'the Delay {settings["event_delay_short"]} min and Delay {settings["event_delay_long"]} min '
-                      f'buttons.</p><div class="rems">{rems}</div><template class="remtpl">'
+    reminders_card = ('<div class="ocard"><div class="ohead"><h3>Reminders'
+                      + qtip("A reminder posts a countdown in the planning channel with no ping. Final tags only those "
+                             f"signed up and adds the Delay {settings['event_delay_short']} min and Delay "
+                             f"{settings['event_delay_long']} min buttons.")
+                      + '</h3><button type="button" class="plain sm addrem">+ Add reminder</button></div>'
+                      f'<div class="rems">{rems}</div><template class="remtpl">'
                       + reminder_row("__N__", True, False, 1, "hours") + '</template></div>')
     added = bool(ev["poll_enabled"])
     poll_card = (f'<div class="ocard poll"><input type="hidden" name="poll_enabled" value="{1 if added else 0}">'
@@ -541,16 +560,18 @@ def event_form(server, ev: dict, reminders: list, csrf: str, settings) -> str:
                  'the game suggestions.</p>'
                  f'<div class="pollbody"{"" if added else " hidden"}>'
                  + field("Suggestions close", "The suggestions post opens with the signup and pings the event's role.",
-                         num("suggest_close_hours", ev["suggest_close_hours"], "hours before", 1, 720))
+                         unit_pick("suggest_close_hours", ev["suggest_close_hours"], "suggest_close_unit",
+                                   ev["suggest_close_unit"], "before", rules.UNITS, 1))
                  + field("Poll ends", "Remembered games go on first, then the most suggested.",
-                         num("poll_end_hours", ev["poll_end_hours"], "hours before", 0, 720))
+                         unit_pick("poll_end_hours", ev["poll_end_hours"], "poll_end_unit", ev["poll_end_unit"],
+                                   "before", rules.UNITS))
                  + field("Poll answers", "Discord allows up to 10.", num("poll_answers", ev["poll_answers"], "answers", 2, 10, 80))
                  + field("Use remembered games",
                          f'Games played {settings["event_remember_plays"]} or more times are added automatically.',
                          tog("poll_remembered", ev["poll_remembered"]))
                  + '<button type="button" class="warn sm rmpoll">Remove poll</button></div></div>')
     buttons = ('<button>Save event</button>' if ev["id"] else '<button>Create event</button>')
-    return (f'<form method="post" action="/s/{server.id}/events/save" class="etabs">'
+    return (f'<form method="post" action="/s/{server.id}/events/save" class="etabs"{"" if ev["id"] else " data-new"}>'
             f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="event" value="{eid}">'
             '<nav class="subtabs views et"><a href="#" class="active" data-t="ev">Event</a>'
             '<a href="#" data-t="op">Options</a></nav>'
@@ -577,8 +598,9 @@ async def event_page(app, server, csrf, ev_row) -> str:
     sample = sample_date(ev, row)
     parts = [f'<p style="margin:0 0 8px"><a href="/s/{server.id}/events">← All events</a></p>']
     if ev["id"] is None:
-        parts.append('<h1>New event</h1><p class="sub">Starts from Events &gt; Settings. Saving makes the Discord event '
-                     'and posts the signup within a minute.</p>')
+        parts.append('<h1>New event</h1><p class="sub">Starts from Events &gt; Settings. Each post\'s text can be edited '
+                     'before you create it. Saving makes the Discord event and posts the signup when its signup start '
+                     'time comes.</p>')
     else:
         first = datetime.fromisoformat(ev["first_date"]).date()
         tags = f'<span class="tag">{e(rules.REPEATS.get(ev["repeat"], ev["repeat"]))}</span>'
@@ -593,11 +615,11 @@ async def event_page(app, server, csrf, ev_row) -> str:
     previews = []
     tabs = []
     for i, kind in enumerate(KINDS_SHOWN):
-        if kind in ("ev_suggest", "ev_poll", "ev_winner") and not ev["poll_enabled"]:
+        if kind in ("ev_suggest", "ev_poll", "ev_winner") and not ev["poll_enabled"] and ev["id"] is not None:
             continue
-        drawn = kind_html(server, ev, sample, kind, texts, settings, signups, suggestions, remembered)
-        editor = post_editor(server, ev["id"], kind, texts, csrf) if ev["id"] else \
-            '<p class="muted">Create the event first to edit its post text.</p>'
+        drawn = kind_html(server, {**ev, "name": ev["name"] or "New event"}, sample, kind, texts, settings, signups,
+                          suggestions, remembered)
+        editor = post_editor(server, ev["id"], kind, texts, csrf)
         on = " on" if not previews else ""
         tabs.append(f'<a href="#" data-p="{kind}"{" class=active" if not tabs else ""}>{e(posttext.EVENT_KIND_NAMES[kind])}</a>')
         previews.append(f'<div class="ppane{on}" data-p="{kind}"><div class="discord"><div class="av"></div><div class="dmsg">'
@@ -661,11 +683,16 @@ async def this_date_panel(app, server, ev, row, signups, suggestions, reminders,
     chips = "".join(f'<span class="who-chip">{e(getattr(server.get_member(s["user_id"]), "display_name", str(s["user_id"])))}'
                     f'<small>{"Interested" if s["source"] == "interested" else "button"}</small></span>' for s in signups)
     sent = {r["reminder_id"] for r in await app.bot.db.reminders_sent(row["id"])}
-    steps = [(datetime.fromisoformat(row["created_at"]), "Date set up, signup posted", True)]
+    opens = rules.signup_opens(start, ev["signup_open_amount"], ev["signup_open_unit"])
+    if opens is None:
+        steps = [(datetime.fromisoformat(row["created_at"]), "Date set up, signup posted", True)]
+    else:
+        steps = [(opens, "Signup posted, Discord event made" if ev["signup_enabled"] else "Discord event made",
+                  bool(row["signup_message_id"] or row["discord_event_id"]))]
     if ev["poll_enabled"]:
-        close = rules.suggestions_close(start, ev["suggest_close_hours"])
+        close = rules.event_suggestions_close(ev, start)
         steps.append((close, "Suggestions close, poll posted", bool(row["poll_message_id"]) or row["poll_closed"]))
-        steps.append((rules.poll_ends(start, ev["poll_end_hours"]), "Poll ends, winner posted", bool(row["poll_closed"])))
+        steps.append((rules.event_poll_ends(ev, start), "Poll ends, winner posted", bool(row["poll_closed"])))
     for r in reminders:
         if r["enabled"]:
             steps.append((start - rules.offset(r["amount"], r["unit"]), "Final reminder" if r["final"] else "Reminder",
@@ -716,11 +743,16 @@ async def settings_page(app, server, csrf, request) -> str:
                     f'value="{e(s["event_start_time"])}">'
                     + num("event_length_hours", f'{s["event_length_minutes"] / 60:g}', "hours", 0, 24, 80)
                     .replace('type="number"', 'type="number" step="0.25"') + "</div>")
+            + field("Default signup start time", "0 = as soon as the date is set up.",
+                    unit_pick("event_signup_amount", s["event_signup_amount"], "event_signup_unit",
+                              s["event_signup_unit"], "before the start"))
             + '<div class="field full"><div><strong>Default Times</strong></div><div class="stackn">'
             + num("event_reminder_hours", s["event_reminder_hours"], "hours before: event reminder", 1, 336)
             + num("event_final_minutes", s["event_final_minutes"], "minutes before: final reminder", 1, 1440)
-            + num("event_suggest_hours", s["event_suggest_hours"], "hours before: suggestions close", 1, 720)
-            + num("event_poll_hours", s["event_poll_hours"], "hours before: poll ends", 0, 720) + "</div></div>"
+            + unit_pick("event_suggest_hours", s["event_suggest_hours"], "event_suggest_unit", s["event_suggest_unit"],
+                        "before: suggestions close", rules.UNITS, 1)
+            + unit_pick("event_poll_hours", s["event_poll_hours"], "event_poll_unit", s["event_poll_unit"],
+                        "before: poll ends", rules.UNITS) + "</div></div>"
             + field("Delay buttons", "On the final reminder.",
                     num("event_delay_short", s["event_delay_short"], "and", 1, 120, 70)
                     + num("event_delay_long", s["event_delay_long"], "minutes", 1, 240, 70)))
@@ -787,8 +819,10 @@ def read_event_form(server, form) -> tuple[dict, list[tuple[int, int, int, str]]
         "autostart_window": as_int(form, "autostart_window", 1, 180, 30),
         "cancel_enabled": 1 if form.get("cancel_enabled") else 0,
         "poll_enabled": 1 if str(form.get("poll_enabled", "0")) == "1" else 0,
-        "suggest_close_hours": as_int(form, "suggest_close_hours", 1, 720, 24),
-        "poll_end_hours": as_int(form, "poll_end_hours", 0, 720, 1),
+        "suggest_close_unit": unit_of(form, "suggest_close_unit"),
+        "suggest_close_hours": as_int(form, "suggest_close_hours", 1, 1440, 24),
+        "poll_end_unit": unit_of(form, "poll_end_unit"),
+        "poll_end_hours": as_int(form, "poll_end_hours", 0, 1440, 1),
         "poll_answers": as_int(form, "poll_answers", 2, 10, 10),
         "poll_remembered": 1 if form.get("poll_remembered") else 0,
         "reward_enabled": 1 if form.get("reward_enabled") else 0,
@@ -796,7 +830,10 @@ def read_event_form(server, form) -> tuple[dict, list[tuple[int, int, int, str]]
         "reward_shards": as_int(form, "reward_shards", 0, 1000, 0),
         "reward_minutes": as_int(form, "reward_minutes", 1, 1440, 60),
         "paused": 1 if form.get("paused") else 0,
+        "signup_open_amount": 0,
+        "signup_open_unit": "days",
     }
+    fields["signup_open_unit"], fields["signup_open_amount"] = signup_pick(form, "signup_open_unit", "signup_open_amount")
     reminders = []
     for uid in form.getall("rem", []):
         uid = str(uid)
@@ -809,6 +846,18 @@ def read_event_form(server, form) -> tuple[dict, list[tuple[int, int, int, str]]
             amount = min(amount, rules.REMINDER_MAX_MINUTES // 60)
         reminders.append((1 if form.get(f"rem_on_{uid}") else 0, 1 if form.get(f"rem_final_{uid}") else 0, amount, unit))
     return fields, reminders[:20]
+
+
+def unit_of(form, key: str) -> str:
+    unit = str(form.get(key, "hours"))
+    return unit if unit in rules.UNITS else "hours"
+
+
+def signup_pick(form, unit_key: str, amount_key: str) -> tuple[str, int]:
+    unit = str(form.get(unit_key, "days"))
+    unit = unit if unit in rules.SIGNUP_UNITS else "days"
+    top = rules.SIGNUP_MAX_DAYS * (1 if unit == "days" else 24)
+    return unit, as_int(form, amount_key, 0, top, 0)
 
 
 def event_problems(server, fields) -> list[str]:
@@ -844,8 +893,20 @@ async def save_event(app, request) -> web.StreamResponse:
         raise app._back(server, back, "Not saved: " + " ".join(problems), bad=True)
     cog = app.bot.get_cog("Events")
     if which == "new":
+        texts = {}
+        for kind in posttext.EVENT_KINDS:
+            text = str(form.get(f"post_{kind}", "")).replace("\r\n", "\n")
+            if not text.strip() or text.strip() == posttext.DEFAULTS[kind].strip():
+                continue
+            bad = posttext.problems(kind, text)
+            if bad:
+                raise app._back(server, back, f"Not saved: {posttext.EVENT_KIND_NAMES[kind]}: " + " ".join(bad),
+                                bad=True)
+            texts[kind] = text.strip("\n")
         event_id = await db.create_event(server.id, member.id, **fields)
         await db.set_event_reminders(event_id, reminders)
+        for kind, text in texts.items():
+            await db.set_event_post_text(event_id, kind, text)
         await app.log(server, member, "Event created", fields["name"])
         if cog is not None and not fields["paused"]:
             await cog.admin_action(server, event_id, "setup", member)
@@ -893,8 +954,8 @@ async def delete_event(app, request) -> web.StreamResponse:
     raise app._back(server, "events", f"Deleted {ev['name']}.")
 
 
-SETTING_INTS = {"event_reminder_hours": (1, 336), "event_final_minutes": (1, 1440), "event_suggest_hours": (1, 720),
-                "event_poll_hours": (0, 720), "event_delay_short": (1, 120), "event_delay_long": (1, 240),
+SETTING_INTS = {"event_reminder_hours": (1, 336), "event_final_minutes": (1, 1440), "event_suggest_hours": (1, 1440),
+                "event_poll_hours": (0, 1440), "event_delay_short": (1, 120), "event_delay_long": (1, 240),
                 "event_window_minutes": (1, 180), "event_remember_plays": (1, 100), "event_poll_answers": (2, 10)}
 SETTING_FLAGS = ("event_on_signup", "event_on_reminder", "event_on_final", "event_on_poll", "event_on_autostart",
                  "event_on_cancel", "event_on_reward")
@@ -921,6 +982,9 @@ async def save_settings(app, request) -> web.StreamResponse:
         new[key] = as_int(form, key, lo, hi, old[key])
     for key in SETTING_FLAGS:
         new[key] = 1 if form.get(key) else 0
+    new["event_suggest_unit"] = unit_of(form, "event_suggest_unit")
+    new["event_poll_unit"] = unit_of(form, "event_poll_unit")
+    new["event_signup_unit"], new["event_signup_amount"] = signup_pick(form, "event_signup_unit", "event_signup_amount")
     who = str(form.get("event_delay_who", "signed"))
     new["event_delay_who"] = who if who in ("signed", "admins") else "signed"
     changed = [k for k, v in new.items() if old.get(k) != v]
@@ -960,6 +1024,9 @@ async def _posttext_form(app, request):
     server, member, form = await app._post(request)
     which = str(form.get("event", ""))
     ev = await app.bot.db.get_event(int(which)) if which.isdigit() else None
+    if which == "new" and request.path.endswith("/preview"):        # a new event's box: preview only
+        ev = defaults_from(await app.bot.db.get_settings(server.id), server.id)
+        ev["name"] = "New event"
     kind = str(form.get("kind", ""))
     if ev is None or ev["server_id"] != server.id or kind not in posttext.EVENT_KINDS:
         raise web.HTTPNotFound()
@@ -993,9 +1060,9 @@ async def preview_posttext(app, request) -> web.StreamResponse:
     server, member, form, ev, kind, text = await _posttext_form(app, request)
     db = app.bot.db
     settings = await db.get_settings(server.id)
-    texts = dict(await db.event_post_texts(ev["id"]))
+    texts = dict(await db.event_post_texts(ev["id"])) if ev["id"] else {}
     texts[kind] = text if text.strip() else None
-    row = await db.open_event_date(ev["id"])
+    row = await db.open_event_date(ev["id"]) if ev["id"] else None
     signups = await db.signups(row["id"]) if row else []
     suggestions = await db.suggestions(row["id"]) if row else []
     remembered = [g for g in await db.event_games(server.id) if g["plays"] >= settings["event_remember_plays"]]

@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 23
+SCHEMA_VERSION = 25
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -814,15 +814,33 @@ ALTER TABLE settings ADD COLUMN event_remember_plays INTEGER NOT NULL DEFAULT 2;
 ALTER TABLE settings ADD COLUMN event_poll_answers INTEGER NOT NULL DEFAULT 10;
 """
 
-# v23: Decrypt the Grid can run several rounds a day (Thunder, 2026-12-18). decrypt_times is the day's round times,
+# v23 (Thunder, 2026-12-18): when an event's signup opens, as an amount before the start (0 = as soon as the date is
+# set up, which is how v22 worked).
+_SCHEMA_V23 = """
+ALTER TABLE events ADD COLUMN signup_open_amount INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE events ADD COLUMN signup_open_unit TEXT NOT NULL DEFAULT 'days';
+ALTER TABLE settings ADD COLUMN event_signup_amount INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN event_signup_unit TEXT NOT NULL DEFAULT 'days';
+"""
+
+# v24 (Thunder, 2026-12-18): suggestions close and poll ends can be hours or minutes before the start, like
+# reminders. The amounts stay in suggest_close_hours / poll_end_hours (and the settings' *_hours); the unit says which.
+_SCHEMA_V24 = """
+ALTER TABLE events ADD COLUMN suggest_close_unit TEXT NOT NULL DEFAULT 'hours';
+ALTER TABLE events ADD COLUMN poll_end_unit TEXT NOT NULL DEFAULT 'hours';
+ALTER TABLE settings ADD COLUMN event_suggest_unit TEXT NOT NULL DEFAULT 'hours';
+ALTER TABLE settings ADD COLUMN event_poll_unit TEXT NOT NULL DEFAULT 'hours';
+"""
+
+# v25: Decrypt the Grid can run several rounds a day (Thunder, 2026-12-18). decrypt_times is the day's round times,
 # Pacific "HH:MM" separated by spaces, a "-" in front of one that is switched off. A round is now one per day AND slot
 # (its start time), so the table is rebuilt to swap UNIQUE (server_id, day) for UNIQUE (server_id, day, slot); old
 # rounds get slot 12:00. ends_at is when the next round is due (NULL on old rounds: noon the next day), hint_minutes
 # the round's hint times in minutes after the start (NULL: 2, 4, 6 and 10 hours) and reward_pct the share of a win's
 # Cipher Shards and Energy it pays (decrypt_extra_pct from the day's second round on). streak_needs says whether any
 # round or every round of a day has to be solved for the Cipher Streak.
-_SCHEMA_V23 = """
-CREATE TABLE word_rounds_v23 (
+_SCHEMA_V25 = """
+CREATE TABLE word_rounds_v25 (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
     server_id         INTEGER NOT NULL,
     day               TEXT    NOT NULL,
@@ -848,14 +866,14 @@ CREATE TABLE word_rounds_v23 (
     winner_channel_id INTEGER,
     UNIQUE (server_id, day, slot)
 );
-INSERT INTO word_rounds_v23 (id, server_id, day, slot, word, channel_id, message_id, started_at, hints_revealed, clue,
+INSERT INTO word_rounds_v25 (id, server_id, day, slot, word, channel_id, message_id, started_at, hints_revealed, clue,
                              guesses, winner_id, solved_at, shards_awarded, closed, hint_message_ids, winner_guesses,
                              winner_message_id, word_source, winner_channel_id)
     SELECT id, server_id, day, '12:00', word, channel_id, message_id, started_at, hints_revealed, clue, guesses,
            winner_id, solved_at, shards_awarded, closed, hint_message_ids, winner_guesses, winner_message_id,
            word_source, winner_channel_id FROM word_rounds;
 DROP TABLE word_rounds;
-ALTER TABLE word_rounds_v23 RENAME TO word_rounds;
+ALTER TABLE word_rounds_v25 RENAME TO word_rounds;
 CREATE INDEX idx_word_rounds_server_day ON word_rounds (server_id, day);
 ALTER TABLE settings ADD COLUMN decrypt_times TEXT NOT NULL DEFAULT '12:00';
 ALTER TABLE settings ADD COLUMN decrypt_hint_mode TEXT NOT NULL DEFAULT 'spread';
@@ -867,7 +885,7 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
               18: _SCHEMA_V18, 19: _SCHEMA_V19, 20: _SCHEMA_V20, 21: _SCHEMA_V21,
-              22: _SCHEMA_V22, 23: _SCHEMA_V23}
+              22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24, 25: _SCHEMA_V25}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1012,6 +1030,10 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "event_delay_who": "signed",
     "event_remember_plays": 2,
     "event_poll_answers": 10,
+    "event_signup_amount": 0,
+    "event_signup_unit": "days",
+    "event_suggest_unit": "hours",
+    "event_poll_unit": "hours",
 }
 SETTINGS_EDITABLE = set(SETTINGS_DEFAULTS)
 
@@ -2169,7 +2191,8 @@ class Database:
                     "length_minutes", "repeat", "ping_role_id", "signup_enabled", "autostart_enabled",
                     "autostart_window", "cancel_enabled", "poll_enabled", "suggest_close_hours", "poll_end_hours",
                     "poll_answers", "poll_remembered", "reward_enabled", "reward_energy", "reward_shards",
-                    "reward_minutes", "paused")
+                    "reward_minutes", "paused", "signup_open_amount", "signup_open_unit",
+                    "suggest_close_unit", "poll_end_unit")
     DATE_FIELDS = ("starts_at", "status", "delay_minutes", "delayed_by", "discord_event_id", "channel_id",
                    "signup_message_id", "suggest_message_id", "poll_message_id", "poll_closed", "winner_game",
                    "started_at", "ended_at", "rewarded_at", "note")
