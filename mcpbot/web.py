@@ -40,7 +40,7 @@ from . import glitch as glitch_rules
 from . import heist as heist_rules
 from . import surge as surge_rules
 from . import trivia as trivia_rules
-from . import grid, namefilter, posttext, thoughts, webevents, webstats
+from . import auditlog, grid, namefilter, posttext, thoughts, webai, webevents, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
                      rank_role_name, render_welcome)
 from .cogs.decrypt import round_embed
@@ -68,6 +68,17 @@ AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
 ENV_NAMES = ("WEB_BASE_URL", "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "WEB_SESSION_SECRET")
 VIA = " (via the web page)"
 AUDIT_PAGE_SIZE = 50
+LOGS_CSS = """
+.ltools{display:flex;flex-direction:column;gap:12px;margin:0 0 18px}
+.lsearch{display:flex;flex-wrap:wrap;gap:8px;align-items:center} .lsearch input.text{flex:1;min-width:0;max-width:520px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 12px;border:1px solid var(--edge);border-radius:18px;color:var(--sub);font:600 13px var(--bfont);text-decoration:none}
+.chip.on{border-color:var(--accent);color:#fff;background:var(--on)} .chip:hover{color:#fff} .chip .muted{font-weight:500}
+.tg{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
+.tagpill{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;font-size:14px}
+.tg-security{background:#e24d8b}.tg-ranks{background:#338ced}.tg-energy{background:#d28e05}.tg-settings{background:#9887ef}
+.tg-games{background:#00a888}.tg-rewards{background:#e76624}.tg-events{background:#4fb9d9}.tg-other{background:#5A616C}
+"""
 # Rank band colours on the dashboard (background, text), Rank 1 first; higher ranks reuse the last.
 RANK_RAMP = (
     ("#1A1D22", "#FFFFFF"), ("#24282F", "#FFFFFF"), ("#30353D", "#FFFFFF"), ("#3E444E", "#FFFFFF"),
@@ -79,7 +90,7 @@ TABS = (("dashboard", "Dashboard"), ("stats", "Overview"), ("stats_messages", "M
         ("ranks", "Ranks"), ("members", "Members"), ("activity", "Energy"),
         ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("glitch", "Glitch Hunt"), ("surge", "Energy Surge"),
         ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("welcome", "Welcome"), ("status", "Bot status"), ("rewards", "Rewards"),
-        ("settings", "General"), ("audit", "Audit log"),
+        ("settings", "General"), ("audit", "Logs"), ("audit_ai", "AI Usage"),
         ("events_calendar", "Calendar"), ("events", "Events"), ("events_games", "Games"),
         ("events_settings", "Settings"))
 # The top bar: (key, label, pages under it). A group's link opens its first page, which shows a sub tab bar.
@@ -89,7 +100,7 @@ NAV = (("dashboard", "Dashboard", ()),
        ("members", "Members", ()), ("games", "Games", ("game", "glitch", "surge", "heist", "recognizer", "trivia")),
        ("events", "Events", ("events_calendar", "events", "events_games", "events_settings")),
        ("config", "Settings", ("ranks", "activity", "telemetry", "welcome", "status", "rewards", "settings")),
-       ("audit", "Audit log", ()))
+       ("audit", "Audit", ("audit", "audit_ai")))
 
 
 @dataclass
@@ -288,8 +299,8 @@ box-shadow:inset 0 1px 0 rgba(255,255,255,.25),inset 0 -12px 18px rgba(0,0,0,.18
 .gcard details{margin-top:6px} .gcard summary{cursor:pointer;color:var(--link)} .gcard ol{margin:8px 0 0;padding-left:22px} .gcard li{margin:0 0 8px}
 .qtip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-left:8px;vertical-align:middle;border:1px solid var(--edge);border-radius:50%;font:600 12px/1 var(--bfont);letter-spacing:0;text-transform:none;color:var(--sub);-webkit-text-fill-color:var(--sub);background:rgba(255,255,255,.04);cursor:help}
 .qtip:hover,.qtip:focus{color:#fff;-webkit-text-fill-color:#fff;border-color:var(--sub)}
-.qtip::after{content:attr(data-tip);position:absolute;left:-10px;bottom:calc(100% + 8px);width:max-content;max-width:min(320px,80vw);padding:7px 10px;border-radius:6px;background:#1E2126;border:1px solid var(--line);box-shadow:0 8px 20px rgba(0,0,0,.45);font:500 13px/1.35 var(--bfont);color:var(--ink);-webkit-text-fill-color:var(--ink);white-space:normal;text-align:left;opacity:0;pointer-events:none;transition:opacity .12s;z-index:5}
-.qtip:hover::after,.qtip:focus::after{opacity:1}
+.qtip::after{content:attr(data-tip);position:absolute;left:-10px;bottom:calc(100% + 8px);width:max-content;max-width:min(320px,80vw);padding:7px 10px;border-radius:6px;background:#1E2126;border:1px solid var(--line);box-shadow:0 8px 20px rgba(0,0,0,.45);font:500 13px/1.35 var(--bfont);color:var(--ink);-webkit-text-fill-color:var(--ink);white-space:normal;text-align:left;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s,visibility .12s;z-index:5}
+.qtip:hover::after,.qtip:focus::after{opacity:1;visibility:visible}
 .qtip.down::after{bottom:auto;top:calc(100% + 8px)}
 h1 .qtip{width:22px;height:22px;margin-left:12px;font-size:14px}
 .subrow{display:flex;align-items:center;gap:12px;margin:0 0 22px} .subrow nav.subtabs{margin:0;min-width:0} .subrow .qtip{margin:0;flex:none}
@@ -1419,7 +1430,22 @@ class WebApp:
         self._cookie(response, SESSION_COOKIE, sign(self.config.secret, session), SESSION_SECONDS)
         response.del_cookie(STATE_COOKIE, path="/")
         log.info("Web login: %s (%s)", name, user["id"])
+        await self.log_login(int(user["id"]), str(name)[:64])
         raise response
+
+    async def log_login(self, uid: int, name: str) -> None:
+        """A Security entry in each server's audit log: a log in where they're an admin, a refused one where
+        they're only a member. Not posted to the audit channel (it would be noise)."""
+        for guild in list(getattr(self.bot, "guilds", [])):
+            member = guild.get_member(uid)
+            if member is None:
+                continue
+            try:
+                ok = await is_admin(self.bot, member)
+                await self.bot.db.add_audit(guild.id, uid, "Web log in" if ok else "Web log in refused (not an admin)",
+                                            name, "")
+            except Exception:                           # noqa: BLE001 - a failed log mustn't block the login
+                log.exception("Couldn't log a web log in")
 
     async def logout(self, request: web.Request) -> web.StreamResponse:
         session = self.session(request)
@@ -1481,7 +1507,7 @@ class WebApp:
                 since = date.fromisoformat(first[:10])
                 sub = (f'<div class="subrow">{sub}'
                        + qtip(f"Stats counted since {since:%b} {since.day}, {since.year}.", down=True) + "</div>")
-        bare = name.startswith("stats") or name.startswith("events")    # these pages carry their own headings
+        bare = name.startswith(("stats", "events")) or name == "audit_ai"    # these pages carry their own headings
         parts = [] if name == "dashboard" else [sub] if bare else [sub + "<h1>{title}</h1>"]
         if request.query.get("msg"):
             parts.append(f'<div class="box">{e(request.query["msg"])}</div>')
@@ -2357,24 +2383,62 @@ class WebApp:
     async def events_posttext(self, request): return await webevents.save_posttext(self, request)
     async def events_posttext_preview(self, request): return await webevents.preview_posttext(self, request)
 
-    async def tab_audit(self, server, member, csrf, request) -> str:
+    async def tab_audit_ai(self, server, member, csrf, request) -> str:
+        return await webai.render(self.bot, server, request)
+
+    async def tab_audit(self, server, member, csrf, request):
         try:
             pg = max(0, int(request.query.get("page", "0")))
         except ValueError:
             pg = 0
-        rows = await self.bot.db.audit_page(server.id, AUDIT_PAGE_SIZE + 1, pg * AUDIT_PAGE_SIZE)
+        tag = request.query.get("tag", "")
+        tag = tag if tag in auditlog.TAGS else ""
+        query = request.query.get("q", "").strip()[:100]
+        ids = []
+        if query:
+            low = query.lower()
+            ids = [m.id for m in getattr(server, "members", [])
+                   if low in (m.display_name or "").lower() or low in (getattr(m, "name", "") or "").lower()]
+        rows = await self.bot.db.audit_page(server.id, AUDIT_PAGE_SIZE + 1, pg * AUDIT_PAGE_SIZE, tag, query, ids)
+        counts = await self.bot.db.audit_counts(server.id)
         more = len(rows) > AUDIT_PAGE_SIZE
-        cells = [[(pacific(r["created_at"]), r["created_at"]), (member_name(server, r["actor_id"]), ""),
+
+        def link(**changes) -> str:
+            q = {"tag": tag, "q": query, "page": str(pg)}
+            q.update(changes)
+            q = {k: v for k, v in q.items() if v and v != "0"}
+            return f"/s/{server.id}/audit" + ("?" + urlencode(q) if q else "")
+
+        chips = [f'<a class="chip{" on" if not tag else ""}" href="{e(link(tag="", page="0"))}">All '
+                 f'<span class="muted">{sum(counts.values())}</span></a>']
+        for key, (name, days, what) in auditlog.TAGS.items():
+            chips.append(f'<a class="chip{" on" if tag == key else ""}" href="{e(link(tag=key, page="0"))}" '
+                         f'title="{e(what)}. Kept {days} days."><i class="tg tg-{key}"></i>{e(name)} '
+                         f'<span class="muted">{counts.get(key, 0)}</span></a>')
+        search = (f'<form class="lsearch" method="get" action="/s/{server.id}/audit" role="search">'
+                  + (f'<input type="hidden" name="tag" value="{e(tag)}">' if tag else "")
+                  + f'<input class="text" type="search" name="q" value="{e(query)}" placeholder="Search actions, members, details…" '
+                  'aria-label="Search the log"><button class="plain">Search</button>'
+                  + (f'<a class="btn plain" href="{e(link(q="", page="0"))}">Clear</a>' if query else "") + "</form>")
+        cells = [[(pacific(r["created_at"]), r["created_at"]),
+                  (f'<span class="tagpill"><i class="tg tg-{e(r["tag"] or "other")}"></i>'
+                   f'{e(auditlog.label(r["tag"]))}</span>', r["tag"]),
+                  (member_name(server, r["actor_id"]), ""),
                   (e(r["action"]), r["action"]), (e(r["target"] or ""), ""), (e(r["details"] or ""), "")]
                  for r in rows[:AUDIT_PAGE_SIZE]]
         pager = '<div class="pager">'
         if pg:
-            pager += f'<a class="btn plain" href="/s/{server.id}/audit?page={pg - 1}">Newer</a>'
+            pager += f'<a class="btn plain" href="{e(link(page=str(pg - 1)))}">Newer</a>'
         if more:
-            pager += f'<a class="btn plain" href="/s/{server.id}/audit?page={pg + 1}">Older</a>'
+            pager += f'<a class="btn plain" href="{e(link(page=str(pg + 1)))}">Older</a>'
         pager += "</div>"
-        return table("audit", [("When (Pacific)", None), ("Who", None), ("Action", None), ("Target", None),
-                               ("Details", None)], cells, "Nothing logged yet.", search=False) + pager
+        keep = "; ".join(f"{name} {days} days" for name, days, _ in auditlog.TAGS.values())
+        tip = ("Every MCP change, tagged by kind. Entries are deleted once they're older than their tag keeps them: "
+               f"{keep}. Web log ins are logged under Security. Hover a tag for what it covers.")
+        empty = "Nothing matches." if (tag or query) else "Nothing logged yet."
+        return tip, (f'<style>{LOGS_CSS}</style><div class="ltools">{search}<div class="chips">{"".join(chips)}</div></div>'
+                     + table("audit", [("When (Pacific)", None), ("Tag", None), ("Who", None), ("Action", None),
+                                       ("Target", None), ("Details", None)], cells, empty, search=False) + pager)
 
     # ---- actions ----
     async def log(self, server, member, action: str, target: str = "", details: str = "") -> None:

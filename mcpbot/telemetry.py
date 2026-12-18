@@ -26,6 +26,7 @@ from typing import Any, Optional
 import aiohttp
 import discord
 
+from . import aiusage
 from .grid import ZONE
 
 log = logging.getLogger("mcp")
@@ -444,16 +445,21 @@ async def gemini_text(prompt: str, *, temperature: float = 1.0, json_reply: bool
     body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": config}
     own = session is None
     http = session or aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30))
+    data: Any = None
     try:
         async with http.post(GEMINI_URL.format(model=model), json=body,
                              headers={"x-goog-api-key": key, "Content-Type": "application/json"}) as resp:
             if resp.status != 200:
                 log.warning("%s: Gemini answered HTTP %s", label, resp.status)
+                await aiusage.record(label, model, ok=False)
                 return None
             data = await resp.json()
+        await aiusage.record(label, model, data)          # token counts only, for Audit > AI Usage
         return "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"])
     except (aiohttp.ClientError, TimeoutError, KeyError, IndexError, TypeError, ValueError) as exc:
         log.warning("%s: Gemini failed (%s)", label, type(exc).__name__)
+        if data is None:
+            await aiusage.record(label, model, ok=False)
         return None
     finally:
         if own:

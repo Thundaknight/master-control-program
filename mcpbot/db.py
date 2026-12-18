@@ -16,7 +16,10 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 25
+from . import auditlog
+from .grid import ZONE
+
+SCHEMA_VERSION = 26
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -881,11 +884,33 @@ ALTER TABLE settings ADD COLUMN decrypt_extra_pct INTEGER NOT NULL DEFAULT 50;
 ALTER TABLE settings ADD COLUMN streak_needs TEXT NOT NULL DEFAULT 'any';
 """
 
+# v26 (Thunder, 2026-12-18): audit entries get a tag (auditlog.py; it decides how long they're kept), and Gemini
+# token usage per call, for Audit > AI Usage. One key serves every server, so
+# rows carry no server_id. `day` and `hour` are Pacific. Only counts are kept: no prompt, reply or member.
+_SCHEMA_V26 = """
+CREATE TABLE ai_usage (
+    id              INTEGER PRIMARY KEY,
+    created_at      TEXT    NOT NULL,
+    day             TEXT    NOT NULL,
+    hour            INTEGER NOT NULL,
+    feature         TEXT    NOT NULL,
+    model           TEXT    NOT NULL DEFAULT '',
+    ok              INTEGER NOT NULL DEFAULT 1,
+    prompt_tokens   INTEGER NOT NULL DEFAULT 0,
+    output_tokens   INTEGER NOT NULL DEFAULT 0,
+    thoughts_tokens INTEGER NOT NULL DEFAULT 0,
+    total_tokens    INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX idx_ai_usage_day ON ai_usage (day);
+ALTER TABLE audit_log ADD COLUMN tag TEXT NOT NULL DEFAULT '';
+CREATE INDEX idx_audit_server_tag ON audit_log (server_id, tag, created_at);
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
               18: _SCHEMA_V18, 19: _SCHEMA_V19, 20: _SCHEMA_V20, 21: _SCHEMA_V21,
-              22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24, 25: _SCHEMA_V25}
+              22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24, 25: _SCHEMA_V25, 26: _SCHEMA_V26}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1060,6 +1085,7 @@ class Database:
             await conn.execute("PRAGMA journal_mode = WAL")
         db = cls(conn)
         await db._migrate()
+        await db._tag_audit()
         return db
 
     async def close(self) -> None:
@@ -1071,6 +1097,14 @@ class Database:
         for target in range(version + 1, SCHEMA_VERSION + 1):
             await self.conn.executescript(MIGRATIONS[target])
             await self.conn.execute(f"PRAGMA user_version = {target}")
+            await self.conn.commit()
+
+    async def _tag_audit(self) -> None:
+        """Tag audit entries written before tags existed (once; new entries are tagged as they're written)."""
+        rows = await self._all("SELECT id, action FROM audit_log WHERE tag = ''")
+        if rows:
+            await self.conn.executemany("UPDATE audit_log SET tag = ? WHERE id = ?",
+                                        [(auditlog.tag_for(r["action"]), r["id"]) for r in rows])
             await self.conn.commit()
 
     async def _one(self, sql: str, params: Iterable[Any] = ()) -> Optional[aiosqlite.Row]:
@@ -1285,9 +1319,25 @@ class Database:
         self, server_id: int, actor_id: Optional[int], action: str, target: str = "", details: str = ""
     ) -> None:
         await self._run(
-            "INSERT INTO audit_log (server_id, actor_id, action, target, details, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (server_id, actor_id, action, target, details, now()),
+            "INSERT INTO audit_log (server_id, actor_id, action, target, details, created_at, tag) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (server_id, actor_id, action, target, details, now(), auditlog.tag_for(action)),
         )
+
+    async def prune_audit(self, when: Optional[datetime] = None) -> int:
+        """Delete audit entries older than their tag keeps them (auditlog.TAGS), and AI usage older than a year.
+        Returns how many audit entries went."""
+        gone = 0
+        for days, cutoff in auditlog.cutoffs(when).items():
+            tags = auditlog.tags_with(days)
+            marks = ", ".join("?" * len(tags))
+            other = " OR tag NOT IN (" + ", ".join("?" * len(auditlog.TAGS)) + ")" if "other" in tags else ""
+            params = [cutoff, *tags] + (list(auditlog.TAGS) if other else [])
+            gone += await self._count(f"DELETE FROM audit_log WHERE created_at < ? AND (tag IN ({marks}){other})",
+                                      params)
+        year = ((when or datetime.now(timezone.utc)) - timedelta(days=auditlog.AI_USAGE_DAYS)).astimezone(ZONE)
+        await self._count("DELETE FROM ai_usage WHERE day < ?", (year.date().isoformat(),))
+        return gone
 
     # ---- voice stays (from Frostgate) -------------------------------------------------
     async def open_voice(self, server_id: int, channel_id: int, user_id: int, at: str,
@@ -1726,10 +1776,30 @@ class Database:
         )
 
     # ---- audit log (read) ---------------------------------------------------------------
-    async def audit_page(self, server_id: int, limit: int = 50, offset: int = 0) -> list[aiosqlite.Row]:
-        return await self._all(
-            "SELECT * FROM audit_log WHERE server_id = ? ORDER BY id DESC LIMIT ? OFFSET ?", (server_id, limit, offset)
-        )
+    async def audit_page(self, server_id: int, limit: int = 50, offset: int = 0, tag: str = "", query: str = "",
+                         actor_ids: Iterable[int] = ()) -> list[aiosqlite.Row]:
+        """Newest first. `tag` keeps one tag; `query` matches the action, target or details (any case), or an
+        entry by one of `actor_ids` (members whose name matched)."""
+        where, params = "server_id = ?", [server_id]
+        if tag:
+            where += " AND tag = ?"
+            params.append(tag)
+        query = query.strip()
+        if query:
+            like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            ors = ["action LIKE ? ESCAPE '\\'", "target LIKE ? ESCAPE '\\'", "details LIKE ? ESCAPE '\\'"]
+            params += [like, like, like]
+            ids = list(actor_ids)
+            if ids:
+                ors.append("actor_id IN (" + ", ".join("?" * len(ids)) + ")")
+                params += ids
+            where += " AND (" + " OR ".join(ors) + ")"
+        return await self._all(f"SELECT * FROM audit_log WHERE {where} ORDER BY id DESC LIMIT ? OFFSET ?",
+                               [*params, limit, offset])
+
+    async def audit_counts(self, server_id: int) -> dict[str, int]:
+        return {r["tag"]: r["n"] for r in await self._all(
+            "SELECT tag, COUNT(*) AS n FROM audit_log WHERE server_id = ? GROUP BY tag", (server_id,))}
 
     async def rank_counts(self, server_id: int) -> dict[int, int]:
         rows = await self._all(
@@ -1792,6 +1862,37 @@ class Database:
             "SELECT channel_id, SUM(messages) AS messages, SUM(voice_minutes) AS voice_minutes FROM stats_hourly "
             "WHERE server_id = ? AND day >= ? AND day <= ? AND user_id = ? GROUP BY channel_id",
             (server_id, first_day, last_day, user_id))
+
+    # ---- AI usage (Gemini token counts) ---------------------------------------------------
+    AI_GROUPS = ("day", "hour", "feature", "model", "day, feature", "day, hour")
+
+    async def add_ai_usage(self, feature: str, model: str = "", ok: bool = True, prompt_tokens: int = 0,
+                           output_tokens: int = 0, thoughts_tokens: int = 0, total_tokens: int = 0,
+                           when: Optional[datetime] = None) -> None:
+        when = when or datetime.now(timezone.utc)
+        local = when.astimezone(ZONE)
+        await self._run(
+            "INSERT INTO ai_usage (created_at, day, hour, feature, model, ok, prompt_tokens, output_tokens, "
+            "thoughts_tokens, total_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (when.astimezone(timezone.utc).isoformat(timespec="seconds"), local.date().isoformat(), local.hour,
+             feature, model, 1 if ok else 0, prompt_tokens, output_tokens, thoughts_tokens, total_tokens))
+
+    async def ai_usage_by(self, first_day: str, last_day: str, group: Optional[str] = None) -> list[aiosqlite.Row]:
+        """Gemini calls and tokens between two Pacific days (inclusive), grouped by one of AI_GROUPS (or one
+        total row). Each row has calls, failed and the four token sums."""
+        if group is not None and group not in self.AI_GROUPS:
+            raise ValueError(f"unknown AI usage group {group}")
+        lead = f"{group}, " if group else ""
+        tail = f" GROUP BY {group} ORDER BY {group}" if group else ""
+        return await self._all(
+            f"SELECT {lead}COUNT(*) AS calls, COALESCE(SUM(ok = 0),0) AS failed, "
+            "COALESCE(SUM(prompt_tokens),0) AS prompt_tokens, COALESCE(SUM(output_tokens),0) AS output_tokens, "
+            "COALESCE(SUM(thoughts_tokens),0) AS thoughts_tokens, COALESCE(SUM(total_tokens),0) AS total_tokens "
+            f"FROM ai_usage WHERE day >= ? AND day <= ?{tail}", (first_day, last_day))
+
+    async def ai_usage_first_day(self) -> Optional[str]:
+        row = await self._one("SELECT MIN(day) AS day FROM ai_usage")
+        return row["day"] if row else None
 
     async def stats_first_day(self, server_id: int) -> Optional[str]:
         row = await self._one("SELECT MIN(day) AS day FROM stats_hourly WHERE server_id = ?", (server_id,))

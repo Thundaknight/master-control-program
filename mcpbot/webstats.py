@@ -108,11 +108,12 @@ document.querySelectorAll('svg[data-chart]').forEach(svg=>{
   const o=JSON.parse(svg.dataset.chart), labels=o.labels, series=o.series;
   const draw=()=>{
     const W=svg.clientWidth,H=svg.clientHeight;if(!W)return;
+    const ax=o.k?(x=>x>=1000?(Math.round(x/100)/10).toLocaleString()+'K':n1(x)):n1;
     const L=40,R=8,T=12,B=26,pw=W-L-R,ph=H-T-B,n=labels.length;
     const tot=labels.map((_,i)=>series.reduce((s,z)=>s+(z.data[i]||0),0));
     const max=nice(Math.max(1,...tot,...(o.line?o.line.data.filter(v=>v!=null):[0]))*1.05);
     let g='';
-    for(let k=0;k<=4;k++){const y=T+ph-ph*k/4;g+=`<line class="${k?'grid':'base'}" x1="${L}" x2="${W-R}" y1="${y}" y2="${y}"/><text x="${L-8}" y="${y+4}" text-anchor="end">${n1(max*k/4)}</text>`}
+    for(let k=0;k<=4;k++){const y=T+ph-ph*k/4;g+=`<line class="${k?'grid':'base'}" x1="${L}" x2="${W-R}" y1="${y}" y2="${y}"/><text x="${L-8}" y="${y+4}" text-anchor="end">${ax(max*k/4)}</text>`}
     const cw=pw/n,bw=Math.max(2,Math.min(cw*.62,46)),every=Math.ceil(n/Math.max(1,Math.floor(pw/(o.lw||58))));
     for(let i=0;i<n;i++){
       const x=L+cw*i+(cw-bw)/2;let y0=T+ph;
