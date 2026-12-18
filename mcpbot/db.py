@@ -1563,14 +1563,14 @@ class Database:
 
     async def create_round(self, server_id: int, day: str, word: str, source: Optional[str] = None,
                            slot: str = "12:00", ends_at: Optional[str] = None, hint_minutes: Optional[str] = None,
-                           reward_pct: int = 100) -> Optional[int]:
-        """Start a round. Returns its id, or None when this day already has a round at this slot (its start time,
+                           reward_pct: int = 100, started_at: Optional[str] = None) -> Optional[int]:
+        """Start a round (`started_at` defaults to now). Returns its id, or None when this day already has a round at this slot (its start time,
         "HH:MM" Pacific). `source` is "gemini" or "list"; `ends_at` is when the next round is due, `hint_minutes` the
         hint times after the start, `reward_pct` the share of a win's reward it pays."""
         cur = await self.conn.execute(
             "INSERT INTO word_rounds (server_id, day, slot, word, started_at, word_source, ends_at, hint_minutes, "
             "reward_pct) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-            (server_id, day, slot, word, now(), source, ends_at, hint_minutes, reward_pct),
+            (server_id, day, slot, word, started_at or now(), source, ends_at, hint_minutes, reward_pct),
         )
         await self.conn.commit()
         return cur.lastrowid if cur.rowcount else None

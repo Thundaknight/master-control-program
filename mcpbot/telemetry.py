@@ -13,6 +13,7 @@ falls back to the built-in text.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import math
@@ -436,9 +437,17 @@ def parse_ai(text: str) -> Optional[dict[str, str]]:
     return out if any(out.values()) else None
 
 
+# Gemini answers these when it's busy or briefly down ("model is overloaded"); they usually pass in seconds.
+GEMINI_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+GEMINI_RETRY_DELAYS = (3.0, 10.0)           # seconds to wait before the 2nd and 3rd tries
+
+
 async def gemini_text(prompt: str, *, temperature: float = 1.0, json_reply: bool = True,
-                      session: Optional[aiohttp.ClientSession] = None, label: str = "Gemini") -> Optional[str]:
-    """One Gemini call over plain REST. None on no key, any error or a timeout (30 s). Never logs the key."""
+                      session: Optional[aiohttp.ClientSession] = None, label: str = "Gemini",
+                      retry_delays: tuple[float, ...] = GEMINI_RETRY_DELAYS) -> Optional[str]:
+    """One Gemini call over plain REST, tried again after `retry_delays` when Gemini is busy or down (HTTP 429/5xx,
+    a dropped connection or a timeout). None on no key, any other error, or every try failing. Each try has 30 s.
+    Never logs the key. AI Usage gets one row per try."""
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         return None
@@ -449,25 +458,43 @@ async def gemini_text(prompt: str, *, temperature: float = 1.0, json_reply: bool
     body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": config}
     own = session is None
     http = session or aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30))
+    try:
+        for attempt in range(len(retry_delays) + 1):
+            if attempt:
+                await asyncio.sleep(retry_delays[attempt - 1])
+            text, again = await _gemini_try(http, model, key, body, label, attempt + 1)
+            if text is not None or not again:
+                return text
+        log.warning("%s: Gemini still failing after %d tries, giving up", label, len(retry_delays) + 1)
+        return None
+    finally:
+        if own:
+            await http.close()
+
+
+async def _gemini_try(http, model: str, key: str, body: dict, label: str, attempt: int) -> tuple[Optional[str], bool]:
+    """(text, worth another try). One try of gemini_text."""
     data: Any = None
     try:
         async with http.post(GEMINI_URL.format(model=model), json=body,
                              headers={"x-goog-api-key": key, "Content-Type": "application/json"}) as resp:
             if resp.status != 200:
-                log.warning("%s: Gemini answered HTTP %s", label, resp.status)
+                log.warning("%s: Gemini answered HTTP %s (try %d)", label, resp.status, attempt)
                 await aiusage.record(label, model, ok=False)
-                return None
+                return None, resp.status in GEMINI_RETRY_STATUSES
             data = await resp.json()
         await aiusage.record(label, model, data)          # token counts only, for Audit > AI Usage
-        return "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"])
-    except (aiohttp.ClientError, TimeoutError, KeyError, IndexError, TypeError, ValueError) as exc:
-        log.warning("%s: Gemini failed (%s)", label, type(exc).__name__)
+        return "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"]), False
+    except (aiohttp.ClientError, TimeoutError) as exc:
+        log.warning("%s: Gemini failed (%s, try %d)", label, type(exc).__name__, attempt)
         if data is None:
             await aiusage.record(label, model, ok=False)
-        return None
-    finally:
-        if own:
-            await http.close()
+        return None, data is None                          # the connection broke: worth another try
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        log.warning("%s: Gemini's reply had no text (%s)", label, type(exc).__name__)
+        if data is None:
+            await aiusage.record(label, model, ok=False)
+        return None, False
 
 
 async def gemini_quips(lines: list[Line], stats: Stats, today: date, thresholds: tuple[int, ...] = DEFAULT_THRESHOLDS,
