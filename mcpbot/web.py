@@ -207,13 +207,32 @@ header.top{background:linear-gradient(180deg,var(--panel2),var(--panel));border-
 .brand .logo{flex:none;border-radius:50%;filter:drop-shadow(0 0 8px rgba(255,190,70,.25))}
 .brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--ink)}
 .brand b{display:block;font:600 19px var(--hfont);letter-spacing:-.01em;color:#fff}
-.brand span{font-size:14px;color:var(--muted)}
+.brand>span>span{font-size:14px;color:var(--muted)}
 .who{display:flex;align-items:center;gap:14px;color:var(--sub)}
 nav.tabs{display:flex;gap:4px;overflow-x:auto;margin:0 -4px}
 nav.tabs a{flex:none;white-space:nowrap;display:flex;align-items:center;gap:8px;min-height:48px;padding:0 10px;color:var(--muted);text-decoration:none;font-weight:500;border-radius:8px 8px 0 0}
 nav.tabs a::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--edge)}
 nav.tabs a:hover{color:var(--ink)} nav.tabs a.active{background:linear-gradient(180deg,transparent,var(--on));color:var(--ink);box-shadow:inset 0 -2px 0 var(--accent)}
 nav.tabs a.active::before{background:var(--accent);box-shadow:0 0 8px var(--glow)}
+.brand .short,.menubtn,nav.mnav{display:none}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.burger,.burger::before,.burger::after{display:block;width:18px;height:2px;border-radius:1px;background:currentColor;transition:transform .2s,opacity .2s}
+.burger{position:relative} .burger::before,.burger::after{content:"";position:absolute;left:0} .burger::before{top:-6px} .burger::after{top:6px}
+.menubtn[aria-expanded=true] .burger{background:transparent}
+.menubtn[aria-expanded=true] .burger::before{transform:translateY(6px) rotate(45deg)} .menubtn[aria-expanded=true] .burger::after{transform:translateY(-6px) rotate(-45deg)}
+nav.mnav .mhead{padding:4px 4px 14px;border-bottom:1px solid var(--rule);margin-bottom:8px} nav.mnav .mhead b{display:block;font:600 17px var(--hfont);color:#fff}
+nav.mnav .mhead span{font-size:14px;color:var(--muted)}
+nav.mnav a{display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:8px;color:var(--sub);text-decoration:none;font-weight:500}
+nav.mnav a:hover{color:var(--ink);background:rgba(255,255,255,.04)}
+nav.mnav a.active{background:var(--metal);color:var(--btnink);font-weight:600;box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 2px 8px rgba(0,0,0,.4)}
+nav.mnav a.mtop{color:var(--ink);font-weight:600} nav.mnav a.mtop.active{color:var(--btnink)}
+nav.mnav summary{display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:0 12px;border-radius:8px;color:var(--ink);font-weight:600;cursor:pointer;list-style:none}
+nav.mnav summary::-webkit-details-marker{display:none}
+nav.mnav summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:translateY(-2px) rotate(45deg);transition:transform .2s}
+nav.mnav details[open]>summary::after{transform:translateY(2px) rotate(-135deg)}
+nav.mnav summary:hover{background:rgba(255,255,255,.04)}
+nav.mnav details.mgrp{margin:2px 0} nav.mnav details[open]{padding-bottom:6px}
+nav.mnav .mgrp a{margin-left:12px;padding-left:16px;min-height:42px;border-left:1px solid var(--rule);border-radius:0 8px 8px 0}
 main{padding-top:36px;padding-bottom:72px}
 nav.subtabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 0 22px;padding:4px;width:max-content;max-width:100%;
 background:var(--field);border:1px solid var(--line);border-radius:12px;box-shadow:inset 0 2px 4px rgba(0,0,0,.4)}
@@ -358,9 +377,11 @@ main>form.settings>button{grid-column:1/-1;justify-self:start}
 @media (max-width:700px){
 main{padding-top:24px;padding-bottom:48px} h2{margin-top:32px}
 .bar{padding-top:12px;padding-bottom:8px;flex-wrap:nowrap;gap:10px} .who{gap:10px;font-size:0} .who button{font-size:14px;padding:0 12px}
-.brand{gap:10px} .brand .logo{width:36px;height:36px} .brand b{font-size:16px} .brand span{font-size:13px}
-nav.tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;justify-content:space-between;gap:0;margin:0 -4px}
-nav.tabs a{padding:0 4px;font-size:14px} nav.tabs a::before{display:none}
+.brand{gap:10px} .brand .logo{width:36px;height:36px} .brand b{font-size:18px} .brand>span>span{display:none}
+.brand .long{display:none} .brand .short{display:inline}
+nav.tabs{display:none} .who .menubtn{display:inline-flex;justify-content:center;width:44px;padding:0} .who:has(.menubtn)>form{display:none}
+nav.mnav .mfoot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px;padding:14px 4px 0 12px;border-top:1px solid var(--rule);color:var(--sub)}
+nav.mnav:not([hidden]){display:block;max-height:calc(100vh - 72px);overflow-y:auto;overscroll-behavior:contain;padding:4px 0 14px}
 nav.subtabs{width:auto;-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
 .spectrum{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));height:auto}
 .spectrum div{min-height:64px;padding:8px 6px;font-size:12px} .spectrum strong{font-size:20px}
@@ -460,6 +481,15 @@ document.querySelectorAll('nav.tabs a.active, nav.subtabs a.active').forEach(fun
   var x = on.offsetLeft - bar.offsetLeft;
   if (x + on.offsetWidth > bar.clientWidth - 24) bar.scrollLeft = x - 16;
 });
+(function(){
+  var btn = document.querySelector('.menubtn'), menu = document.getElementById('mnav');
+  if (!btn || !menu) return;
+  function set(open){ menu.hidden = !open; btn.setAttribute('aria-expanded', open ? 'true' : 'false'); }
+  btn.addEventListener('click', function(){ set(menu.hidden); });
+  document.addEventListener('keydown', function(ev){ if (ev.key === 'Escape' && !menu.hidden){ set(false); btn.focus(); } });
+  document.addEventListener('click', function(ev){ if (!menu.hidden && !menu.contains(ev.target) && !btn.contains(ev.target)) set(false); });
+  window.matchMedia('(min-width:701px)').addEventListener('change', function(m){ if (m.matches) set(false); });
+})();
 document.querySelectorAll('input.search').forEach(function(box){
   box.addEventListener('input', function(){
     var q = box.value.trim().toLowerCase();
@@ -544,16 +574,26 @@ ASSETS = os.path.join(os.path.dirname(__file__), "data")
 
 
 def page(title: str, body: str, session: Optional[dict] = None, secret: str = "", server_name: str = "",
-         nav: str = "") -> web.Response:
-    """A whole page. `nav` is the tab bar's links, shown under the header when a server is open."""
+         nav: str = "", menu: str = "") -> web.Response:
+    """A whole page. `nav` is the tab bar's links, shown under the header when a server is open. `menu` is
+    the phone menu's links (every section with its sub tabs), shown instead of the tab bar on narrow screens."""
     sub = f'<span>{e(server_name)}</span>' if server_name else ""
-    brand = f'<a class="brand" href="/">{LOGO}<span><b>Master Control Program</b>{sub}</span></a>'
+    brand = (f'<a class="brand" href="/">{LOGO}<span><b><span class="long">Master Control Program</span>'
+             f'<span class="short" aria-hidden="true">MCP</span></b>{sub}</span></a>')
     who = ""
     if session:
-        who = (f'<div class="who">{e(session.get("name", ""))}<form class="inline" method="post" action="/logout">'
-               f'<input type="hidden" name="csrf" value="{csrf_token(secret, session)}">'
-               '<button class="plain">Log out</button></form></div>')
+        logout = (f'<form class="inline" method="post" action="/logout">'
+                  f'<input type="hidden" name="csrf" value="{csrf_token(secret, session)}">'
+                  '<button class="plain">Log out</button></form>')
+        who = (f'<div class="who">{e(session.get("name", ""))}{logout}'
+               + ('<button type="button" class="plain menubtn" aria-expanded="false" aria-controls="mnav">'
+                  '<span class="burger" aria-hidden="true"></span><span class="vh">Menu</span></button>' if menu else "")
+               + '</div>')
     tabs = f'<nav class="tabs" aria-label="Sections">{nav}</nav>' if nav else ""
+    if menu and session:
+        tabs += (f'<nav class="mnav" id="mnav" aria-label="Menu" hidden><div class="mhead"><b>Master Control Program</b>'
+                 f'{sub}</div>{menu}<div class="mfoot"><span>{e(session.get("name", ""))}</span>'
+                 f'{logout.replace(' class="inline"', "", 1)}</div></nav>')
     text = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
             f'content="width=device-width,initial-scale=1"><title>{e(title)} · Master Control Program</title><link rel="icon" type="image/png" href="/favicon.png">{FONTS}'
             f'<style>{CSS}</style></head><body><header class="top"><div class="wrap"><div class="bar">{brand}{who}</div>'
@@ -1389,9 +1429,9 @@ class WebApp:
         guilds = list(getattr(self.bot, "guilds", []))
         return guilds[0].name if len(guilds) == 1 else ""
 
-    def _page(self, title, body, session, server=None, nav: str = ""):
+    def _page(self, title, body, session, server=None, nav: str = "", menu: str = ""):
         name = server.name if server is not None else self._home_name()
-        return page(title, body, session, self.config.secret, name, nav)
+        return page(title, body, session, self.config.secret, name, nav, menu)
 
     def _login_page(self):
         name = self._home_name()
@@ -1536,11 +1576,18 @@ class WebApp:
             raise web.HTTPNotFound()
         csrf = csrf_token(self.config.secret, session)
         labels = dict(TABS)
-        nav, sub, group = [], "", ""
+        nav, menu, sub, group = [], [], "", ""
         for key, label, pages in NAV:
             here = name == key or name in pages
             nav.append(f'<a href="/s/{server.id}/{pages[0] if pages else key}"'
                        f'{' class="active" aria-current="page"' if here else ""}>{e(label)}</a>')
+            if pages:       # the phone menu: a section heading, then its sub tabs
+                menu.append(f'<details class="mgrp"{" open" if here else ""}><summary>{e(label)}</summary>' + "".join(
+                    f'<a href="/s/{server.id}/{p}"{' class="active" aria-current="page"' if p == name else ""}>'
+                    f'{e(labels[p])}</a>' for p in pages) + "</details>")
+            else:
+                menu.append(f'<a class="mtop{" active" if here else ""}" href="/s/{server.id}/{key}"'
+                            f'{' aria-current="page"' if here else ""}>{e(label)}</a>')
             if here and pages:
                 group = label
                 sub = '<nav class="subtabs" aria-label="' + e(label) + '">' + "".join(
@@ -1565,7 +1612,7 @@ class WebApp:
             parts[0] = parts[0].replace("<h1>{title}</h1>", f"<h1>{e(labels[name])}{qtip(tip) if tip else ''}</h1>")
         parts.append(out)
         title = f"{labels[name]} · {group}" if group and group != labels[name] else labels[name]
-        return self._page(title, "".join(parts), session, server, nav)
+        return self._page(title, "".join(parts), session, server, nav, "".join(menu))
 
     def settings_form(self, server, section: str, settings, csrf: str, member=None, button: str = "Save",
                       tips: bool = False) -> str:
