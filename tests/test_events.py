@@ -48,7 +48,7 @@ def test_reminders_and_window():
 
 
 def test_poll_options_remembered_first_then_most_suggested():
-    remembered = [{"game_key": "minecraft", "name": "Minecraft", "plays": 3}]
+    remembered = [{"game_key": "minecraft", "name": "Minecraft", "plays": 3, "last_played": "2026-12-11"}]
     sugg = [{"game_key": "amongus", "name": "Among Us"}, {"game_key": "lethal", "name": "Lethal"},
             {"game_key": "lethal", "name": "Lethal"}, {"game_key": "minecraft", "name": "Minecraft"}]
     names = [o.name for o in rules.poll_options(remembered, sugg, 10, 2, True)]
@@ -354,7 +354,12 @@ def test_events_tab_create_render_and_save():
                                                                 "name": "Minecraft"}, allow_redirects=False)
         assert (await bot.db.get_event_game(sid, "minecraft"))["name"] == "Minecraft"
         page = await (await client.get(f"/s/{sid}/events_settings")).text()
-        assert "New Event Defaults" in page and "Default Times" in page and "Minecraft" in page
+        assert "New Event Defaults" in page and "Default Times" in page
+        games = await (await client.get(f"/s/{sid}/events_games")).text()
+        assert "Not remembered yet" in games and "Minecraft" in games
+        await bot.db.add_game_play(sid, "minecraft", "Minecraft", "2026-12-19")
+        games = await (await client.get(f"/s/{sid}/events_games")).text()
+        assert "Recent winner" in games and "Not remembered yet" not in games
         resp = await client.post(f"/s/{sid}/events/delete", data={"csrf": csrf, "event": str(eid)},
                                  allow_redirects=False)
         assert await bot.db.list_events(sid) == []
@@ -448,3 +453,22 @@ def test_suggestions_and_poll_in_minutes():
         await cog.tick(guild, START - timedelta(minutes=89))
         assert (await bot.db.get_event_date(row["id"]))["poll_message_id"]
     run(go())
+
+
+# ---- remembered games: at most half the poll, 2 recent winners then random (Thunder, 2026-12-18) ---------------
+def test_remembered_games_take_at_most_half():
+    import random
+    games = [{"game_key": f"g{i}", "name": f"Game {i}", "plays": 3, "last_played": f"2026-11-{10 + i:02d}"}
+             for i in range(8)]
+    games.append({"game_key": "rare", "name": "Rare", "plays": 1, "last_played": "2026-12-12"})    # not remembered
+    sugg = [{"game_key": f"s{i}", "name": f"Sugg {i}"} for i in range(10)]
+    for seed in range(20):
+        opts = rules.poll_options(games, sugg, 10, 2, True, rng=random.Random(seed))
+        picked = [o for o in opts if o.remembered]
+        assert len(opts) == 10 and len(picked) == 5
+        assert [o.name for o in picked[:2]] == ["Game 7", "Game 6"]        # the two most recent winners
+        assert "Rare" not in [o.name for o in picked]
+    seen = {o.name for seed in range(20)
+            for o in rules.poll_options(games, sugg, 10, 2, True, rng=random.Random(seed))[2:5]}
+    assert len(seen) > 3                                                  # the rest are random
+    assert len([o for o in rules.poll_options(games, [], 7, 2, True) if o.remembered]) == 3      # 7 // 2

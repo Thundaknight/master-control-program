@@ -562,12 +562,13 @@ def event_form(server, ev: dict, reminders: list, csrf: str, settings) -> str:
                  + field("Suggestions close", "The suggestions post opens with the signup and pings the event's role.",
                          unit_pick("suggest_close_hours", ev["suggest_close_hours"], "suggest_close_unit",
                                    ev["suggest_close_unit"], "before", rules.UNITS, 1))
-                 + field("Poll ends", "Remembered games go on first, then the most suggested.",
+                 + field("Poll ends", "The winner is posted when the poll ends.",
                          unit_pick("poll_end_hours", ev["poll_end_hours"], "poll_end_unit", ev["poll_end_unit"],
                                    "before", rules.UNITS))
                  + field("Poll answers", "Discord allows up to 10.", num("poll_answers", ev["poll_answers"], "answers", 2, 10, 80))
                  + field("Use remembered games",
-                         f'Games played {settings["event_remember_plays"]} or more times are added automatically.',
+                         f'Up to half the poll comes from games that won {settings["event_remember_plays"]} or more polls: the 2 '
+                         'most recent winners, then random ones. The rest are the most suggested. See Events > Games.',
                          tog("poll_remembered", ev["poll_remembered"]))
                  + '<button type="button" class="warn sm rmpoll">Remove poll</button></div></div>')
     buttons = ('<button>Save event</button>' if ev["id"] else '<button>Create event</button>')
@@ -767,33 +768,58 @@ async def settings_page(app, server, csrf, request) -> str:
                      num("event_window_minutes", s["event_window_minutes"], "minutes", 1, 180))
              + field("Who can delay", "", select("event_delay_who", [("signed", "Anyone signed up, and admins"),
                                                                      ("admins", "Admins only")], s["event_delay_who"]))
-             + field("Remember a game after", "Remembered games go on every poll.",
-                     num("event_remember_plays", s["event_remember_plays"], "plays", 1, 100, 80))
+             + field("Remember a game after", "Remembered games fill up to half of each poll. See Events > Games.",
+                     num("event_remember_plays", s["event_remember_plays"], "poll wins", 1, 100, 80))
              + field("Poll answers", "Discord allows up to 10.",
                      num("event_poll_answers", s["event_poll_answers"], "answers", 2, 10, 80)))
-    games = await db.event_games(server.id)
-    grows = []
-    for g in games:
-        remembered = g["plays"] >= s["event_remember_plays"]
-        need = s["event_remember_plays"] - g["plays"]
-        tag = ('<span class="tag">On every poll</span>' if remembered else
-               f'<span class="tag off">{need} more play{"s" if need != 1 else ""}</span>')
-        form = (f'<form class="inline" method="post" action="/s/{server.id}/events/game">'
-                f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="game" value="{e(g["game_key"])}">'
-                f'<input class="text" name="name" value="{e(g["name"])}" aria-label="New name or game to merge into" '
-                'style="min-width:0;width:190px"><button class="plain sm" name="action" value="rename">Rename or merge</button>'
-                '<button class="warn sm" name="action" value="forget">Forget</button></form>')
-        grows.append(f'<tr><td><b>{e(g["name"])}</b></td><td class="n">{g["plays"]}</td>'
-                     f'<td>{e(g["last_played"] or "—")}</td><td>{tag}</td><td>{form}</td></tr>')
-    gbody = "".join(grows) or '<tr><td colspan="5" class="muted">No games yet. Poll winners show up here.</td></tr>'
     return ('<div class="evset"><h2 style="margin-top:0">Event defaults'
             + qtip("Used for new events. Each event can change these on its own page.") + "</h2>"
             f'<form class="settings two" method="post" action="/s/{server.id}/events/settings">'
             f'<input type="hidden" name="csrf" value="{csrf}"><div class="col">{left}</div><div class="col">{right}</div>'
-            '<button>Save settings</button></form>'
-            '<h2>Game memory' + qtip("Every poll winner adds a play. Typing another game's name merges the two.") + "</h2>"
-            '<table><thead><tr><th>Game</th><th class="n">Plays</th><th>Last played</th><th>Poll</th><th></th></tr></thead>'
-            f'<tbody>{gbody}</tbody></table></div>')
+            '<button>Save settings</button></form></div>')
+
+
+# ---- Games ----------------------------------------------------------------------------------------------------------
+def game_row(server, g, csrf: str, extra: str) -> str:
+    form = (f'<form class="inline" method="post" action="/s/{server.id}/events/game">'
+            f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="game" value="{e(g["game_key"])}">'
+            f'<input class="text" name="name" value="{e(g["name"])}" aria-label="New name or game to merge into" '
+            'style="min-width:0;width:190px"><button class="plain sm" name="action" value="rename">Rename or merge</button>'
+            '<button class="warn sm" name="action" value="forget">Forget</button></form>')
+    return (f'<tr><td><b>{e(g["name"])}</b></td><td class="n">{g["plays"]}</td>'
+            f'<td>{e(g["last_played"] or "—")}</td><td>{extra}</td><td>{form}</td></tr>')
+
+
+async def games_page(app, server, csrf, request) -> str:
+    """Events > Games (Thunder, 2026-12-18): the remembered games, which polls draw on, and the ones on their way."""
+    db = app.bot.db
+    s = await db.get_settings(server.id)
+    need = s["event_remember_plays"]
+    games = list(await db.event_games(server.id))
+    remembered = [g for g in games if g["plays"] >= need]
+    remembered.sort(key=lambda g: (g["last_played"] or "", g["plays"], g["name"].casefold()), reverse=True)
+    others = [g for g in games if g["plays"] < need]
+    rows = []
+    for i, g in enumerate(remembered):
+        tag = ('<span class="tag">Recent winner: always on</span>' if i < rules.RECENT_WINNERS
+               else '<span class="tag off">Random pick</span>')
+        rows.append(game_row(server, g, csrf, tag))
+    body = "".join(rows) or (f'<tr><td colspan="5" class="muted">No remembered games yet. A game is remembered once it '
+                             f'wins {need} poll{"s" if need != 1 else ""}.</td></tr>')
+    head = ('<table><thead><tr><th>Game</th><th class="n">Wins</th><th>Last won</th><th>On the poll</th><th></th></tr>'
+            '</thead><tbody>')
+    out = ('<h2 style="margin-top:0">Remembered games'
+           + qtip(f"Games that won {need} or more polls (change it in Events > Settings). An event with Use remembered "
+                  "games on fills up to half its poll with them: the 2 that won most recently, then random ones from "
+                  "the rest. Typing another game's name merges the two.") + "</h2>" + head + body + "</tbody></table>")
+    if others:
+        rows = []
+        for g in others:
+            left = need - g["plays"]
+            rows.append(game_row(server, g, csrf, f'<span class="tag off">{left} more win{"s" if left != 1 else ""}</span>'))
+        out += ('<h2>Not remembered yet' + qtip("Poll winners that haven't won often enough to be remembered.") + "</h2>"
+                + head.replace("On the poll", "Remembered after") + "".join(rows) + "</tbody></table>")
+    return out
 
 
 # ---- saving -----------------------------------------------------------------------------------------------------------
@@ -1001,14 +1027,14 @@ async def game_action(app, request) -> web.StreamResponse:
     key = str(form.get("game", ""))
     game = await db.get_event_game(server.id, key)
     if game is None:
-        raise app._back(server, "events_settings", "That game is gone.", bad=True)
+        raise app._back(server, "events_games", "That game is gone.", bad=True)
     if form.get("action") == "forget":
         await db.forget_event_game(server.id, key)
         await app.log(server, member, "Event game forgotten", game["name"])
-        raise app._back(server, "events_settings", f"Forgot {game['name']}.")
+        raise app._back(server, "events_games", f"Forgot {game['name']}.")
     name = rules.clean_game(str(form.get("name", "")))
     if not rules.game_key(name):
-        raise app._back(server, "events_settings", "Type a name.", bad=True)
+        raise app._back(server, "events_games", "Type a name.", bad=True)
     new_key = rules.game_key(name)
     other = await db.get_event_game(server.id, new_key)
     if other is not None and new_key != key:
@@ -1016,7 +1042,7 @@ async def game_action(app, request) -> web.StreamResponse:
     await db.rename_event_game(server.id, key, new_key, name)
     merged = other is not None and new_key != key
     await app.log(server, member, "Event game merged" if merged else "Event game renamed", game["name"], name)
-    raise app._back(server, "events_settings", f"Merged {game['name']} into {name}." if merged
+    raise app._back(server, "events_games", f"Merged {game['name']} into {name}." if merged
                     else f"Renamed {game['name']} to {name}.")
 
 

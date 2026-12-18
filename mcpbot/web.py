@@ -80,13 +80,14 @@ TABS = (("dashboard", "Dashboard"), ("stats", "Overview"), ("stats_messages", "M
         ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("glitch", "Glitch Hunt"), ("surge", "Energy Surge"),
         ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("welcome", "Welcome"), ("status", "Bot status"), ("rewards", "Rewards"),
         ("settings", "General"), ("audit", "Audit log"),
-        ("events_calendar", "Calendar"), ("events", "Events"), ("events_settings", "Settings"))
+        ("events_calendar", "Calendar"), ("events", "Events"), ("events_games", "Games"),
+        ("events_settings", "Settings"))
 # The top bar: (key, label, pages under it). A group's link opens its first page, which shows a sub tab bar.
 NAV = (("dashboard", "Dashboard", ()),
        ("stats", "Stats", ("stats", "stats_messages", "stats_voice", "stats_media", "stats_emoji", "stats_channels",
                            "stats_members")),
        ("members", "Members", ()), ("games", "Games", ("game", "glitch", "surge", "heist", "recognizer", "trivia")),
-       ("events", "Events", ("events_calendar", "events", "events_settings")),
+       ("events", "Events", ("events_calendar", "events", "events_games", "events_settings")),
        ("config", "Settings", ("ranks", "activity", "telemetry", "welcome", "status", "rewards", "settings")),
        ("audit", "Audit log", ()))
 
@@ -2341,6 +2342,9 @@ class WebApp:
 
     async def tab_events(self, server, member, csrf, request) -> str:
         return await webevents.events_page(self, server, csrf, request)
+
+    async def tab_events_games(self, server, member, csrf, request) -> str:
+        return await webevents.games_page(self, server, csrf, request)
 
     async def tab_events_settings(self, server, member, csrf, request) -> str:
         return await webevents.settings_page(self, server, csrf, request)
