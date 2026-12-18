@@ -251,8 +251,14 @@ class Events(commands.Cog):
         await self.setup_date(guild, event, row, now)
         return await db.get_event_date(date_id)
 
+    def signup_open(self, event, row, now: datetime) -> bool:
+        """Whether the date's signup time has come (its Discord event, signup and suggestions posts go up then)."""
+        return rules.signup_open(rules.date_start(row), event["signup_open_amount"], event["signup_open_unit"], now)
+
     async def setup_date(self, guild, event, row, now: datetime) -> None:
-        """Make the Discord event and the first posts for a new date."""
+        """Make the Discord event and the first posts for a new date, once its signup time has come."""
+        if not self.signup_open(event, row, now):
+            return
         await self.ensure_discord_event(guild, event, row, now)
         row = await self.bot.db.get_event_date(row["id"])
         if event["signup_enabled"]:
@@ -264,9 +270,13 @@ class Events(commands.Cog):
     async def run_scheduled(self, guild, event, row, settings, now: datetime) -> None:
         db = self.bot.db
         start = rules.date_start(row)
-        if not row["discord_event_id"] and start > now:
+        opened = self.signup_open(event, row, now)
+        if opened and not row["discord_event_id"] and start > now:
             await self.ensure_discord_event(guild, event, row, now)
-        if event["poll_enabled"]:
+        if opened and event["signup_enabled"] and not row["signup_message_id"] and start > now:
+            row = await db.get_event_date(row["id"])
+            await self.post_signup(guild, event, row)
+        if event["poll_enabled"] and opened:
             row = await db.get_event_date(row["id"])
             if not row["suggest_message_id"] and not row["poll_message_id"] and \
                     now < rules.suggestions_close(start, event["suggest_close_hours"]):
@@ -335,7 +345,8 @@ class Events(commands.Cog):
     async def ensure_discord_event(self, guild, event, row, now: datetime) -> None:
         start = rules.date_start(row)
         voice = guild.get_channel(event["voice_channel_id"]) if event["voice_channel_id"] else None
-        if row["discord_event_id"] or voice is None or start <= now + timedelta(minutes=1):
+        if row["discord_event_id"] or voice is None or start <= now + timedelta(minutes=1) \
+                or not self.signup_open(event, row, now):
             return
         try:
             ev = await guild.create_scheduled_event(

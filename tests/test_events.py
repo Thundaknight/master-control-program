@@ -358,3 +358,66 @@ def test_events_tab_create_render_and_save():
         assert await bot.db.list_events(sid) == []
         await client.close()
     run(go())
+
+
+# ---- signup start time and post text before an event exists (Thunder, 2026-12-18) ---------------------------------
+def test_signup_opens_rules():
+    assert rules.signup_opens(START, 0, "days") is None
+    assert rules.signup_opens(START, 2, "days") == START - timedelta(days=2)
+    assert rules.signup_open(START, 3, "hours", START - timedelta(hours=3))
+    assert not rules.signup_open(START, 3, "hours", START - timedelta(hours=4))
+    assert rules.check_event({"name": "x", "repeat": "weekly", "length_minutes": 60, "poll_enabled": 1,
+                              "suggest_close_hours": 24, "signup_open_amount": 12, "signup_open_unit": "hours"})
+
+
+def test_signup_waits_for_its_start_time():
+    async def go():
+        bot, guild, cog, plan, voice = await setup_guild()
+        eid = await make_event(bot, guild, signup_open_amount=2, signup_open_unit="days")
+        await cog.tick(guild, START - timedelta(days=5))
+        row = await bot.db.open_event_date(eid)
+        assert row is not None and not row["signup_message_id"] and not row["discord_event_id"]
+        assert plan.posts == [] and guild.scheduled == {}
+        await cog.tick(guild, START - timedelta(days=2))
+        row = await bot.db.get_event_date(row["id"])
+        assert row["signup_message_id"] and row["discord_event_id"] in guild.scheduled
+        await cog.tick(guild, START - timedelta(days=1))
+        assert len(plan.posts) == 1
+    run(go())
+
+
+def test_new_event_saves_post_text_and_signup_time():
+    from tests.test_web import client_for, patch_roles
+
+    async def go():
+        bot, guild, client, csrf = await client_for()
+        patch_roles(guild)
+        guild.get_role = guild.roles.get
+        guild.add_channel(Voice(60, "Game Night VC"))
+        sid = guild.id
+        page = await (await client.get(f"/s/{sid}/events?event=new")).text()
+        assert 'data-kind="ev_signup"' in page and "Saved with the event" in page and "Signup start time" in page
+        resp = await client.post(f"/s/{sid}/events/posttext/preview",
+                                 data={"csrf": csrf, "event": "new", "kind": "ev_signup", "text": "# Hi {name}"})
+        assert "Hi New event" in (await resp.json())["html"]
+        day = (grid.local_day() + timedelta(days=3)).isoformat()
+        form = {"csrf": csrf, "event": "new", "name": "Game night", "planning_channel_id": "50",
+                "voice_channel_id": "60", "first_date": day, "start_time": "19:00", "length_hours": "3",
+                "repeat": "weekly", "signup_enabled": "1", "signup_open_amount": "2", "signup_open_unit": "days",
+                "post_ev_signup": "# Hi {oops}"}
+        resp = await client.post(f"/s/{sid}/events/save", data=form, allow_redirects=False)
+        assert "err=" in resp.headers["Location"] and await bot.db.list_events(sid) == []
+        form["post_ev_signup"] = "# Join {name}"
+        form["post_ev_final"] = posttext.DEFAULTS["ev_final"]          # unchanged text isn't stored
+        resp = await client.post(f"/s/{sid}/events/save", data=form, allow_redirects=False)
+        assert "msg=" in resp.headers["Location"]
+        ev = (await bot.db.list_events(sid))[0]
+        assert ev["signup_open_amount"] == 2 and ev["signup_open_unit"] == "days"
+        assert await bot.db.event_post_texts(ev["id"]) == {"ev_signup": "# Join {name}"}
+        resp = await client.post(f"/s/{sid}/events/settings",
+                                 data={"csrf": csrf, "event_start_time": "19:00", "event_signup_amount": "3",
+                                       "event_signup_unit": "hours"}, allow_redirects=False)
+        s = await bot.db.get_settings(sid)
+        assert s["event_signup_amount"] == 3 and s["event_signup_unit"] == "hours"
+        await client.close()
+    run(go())
