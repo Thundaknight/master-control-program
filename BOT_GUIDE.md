@@ -8,6 +8,15 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-18, Custom rewards:** a new **Custom** sub tab under Settings, Rewards lets admins make their own
+  shop rewards, each with its own button text (up to 40 characters), description (its line in the shop post),
+  cost in Cipher Shards (0 = free) and an on/off switch. New rewards start off. Up to 15 can be on at once (the
+  most a Discord post can hold alongside the built in rewards); they show after the built in rewards with a 🎟️.
+  MCP can't hand them out itself, so when a member buys one (with an optional note) it posts a request in the
+  audit channel, pinging the MCP admin role and the Administrator roles, with **Complete** and **Cancel**. The
+  Cipher Shards are only taken when an admin presses Complete, at the price the member saw. A member can have
+  one open request per reward. Without an audit channel custom rewards can't be bought. Completed ones are
+  announced in the announcement channel. Schema v29 (`custom_rewards`, `reward_requests`).
 - **2026-12-18, Energy Surge overcharge:** a new **Overcharge** switch (off by default) and **Overcharge bonus**
   (10) on the Energy Surge page. With it on, the Grid can go past the goal, and every further full goal adds the
   bonus times that level's number to everyone's payout: x1 = 10, x2 = 10 + 20 = 30, x3 = 10 + 20 + 30 = 60. For
@@ -612,7 +621,13 @@ the game channel otherwise. Every number below is a setting on its page under **
   hints don't lower the buyer's reward: it still uses the hints posted publicly.
 - **Gift Ciphers:** pick a member and type an amount. Each member can gift up to the daily limit in any
   24 hours.
-- Renames, mutes, shields and gifts are announced in the announcement channel (if set) and audit-logged.
+- **Custom rewards** (Settings, Rewards, Custom): rewards admins make, with their own button text,
+  description, cost and on/off switch (up to 15 on at once). Buying one sends a request to the audit channel
+  with Complete and Cancel; the admin gives the member the reward by hand, then presses Complete, which takes
+  the Cipher Shards. Cancel charges nothing. The member can add a short note for the admins. Needs an audit
+  channel.
+- Renames, mutes, shields, gifts and completed custom rewards are announced in the announcement channel (if
+  set) and audit-logged.
 
 ## Event planner
 
@@ -759,6 +774,8 @@ doesn't pick up changes).
 | A game didn't post today | Check the Days boxes on its page (Glitch Hunt, Recognizer Patrol) or the start or opening day (Energy Surge, Data Heist). |
 | `/rename` says it can't change the nickname | MCP needs Manage Nicknames and its role above the member's roles. Set an audit channel and those renames go to the admins instead. |
 | A name change request is in the audit channel | MCP couldn't change that nickname itself. Change it by hand (right-click the member, Edit Server Profile or Change Nickname), then press **Complete**. Complete says the buyer no longer has enough Cipher Shards: press **Cancel**. |
+| A custom reward says it can't be bought right now | Set an audit log channel on Settings, General. Custom reward requests go there. |
+| A reward request is in the audit channel | A member bought a custom reward. Give it to them, then press **Complete** (that takes the Cipher Shards). If Complete says they no longer have enough, or it can't be done, press **Cancel**. |
 | Mute says it needs Mute Members | Give MCP's role Mute Members in Server Settings, Roles. Admins and members above MCP's role can never be muted. |
 | A member is still server muted after their mute ended | They left voice before it ended. MCP unmutes them when they next join voice, or an admin can unmute them by hand. |
 | Shop buttons say "This interaction failed" | The bot was offline when pressed, or the post is from an old version: press Post shop again. |

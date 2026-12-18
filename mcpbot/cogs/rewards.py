@@ -12,6 +12,11 @@ mute every mute_buyer_hours; a muted member can't be muted again for mute_protec
 mutes too. Shield blocks new renames and mutes on its owner for shield_days. Gift moves Cipher Shards to another
 member, up to gift_daily_max a day per giver. Decrypt hint sells the next hint of today's round early, privately
 (the Decrypt cog does the work; bought hints don't lower the winner's reward).
+
+Custom rewards (Thunder, 2026-12-18) are made on the admin page with their own button text, description, cost and
+on/off switch. MCP can't carry them out, so buying one posts a request in the audit channel, pinging the admins,
+with Complete and Cancel (like name change requests). The Cipher Shards are only taken when an admin presses
+Complete. A member can have one open request per custom reward. With no audit channel set they can't be bought.
 """
 from __future__ import annotations
 
@@ -23,11 +28,13 @@ import discord
 from discord.ext import commands, tasks
 
 from .. import rewards
-from ..common import NO_PINGS, BotError, audit
+from ..common import NO_PINGS, BotError, audit, is_admin
+from .rename import admin_roles
 
 log = logging.getLogger("mcp")
 
 PREFIX = "mcp:shop:"
+REQUEST_ID = "mcp:rewardreq:"     # + done:<id> or cancel:<id>; works after a restart
 
 
 def utcnow() -> datetime:
@@ -42,8 +49,8 @@ def ts(at: datetime, style: str = "R") -> str:
     return f"<t:{int(at.timestamp())}:{style}>"
 
 
-def shop_embed(settings) -> discord.Embed:
-    title, description, fields, footer = rewards.shop_text(settings)
+def shop_embed(settings, custom=()) -> discord.Embed:
+    title, description, fields, footer = rewards.shop_text(settings, custom)
     embed = discord.Embed(title=title, description=description, colour=rewards.SHOP_COLOUR)
     for name, value in fields:
         embed.add_field(name=name, value=value, inline=False)
@@ -80,6 +87,69 @@ class ShopButton(discord.ui.Button):
             await reply(interaction, "⚠️ Something went wrong. Try again in a moment.")
 
 
+class CustomShopButton(discord.ui.DynamicItem[discord.ui.Button],
+                       template=r"mcp:shop:custom:(?P<id>[0-9]+)"):
+    """A custom reward's button on the shop post. Its id is in the custom_id, so it works after a restart."""
+
+    def __init__(self, reward_id: int, label: str = "Reward", emoji: Optional[str] = rewards.CUSTOM_EMOJI):
+        super().__init__(discord.ui.Button(label=label[:80], emoji=emoji, style=discord.ButtonStyle.secondary,
+                                           custom_id=f"{PREFIX}{rewards.CUSTOM_KEY}{reward_id}"))
+        self.reward_id = reward_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match):
+        return cls(int(match["id"]), item.label or "Reward", item.emoji)
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        cog = interaction.client.get_cog("Rewards")
+        try:
+            if cog is None:
+                raise BotError("The shop isn't available right now.")
+            await cog.press_custom(interaction, self.reward_id)
+        except BotError as exc:
+            await reply(interaction, f"⚠️ {exc}")
+        except Exception:
+            log.exception("Custom reward %s failed", self.reward_id)
+            await reply(interaction, "⚠️ Something went wrong. Try again in a moment.")
+
+
+class RewardRequestButton(discord.ui.DynamicItem[discord.ui.Button],
+                          template=r"mcp:rewardreq:(?P<action>done|cancel):(?P<id>[0-9]+)"):
+    """Complete or Cancel on a custom reward request in the audit channel."""
+
+    def __init__(self, action: str, request_id: int):
+        done = action == "done"
+        super().__init__(discord.ui.Button(
+            label="Complete" if done else "Cancel", emoji="✅" if done else None,
+            style=discord.ButtonStyle.success if done else discord.ButtonStyle.secondary,
+            custom_id=f"{REQUEST_ID}{action}:{request_id}"))
+        self.action, self.request_id = action, request_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item: discord.ui.Button, match):
+        return cls(match["action"], int(match["id"]))
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        cog = interaction.client.get_cog("Rewards")
+        try:
+            if cog is None:
+                raise BotError("The shop isn't available right now.")
+            text = await cog.press_request(interaction, self.request_id, self.action)
+        except BotError as exc:
+            text = f"⚠️ {exc}"
+        except Exception:
+            log.exception("Reward request %s failed", self.request_id)
+            text = "⚠️ Something went wrong. Try again in a moment."
+        await reply(interaction, text)
+
+
+def request_view(request_id: int) -> discord.ui.View:
+    view = discord.ui.View(timeout=None)
+    view.add_item(RewardRequestButton("done", request_id))
+    view.add_item(RewardRequestButton("cancel", request_id))
+    return view
+
+
 class ShopView(discord.ui.View):
     """The shop's buttons. Registered once with every button so any of them works after a restart; each post
     shows only the rewards on sale."""
@@ -92,7 +162,11 @@ class ShopView(discord.ui.View):
                           "gift_enabled": 1, "hint_enabled": 1}
             items = rewards.on_sale(everything)
         for item in items:
-            self.add_item(ShopButton(cog, item.key, item.label, item.emoji))
+            reward_id = rewards.custom_id(item.key)
+            if reward_id is not None:
+                self.add_item(CustomShopButton(reward_id, item.label, item.emoji))
+            else:
+                self.add_item(ShopButton(cog, item.key, item.label, item.emoji))
 
 
 class PickView(discord.ui.View):
@@ -168,6 +242,28 @@ class GiftModal(discord.ui.Modal, title="Gift Ciphers"):
         await interaction.followup.send(text, ephemeral=True, allowed_mentions=NO_PINGS)
 
 
+class CustomModal(discord.ui.Modal):
+    """Buying a custom reward: an optional note for the admins, then Submit sends the request."""
+
+    def __init__(self, cog: "Rewards", reward):
+        super().__init__(title=f"Buy {reward['label']}"[:45])
+        self.cog, self.reward_id = cog, reward["id"]
+        price = rewards.ciphers(reward["cost"]) if reward["cost"] else "Free"
+        self.note = discord.ui.TextInput(label="Note for the admins (optional)", required=False,
+                                         max_length=rewards.NOTE_MAX, style=discord.TextStyle.paragraph,
+                                         placeholder=f"{price}, taken when an admin completes it."[:100])
+        self.add_item(self.note)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            text = await self.cog.request_custom(interaction.guild, interaction.user, self.reward_id,
+                                                 self.note.value or "")
+        except BotError as exc:
+            text = f"⚠️ {exc}"
+        await interaction.followup.send(text, ephemeral=True, allowed_mentions=NO_PINGS)
+
+
 class ConfirmShield(discord.ui.View):
     def __init__(self, cog: "Rewards"):
         super().__init__(timeout=120)
@@ -213,6 +309,7 @@ class Rewards(commands.Cog):
 
     async def cog_load(self) -> None:
         self.bot.add_view(self.view)
+        self.bot.add_dynamic_items(CustomShopButton, RewardRequestButton)
         self.unmuter.start()
 
     async def cog_unload(self) -> None:
@@ -226,8 +323,8 @@ class Rewards(commands.Cog):
         return cog
 
     # ---- the shop post --------------------------------------------------------------------------
-    def shop_view(self, settings) -> Optional[ShopView]:
-        items = rewards.on_sale(settings)
+    def shop_view(self, settings, custom=()) -> Optional[ShopView]:
+        items = rewards.on_sale(settings, custom)
         return ShopView(self, items) if items else None
 
     async def post_shop(self, guild: discord.Guild) -> str:
@@ -237,7 +334,8 @@ class Rewards(commands.Cog):
         channel = guild.get_channel(settings["shop_channel_id"]) if settings["shop_channel_id"] else None
         if channel is None:
             raise BotError("Pick a shop channel first.")
-        embed, view = shop_embed(settings), self.shop_view(settings)
+        custom = await db.custom_rewards(guild.id, enabled_only=True)
+        embed, view = shop_embed(settings, custom), self.shop_view(settings, custom)
         old = await self.find_post(guild, settings)
         if old is not None and old.channel.id == channel.id:
             await old.edit(embed=embed, view=view)
@@ -270,8 +368,9 @@ class Rewards(commands.Cog):
         message = await self.find_post(guild, settings)
         if message is None:
             return None
+        custom = await self.bot.db.custom_rewards(guild.id, enabled_only=True)
         try:
-            await message.edit(embed=shop_embed(settings), view=self.shop_view(settings))
+            await message.edit(embed=shop_embed(settings, custom), view=self.shop_view(settings, custom))
         except discord.HTTPException as exc:
             log.warning("Couldn't update the shop post: %s", exc)
             return None
@@ -286,7 +385,8 @@ class Rewards(commands.Cog):
         if key == "balance":
             row = await self.bot.db.get_member(guild.id, interaction.user.id)
             have = row["cipher_shards"] if row else 0
-            items = [r for r in rewards.on_sale(settings) if r.cost]
+            custom = await self.bot.db.custom_rewards(guild.id, enabled_only=True)
+            items = [r for r in rewards.on_sale(settings, custom) if r.cost]
             can = [f"{r.emoji} {r.title}" for r in items if r.cost <= have]
             more = f" You can afford: {', '.join(can)}." if can else ""
             await reply(interaction, f"💠 You have **{rewards.ciphers(have)}**.{more}")
@@ -333,6 +433,113 @@ class Rewards(commands.Cog):
         else:
             raise BotError("That reward isn't on sale.")
         await interaction.response.send_message(text, view=PickView(self, key), ephemeral=True)
+
+    # ---- custom rewards (an admin hands them out) -------------------------------------------------
+    async def custom_checks(self, guild: discord.Guild, member, reward_id: int):
+        """The custom reward row, if this member can buy it now."""
+        db = self.bot.db
+        reward = await db.get_custom_reward(reward_id)
+        if reward is None or reward["server_id"] != guild.id or not reward["enabled"]:
+            raise BotError("That reward isn't on sale any more.")
+        on_sale = await db.custom_rewards(guild.id, enabled_only=True)
+        if reward_id not in [r["id"] for r in on_sale[:rewards.MAX_CUSTOM_ON_SALE]]:
+            raise BotError("That reward isn't on sale any more.")
+        settings = await db.get_settings(guild.id)
+        if not (settings["audit_channel_id"] and guild.get_channel(settings["audit_channel_id"])):
+            raise BotError("This reward can't be bought right now: the admins haven't set an audit channel.")
+        if await db.open_reward_request(guild.id, member.id, reward_id):
+            raise BotError(f"You already asked for **{discord.utils.escape_markdown(reward['label'])}**. "
+                           "Wait for an admin to finish it.")
+        row = await db.get_member(guild.id, member.id)
+        have = row["cipher_shards"] if row else 0
+        if have < reward["cost"]:
+            raise BotError(f"That costs **{rewards.ciphers(reward['cost'])}** and you have **{rewards.ciphers(have)}**.")
+        return reward
+
+    async def press_custom(self, interaction: discord.Interaction, reward_id: int) -> None:
+        if interaction.guild is None:
+            raise BotError("The shop only works in the server.")
+        reward = await self.custom_checks(interaction.guild, interaction.user, reward_id)
+        await interaction.response.send_modal(CustomModal(self, reward))
+
+    async def request_custom(self, guild: discord.Guild, member, reward_id: int, note: str = "") -> str:
+        """Send the admins a request for a custom reward. Nothing is charged until they press Complete."""
+        db = self.bot.db
+        reward = await self.custom_checks(guild, member, reward_id)
+        settings = await db.get_settings(guild.id)
+        channel = guild.get_channel(settings["audit_channel_id"])
+        note = " ".join(note.split())[:rewards.NOTE_MAX]
+        request_id = await db.add_reward_request(guild.id, reward_id, reward["label"], reward["cost"], member.id, note)
+        request = await db.get_reward_request(request_id)
+        roles = admin_roles(guild, settings)
+        pings = " ".join(r.mention for r in roles) or f"<@{guild.owner_id}>"
+        try:
+            message = await channel.send(
+                f"{pings} a reward needs an admin.", embed=self.request_embed(request), view=request_view(request_id),
+                allowed_mentions=discord.AllowedMentions(everyone=False, users=not roles, roles=roles))
+        except discord.HTTPException as exc:
+            log.warning("Could not post a reward request: %s", exc)
+            await db.resolve_reward_request(request_id, "cancelled", 0)
+            raise BotError("I couldn't reach the admins, so nothing was bought. Try again later.") from None
+        if message is not None:
+            await db.set_reward_request_message(request_id, message.channel.id, message.id)
+        await db.add_audit(guild.id, member.id, "Custom reward requested", reward["label"],
+                           f"{reward['cost']} Cipher Shards when completed")
+        price = f"**{rewards.ciphers(reward['cost'])}** are" if reward["cost"] else "Nothing is"
+        return (f"{rewards.CUSTOM_EMOJI} Sent to the admins. {price} taken from you when an admin completes "
+                "it.")
+
+    @staticmethod
+    def request_embed(request, status: str = "", by: Optional[int] = None) -> discord.Embed:
+        label, cost, buyer = discord.utils.escape_markdown(request["label"]), request["cost"], request["buyer_id"]
+        price = f"That takes **{cost}** Cipher Shards from <@{buyer}>." if cost else "It's free."
+        text = (f"<@{buyer}> bought **{label}**.\nGive it to them, then press **Complete**. {price} "
+                "Press **Cancel** if it can't be done; nothing is charged.")
+        colour = {"done": 0x2ECC71, "cancelled": 0x7F8C8D}.get(status, 0xFFB000)
+        embed = discord.Embed(title=f"{rewards.CUSTOM_EMOJI} Reward needs an admin", description=text, colour=colour,
+                              timestamp=discord.utils.utcnow())
+        if request["note"]:
+            embed.add_field(name="Their note", value=discord.utils.escape_markdown(request["note"])[:1024],
+                            inline=False)
+        if status:
+            embed.add_field(name="Completed by" if status == "done" else "Cancelled by", value=f"<@{by}>")
+        embed.set_footer(text=f"Reward request {request['id']}")
+        return embed
+
+    async def press_request(self, interaction: discord.Interaction, request_id: int, action: str) -> str:
+        guild, admin = interaction.guild, interaction.user
+        if guild is None or not await is_admin(self.bot, admin):
+            raise BotError("Only Grid administrators can complete reward requests.")
+        db = self.bot.db
+        request = await db.get_reward_request(request_id)
+        if request is None or request["server_id"] != guild.id or request["status"] != "open":
+            raise BotError("That request has already been handled.")
+        status = "done" if action == "done" else "cancelled"
+        if not await db.resolve_reward_request(request_id, status, admin.id):
+            raise BotError("That request has already been handled.")
+        buyer, cost, label = request["buyer_id"], request["cost"], request["label"]
+        if status == "done":
+            if cost and await db.change_shards(guild.id, buyer, -cost, f"reward {label}"[:100]) < 0:
+                await db.reopen_reward_request(request_id)
+                raise BotError(f"<@{buyer}> doesn't have **{cost}** Cipher Shards any more. Cancel the request "
+                               "instead.")
+            await db.add_audit(guild.id, admin.id, "Custom reward completed", f"<@{buyer}>",
+                               f"{label}, {cost} Cipher Shards")
+            settings = await db.get_settings(guild.id)
+            await self.announce(guild, settings, f"{rewards.CUSTOM_EMOJI} <@{buyer}> bought "
+                                                 f"**{discord.utils.escape_markdown(label)}**.")
+            text = f"Done. {cost} Cipher Shards taken from <@{buyer}>." if cost else "Done. It was free."
+        else:
+            await db.add_audit(guild.id, admin.id, "Custom reward cancelled", f"<@{buyer}>",
+                               f"{label}, nothing charged")
+            text = "Cancelled. Nothing was charged."
+        message = getattr(interaction, "message", None)
+        if message is not None:
+            try:
+                await message.edit(embed=self.request_embed(request, status, admin.id), view=None)
+            except discord.HTTPException as exc:
+                log.warning("Could not update reward request %s: %s", request_id, exc)
+        return text
 
     # ---- shields --------------------------------------------------------------------------------
     async def shield_checks(self, guild: discord.Guild, member, settings) -> None:

@@ -18,7 +18,8 @@ TAGS: dict[str, tuple[str, int, str]] = {
     "settings": ("Settings", 90, "Game, Telemetry, Welcome, Bot status and Rewards settings, post texts, word "
                                  "lists and the name filter"),
     "games": ("Games", 90, "Rounds and spawns started or reopened by hand"),
-    "rewards": ("Rewards", 90, "Renames (and name change requests), mutes, shields, gifts, bought hints and the shop post"),
+    "rewards": ("Rewards", 90, "Renames (and name change requests), mutes, shields, gifts, bought hints, custom reward "
+                               "requests and the shop post"),
     "events": ("Events", 90, "Events created, changed or deleted, event dates and event settings"),
     "other": ("Other", 90, "Anything not covered above"),
 }
@@ -35,6 +36,7 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"^rank|^upkeep|^sync|^promotion|demotion", "ranks"),
     (r"^event", "events"),
     (r"started by hand|reopened by hand|spawned by hand|opened by hand", "games"),
+    (r"^custom reward", "rewards"),
     (r"reward$|^rename (prices|immune role|ai check)$|^settings changed: reward", "settings"),
     (r"^rename|^name change|^mute$|^shield$|^gift$|hint bought|shop posted|bought", "rewards"),
     (r"^settings changed|^post text|^telemetry|^welcome|^sector watch|^status|^name filter|channel|word (added|removed)"
