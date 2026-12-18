@@ -52,6 +52,40 @@ def hours_text(hours: int) -> str:
     return f"{hours} hour{'' if hours == 1 else 's'}"
 
 
+# Rank limits (Thunder, 2026-12-18): a reward can be limited to some ranks. Stored as "2,3,5"; empty = every rank.
+RANK_LIMITED = {"rename": "rename_ranks", "mute": "mute_ranks", "shield": "shield_ranks", "hint": "hint_ranks",
+                "gift": "gift_ranks"}
+
+
+def parse_ranks(text) -> set[int]:
+    return {int(p) for p in str(text or "").replace(" ", "").split(",") if p.isdigit() and int(p) > 0}
+
+
+def store_ranks(ranks) -> str:
+    return ",".join(str(n) for n in sorted(set(ranks)))
+
+
+def rank_list(ranks, rank_roles: Optional[dict] = None) -> str:
+    """Ranks as people read them: role mentions where the rank has a role (an embed shows the live role name
+    and doesn't ping), else "Rank 3". Joined with commas and "or"."""
+    rank_roles = rank_roles or {}
+    names = [f"<@&{rank_roles[n]}>" if rank_roles.get(n) else f"Rank {n}" for n in sorted(ranks)]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
+
+
+def rank_problem(allowed_text, member_rank: int, rank_roles: Optional[dict] = None) -> Optional[str]:
+    """Why a member of this rank can't buy a reward limited to `allowed_text`, or None."""
+    allowed = parse_ranks(allowed_text)
+    if not allowed or member_rank in allowed:
+        return None
+    return f"That reward is only for {rank_list(allowed, rank_roles)}."
+
+
+def limit_line(allowed_text, rank_roles: Optional[dict] = None) -> str:
+    allowed = parse_ranks(allowed_text)
+    return f" Only for {rank_list(allowed, rank_roles)}." if allowed else ""
+
+
 def custom_problem(label: str, description: str, cost) -> Optional[str]:
     """Why a custom reward can't be saved, or None. `label` and `description` are already trimmed."""
     if not label:
@@ -159,11 +193,19 @@ def content_problem(field: dict, filename: str, head: bytes) -> Optional[str]:
     return None
 
 
-def custom_items(rows) -> list[Reward]:
+def custom_items(rows, rank_roles: Optional[dict] = None) -> list[Reward]:
     """Custom rewards that are switched on, oldest first, at most MAX_CUSTOM_ON_SALE."""
     items = [Reward(f"{CUSTOM_KEY}{r['id']}", CUSTOM_EMOJI, r["label"], r["label"],
-                    r["description"] or "Ask the admins for this.", r["cost"]) for r in rows if r["enabled"]]
+                    (r["description"] or "Ask the admins for this.") + limit_line(_get(r, "ranks"), rank_roles),
+                    r["cost"]) for r in rows if r["enabled"]]
     return items[:MAX_CUSTOM_ON_SALE]
+
+
+def _get(row, key: str, default=""):
+    try:
+        return row[key]
+    except (KeyError, IndexError):
+        return default
 
 
 def custom_id(key: str) -> Optional[int]:
@@ -173,7 +215,7 @@ def custom_id(key: str) -> Optional[int]:
     return None
 
 
-def on_sale(settings, custom=()) -> list[Reward]:
+def on_sale(settings, custom=(), rank_roles: Optional[dict] = None) -> list[Reward]:
     """Rewards switched on, in shop order: built in ones, then custom ones (`custom` is the server's custom reward
     rows). My Ciphers is always there while anything is on sale."""
     items: list[Reward] = []
@@ -206,15 +248,18 @@ def on_sale(settings, custom=()) -> list[Reward]:
         items.append(Reward("gift", "🎁", "Gift Ciphers", "Gift Ciphers",
                             f"Send some of your Ciphers to another member, up to {settings['gift_daily_max']} a day.",
                             0))
-    items += custom_items(custom)
+    items = [Reward(r.key, r.emoji, r.label, r.title,
+                    r.blurb + limit_line(settings.get(RANK_LIMITED[r.key], ""), rank_roles), r.cost)
+             if r.key in RANK_LIMITED else r for r in items]
+    items += custom_items(custom, rank_roles)
     if items:
         items.append(Reward("balance", "💠", "My Ciphers", "", ""))
     return items
 
 
-def shop_text(settings, custom=()) -> tuple[str, str, list[tuple[str, str]], str]:
+def shop_text(settings, custom=(), rank_roles: Optional[dict] = None) -> tuple[str, str, list[tuple[str, str]], str]:
     """(title, description, fields, footer) for the shop post."""
-    items = [r for r in on_sale(settings, custom) if r.cost is not None]
+    items = [r for r in on_sale(settings, custom, rank_roles) if r.cost is not None]
     if not items:
         return ("⚡ Grid Rewards", "The shop is closed right now. Check back soon.", [], "")
     fields = [(f"{r.emoji} {r.title} · {ciphers(r.cost) if r.cost else 'free'}", r.blurb) for r in items]

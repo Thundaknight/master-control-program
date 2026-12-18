@@ -8,6 +8,12 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-18, Rewards limited to ranks:** every custom reward has a **Who can buy** row of rank checkboxes, and
+  so do Rename, Mute, Shield, Decrypt hint and Gift on their own tabs. None ticked means every rank (as before).
+  A member of another rank who presses the button gets a private "only for ..." reply and nothing is charged;
+  `/rename` follows the Rename limit too. Undo rename is never limited, and anyone can receive a gift. The shop
+  post adds "Only for @Rank role ..." to a limited reward's line (role names are read live from Discord), and
+  My Ciphers only lists rewards the member's rank can buy. Schema v32.
 - **2026-12-18, Fun rank-up posts:** rank upgrade posts no longer all say "Program upgrade complete". Gemini
   writes a fresh, excited Tron-style line for each one (warmer for low ranks, more epic near the top), and is
   told the last 8 lines so it doesn't repeat itself. Gemini only gets the old and new rank names, the rank
@@ -671,6 +677,8 @@ the game channel otherwise. Every number below is a setting on its page under **
   image upload or a media upload (image, sound or video), each with a name and what's requested. Uploads are
   checked by name, type and contents; anything else (.exe, .iso, documents, archives) is refused. The answers and uploads come with the
   request in the audit channel. With no fields, the member can add an optional note instead.
+- **Who can buy:** any reward except Undo rename can be limited to some ranks with the rank checkboxes on its
+  tab. None ticked means every rank. Other ranks are refused privately before anything is charged.
 - Renames, mutes, shields, gifts and completed custom rewards are announced in the announcement channel (if
   set) and audit-logged.
 

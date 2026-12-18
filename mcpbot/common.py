@@ -129,6 +129,22 @@ def render_welcome(template: Optional[str], *, user: str, server: str, channels:
 
 
 # ---- rank roles -----------------------------------------------------------------------
+async def rank_roles(bot, guild_id: int) -> dict[int, int]:
+    """{rank number: role id} for the ranks that have a role."""
+    return {r["rank_number"]: r["role_id"] for r in await bot.db.list_ranks(guild_id) if r["role_id"]}
+
+
+async def check_reward_rank(bot, guild, member, allowed_text) -> None:
+    """Raise BotError if a reward limited to `allowed_text` (rewards.parse_ranks) isn't for this member's rank."""
+    from . import rewards
+    if not rewards.parse_ranks(allowed_text):
+        return
+    row = await bot.db.get_member(guild.id, member.id)
+    problem = rewards.rank_problem(allowed_text, row["current_rank"] if row else 1, await rank_roles(bot, guild.id))
+    if problem:
+        raise BotError(problem)
+
+
 def rank_role_name(guild: discord.Guild, role_id: Optional[int], rank_number: int) -> str:
     """The live Discord name of a rank's role."""
     role = guild.get_role(role_id) if role_id else None

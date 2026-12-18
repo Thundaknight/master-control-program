@@ -373,3 +373,49 @@ def test_redeem_pop_up_asks_for_the_fields_and_passes_answers_and_files():
         assert rewards.load_answers(request["answers"]) == answers
         await bot.db.close()
     run(go())
+
+
+# ---- rank limits ---------------------------------------------------------------------------------------
+def test_rank_limit_rules():
+    assert rewards.parse_ranks("3, 1,x,0,3") == {1, 3} and rewards.parse_ranks(None) == set()
+    assert rewards.store_ranks({5, 2}) == "2,5"
+    assert rewards.rank_problem("", 1) is None and rewards.rank_problem("2,3", 3) is None
+    assert rewards.rank_problem("4,5,6", 2, {5: 1005}) == "That reward is only for Rank 4, <@&1005> or Rank 6."
+    settings = dict(SETTINGS_DEFAULTS, mute_enabled=1, mute_ranks="5")
+    custom = [{"id": 3, "label": "VIP", "description": "Be a VIP.", "cost": 80, "enabled": 1, "ranks": "8,9"}]
+    blurbs = {r.key: r.blurb for r in rewards.on_sale(settings, custom, {9: 1009})}
+    assert blurbs["mute"].endswith(" Only for Rank 5.") and blurbs["custom:3"] == "Be a VIP. Only for Rank 8 or <@&1009>."
+    assert "Only for" not in rewards.on_sale(dict(SETTINGS_DEFAULTS, rename_enabled=1))[0].blurb
+
+
+def test_rank_limits_are_checked_when_buying():
+    from tests.test_rename import AuditChannel
+    async def go():
+        bot, g, announce, rename, cog = await setup()
+        buyer = g.get_member(2)
+        await bot.db.ensure_member(g.id, 2)
+        g.add_channel(AuditChannel(80))
+        await bot.db.set_setting(g.id, "audit_channel_id", 80)
+        reward_id = await bot.db.add_custom_reward(g.id, "VIP", "", 10, True, "3,4")
+        with pytest.raises(BotError, match="only for Rank 3 or Rank 4"):
+            await cog.request_custom(g, buyer, reward_id)
+        await bot.db.set_member_rank(g.id, 2, 4)
+        assert "Sent to the admins" in await cog.request_custom(g, buyer, reward_id)
+
+        await bot.db.set_setting(g.id, "mute_ranks", "7")
+        with pytest.raises(BotError, match="only for Rank 7"):
+            await cog.do_mute(g, buyer, g.get_member(4))
+        await bot.db.set_setting(g.id, "shield_ranks", "1")
+        with pytest.raises(BotError, match="only for Rank 1"):
+            await cog.do_shield(g, buyer)
+        await bot.db.set_setting(g.id, "gift_ranks", "2,3")
+        with pytest.raises(BotError, match="only for"):
+            await cog.do_gift(g, buyer, g.get_member(4), 5)
+        await bot.db.set_setting(g.id, "rename_ranks", "9")
+        with pytest.raises(BotError, match="only for Rank 9"):
+            await rename.do_rename(g, buyer, g.get_member(4), "Neon Byte")
+        await bot.db.set_setting(g.id, "rename_ranks", "4")
+        assert "Neon Byte" in await rename.do_rename(g, buyer, g.get_member(4), "Neon Byte")
+        assert (await bot.db.get_member(g.id, 2))["cipher_shards"] == 75   # nothing taken by refused buys
+        await bot.db.close()
+    run(go())

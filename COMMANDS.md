@@ -11,7 +11,7 @@ admin change is written to the audit log (and the audit channel, when one is set
 | --- | --- |
 | `/status [member]` | Shows rank, Energy (lifetime and last 7 days), weekly upkeep and the next rank's requirements. |
 | `/ciphers` | How many Cipher Shards you have (only you see the reply). |
-| `/rename <member> <name>` | Spend Cipher Shards (default 25) to give another member a nickname for 7 days, or until someone else renames them. One rename per day. The name must pass the SFW filter. |
+| `/rename <member> <name>` | Spend Cipher Shards (default 25) to give another member a nickname for 7 days, or until someone else renames them. One rename per day. The name must pass the SFW filter. If an admin limited renames to some ranks (Rewards > Rename, Who can buy), only those ranks can use it. |
 | `/unrename` | Spend Cipher Shards (default 10) to undo the rename someone gave you. |
 | `/recognizer optout` | Keep your messages out of the Recognizer Patrol quiz. |
 | `/recognizer optin` | Let Recognizer Patrol quote your old messages again. |
