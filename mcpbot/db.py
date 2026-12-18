@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 26
+SCHEMA_VERSION = 27
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -906,11 +906,38 @@ ALTER TABLE audit_log ADD COLUMN tag TEXT NOT NULL DEFAULT '';
 CREATE INDEX idx_audit_server_tag ON audit_log (server_id, tag, created_at);
 """
 
+# v27 (Thunder, 2026-12-18): name changes MCP can't make itself (the member's roles are above MCP's, or Discord
+# refused) go to the admins in the audit channel with a Complete button. kind: rename, undo or restore.
+# Cipher Shards are only charged when an admin presses Complete. status: open, done or cancelled.
+_SCHEMA_V27 = """
+CREATE TABLE name_requests (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id     INTEGER NOT NULL,
+    kind          TEXT    NOT NULL,
+    requester_id  INTEGER,
+    target_id     INTEGER NOT NULL,
+    new_nick      TEXT,
+    original_nick TEXT,
+    cost          INTEGER NOT NULL DEFAULT 0,
+    days          INTEGER NOT NULL DEFAULT 0,
+    rename_id     INTEGER,
+    why           TEXT    NOT NULL DEFAULT '',
+    channel_id    INTEGER,
+    message_id    INTEGER,
+    status        TEXT    NOT NULL DEFAULT 'open',
+    created_at    TEXT    NOT NULL,
+    resolved_at   TEXT,
+    resolved_by   INTEGER
+);
+CREATE INDEX idx_name_requests_open ON name_requests (server_id, status);
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
               18: _SCHEMA_V18, 19: _SCHEMA_V19, 20: _SCHEMA_V20, 21: _SCHEMA_V21,
-              22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24, 25: _SCHEMA_V25, 26: _SCHEMA_V26}
+              22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24, 25: _SCHEMA_V25, 26: _SCHEMA_V26,
+              27: _SCHEMA_V27}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1647,6 +1674,44 @@ class Database:
 
     async def get_rename(self, rename_id: int) -> Optional[aiosqlite.Row]:
         return await self._one("SELECT * FROM renames WHERE id = ?", (rename_id,))
+
+    # ---- name change requests (done by an admin) -------------------------------------------
+    async def add_name_request(self, server_id: int, kind: str, requester_id: Optional[int], target_id: int,
+                               new_nick: Optional[str], original_nick: Optional[str], cost: int = 0, days: int = 0,
+                               rename_id: Optional[int] = None, why: str = "") -> int:
+        return await self._run(
+            "INSERT INTO name_requests (server_id, kind, requester_id, target_id, new_nick, original_nick, cost, days, "
+            "rename_id, why, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (server_id, kind, requester_id, target_id, new_nick, original_nick, cost, days, rename_id, why, now()),
+        )
+
+    async def get_name_request(self, request_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM name_requests WHERE id = ?", (request_id,))
+
+    async def set_name_request_message(self, request_id: int, channel_id: int, message_id: int) -> None:
+        await self._run("UPDATE name_requests SET channel_id = ?, message_id = ? WHERE id = ?",
+                        (channel_id, message_id, request_id))
+
+    async def open_name_request(self, server_id: int, *, requester_id: Optional[int] = None,
+                                target_id: Optional[int] = None, kind: Optional[str] = None) -> Optional[aiosqlite.Row]:
+        where, params = ["server_id = ?", "status = 'open'"], [server_id]
+        for column, value in (("requester_id", requester_id), ("target_id", target_id), ("kind", kind)):
+            if value is not None:
+                where.append(f"{column} = ?")
+                params.append(value)
+        return await self._one(f"SELECT * FROM name_requests WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT 1",
+                               params)
+
+    async def resolve_name_request(self, request_id: int, status: str, by: int) -> bool:
+        """Close an open request. False if someone else already closed it."""
+        return await self._count(
+            "UPDATE name_requests SET status = ?, resolved_at = ?, resolved_by = ? WHERE id = ? AND status = 'open'",
+            (status, now(), by, request_id),
+        ) > 0
+
+    async def reopen_name_request(self, request_id: int) -> None:
+        await self._run("UPDATE name_requests SET status = 'open', resolved_at = NULL, resolved_by = NULL WHERE id = ?",
+                        (request_id,))
 
     # ---- mutes (Rewards shop) -------------------------------------------------------------
     async def start_mute(self, server_id: int, buyer_id: int, target_id: int, cost: int, minutes: int,
