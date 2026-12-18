@@ -469,7 +469,7 @@ def test_phone_menu_lists_every_section_and_sub_tab():
         await client.close()
         menu = page.split('<nav class="mnav"', 1)[1].split("</nav>", 1)[0]
         assert 'aria-controls="mnav"' in page and ">MCP<" in page
-        assert "Master Control Program" in menu and "Example Server" in menu
+        assert "Master Control Program" in menu and "Example Server" in menu and 'action="/logout"' in menu
         for key, label, pages in w.NAV:
             for p in pages or (key,):
                 assert f'href="/s/{guild.id}/{p}"' in menu, p

@@ -225,7 +225,7 @@ nav.mnav .mhead span{font-size:14px;color:var(--muted)}
 nav.mnav a{display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:8px;color:var(--sub);text-decoration:none;font-weight:500}
 nav.mnav a:hover{color:var(--ink);background:rgba(255,255,255,.04)}
 nav.mnav a.active{background:var(--metal);color:var(--btnink);font-weight:600;box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 2px 8px rgba(0,0,0,.4)}
-nav.mnav a.mtop{color:var(--ink);font-weight:600}
+nav.mnav a.mtop{color:var(--ink);font-weight:600} nav.mnav a.mtop.active{color:var(--btnink)}
 nav.mnav summary{display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:0 12px;border-radius:8px;color:var(--ink);font-weight:600;cursor:pointer;list-style:none}
 nav.mnav summary::-webkit-details-marker{display:none}
 nav.mnav summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:translateY(-2px) rotate(45deg);transition:transform .2s}
@@ -379,7 +379,8 @@ main{padding-top:24px;padding-bottom:48px} h2{margin-top:32px}
 .bar{padding-top:12px;padding-bottom:8px;flex-wrap:nowrap;gap:10px} .who{gap:10px;font-size:0} .who button{font-size:14px;padding:0 12px}
 .brand{gap:10px} .brand .logo{width:36px;height:36px} .brand b{font-size:18px} .brand>span>span{display:none}
 .brand .long{display:none} .brand .short{display:inline}
-nav.tabs{display:none} .who .menubtn{display:inline-flex;justify-content:center;width:44px;padding:0}
+nav.tabs{display:none} .who .menubtn{display:inline-flex;justify-content:center;width:44px;padding:0} .who:has(.menubtn)>form{display:none}
+nav.mnav .mfoot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px;padding:14px 4px 0 12px;border-top:1px solid var(--rule);color:var(--sub)}
 nav.mnav:not([hidden]){display:block;max-height:calc(100vh - 72px);overflow-y:auto;overscroll-behavior:contain;padding:4px 0 14px}
 nav.subtabs{width:auto;-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
 .spectrum{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));height:auto}
@@ -581,16 +582,18 @@ def page(title: str, body: str, session: Optional[dict] = None, secret: str = ""
              f'<span class="short" aria-hidden="true">MCP</span></b>{sub}</span></a>')
     who = ""
     if session:
-        who = (f'<div class="who">{e(session.get("name", ""))}<form class="inline" method="post" action="/logout">'
-               f'<input type="hidden" name="csrf" value="{csrf_token(secret, session)}">'
-               '<button class="plain">Log out</button></form>'
+        logout = (f'<form class="inline" method="post" action="/logout">'
+                  f'<input type="hidden" name="csrf" value="{csrf_token(secret, session)}">'
+                  '<button class="plain">Log out</button></form>')
+        who = (f'<div class="who">{e(session.get("name", ""))}{logout}'
                + ('<button type="button" class="plain menubtn" aria-expanded="false" aria-controls="mnav">'
                   '<span class="burger" aria-hidden="true"></span><span class="vh">Menu</span></button>' if menu else "")
                + '</div>')
     tabs = f'<nav class="tabs" aria-label="Sections">{nav}</nav>' if nav else ""
     if menu and session:
         tabs += (f'<nav class="mnav" id="mnav" aria-label="Menu" hidden><div class="mhead"><b>Master Control Program</b>'
-                 f'{sub}</div>{menu}</nav>')
+                 f'{sub}</div>{menu}<div class="mfoot"><span>{e(session.get("name", ""))}</span>'
+                 f'{logout.replace(' class="inline"', "", 1)}</div></nav>')
     text = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
             f'content="width=device-width,initial-scale=1"><title>{e(title)} · Master Control Program</title><link rel="icon" type="image/png" href="/favicon.png">{FONTS}'
             f'<style>{CSS}</style></head><body><header class="top"><div class="wrap"><div class="bar">{brand}{who}</div>'

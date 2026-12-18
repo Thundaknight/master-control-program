@@ -9,8 +9,8 @@ For a short overview and quick install, see [README.md](README.md); every comman
 ## Changelog
 
 - **2026-12-18, phone menu:** on phones (700px wide and under) the admin page header shows just the logo and
-  **MCP**, with Log out and a menu button beside it. The top tab bar is gone on phones; the menu button opens a
-  dropdown with the full name and server at the top, then every section. Stats, Games, Events, Settings and Audit
+  **MCP** and a menu button. The top tab bar is gone on phones; the menu button opens a dropdown with the full
+  name and server at the top, then every section, with your name and **Log out** at the bottom. Stats, Games, Events, Settings and Audit
   fold open to show their sub tabs, with the section you're on already open and the current page highlighted.
   Tap outside or press Escape to close it. Wider screens are unchanged.
 - **2026-12-18, Commands tab:** Settings has a new **Commands** sub tab listing every slash command with what it
