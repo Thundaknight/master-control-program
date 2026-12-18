@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 23
+SCHEMA_VERSION = 24
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -823,11 +823,20 @@ ALTER TABLE settings ADD COLUMN event_signup_amount INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE settings ADD COLUMN event_signup_unit TEXT NOT NULL DEFAULT 'days';
 """
 
+# v24 (Thunder, 2026-12-18): suggestions close and poll ends can be hours or minutes before the start, like
+# reminders. The amounts stay in suggest_close_hours / poll_end_hours (and the settings' *_hours); the unit says which.
+_SCHEMA_V24 = """
+ALTER TABLE events ADD COLUMN suggest_close_unit TEXT NOT NULL DEFAULT 'hours';
+ALTER TABLE events ADD COLUMN poll_end_unit TEXT NOT NULL DEFAULT 'hours';
+ALTER TABLE settings ADD COLUMN event_suggest_unit TEXT NOT NULL DEFAULT 'hours';
+ALTER TABLE settings ADD COLUMN event_poll_unit TEXT NOT NULL DEFAULT 'hours';
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
               18: _SCHEMA_V18, 19: _SCHEMA_V19, 20: _SCHEMA_V20, 21: _SCHEMA_V21,
-              22: _SCHEMA_V22, 23: _SCHEMA_V23}
+              22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -970,6 +979,8 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "event_poll_answers": 10,
     "event_signup_amount": 0,
     "event_signup_unit": "days",
+    "event_suggest_unit": "hours",
+    "event_poll_unit": "hours",
 }
 SETTINGS_EDITABLE = set(SETTINGS_DEFAULTS)
 
@@ -2107,7 +2118,8 @@ class Database:
                     "length_minutes", "repeat", "ping_role_id", "signup_enabled", "autostart_enabled",
                     "autostart_window", "cancel_enabled", "poll_enabled", "suggest_close_hours", "poll_end_hours",
                     "poll_answers", "poll_remembered", "reward_enabled", "reward_energy", "reward_shards",
-                    "reward_minutes", "paused", "signup_open_amount", "signup_open_unit")
+                    "reward_minutes", "paused", "signup_open_amount", "signup_open_unit",
+                    "suggest_close_unit", "poll_end_unit")
     DATE_FIELDS = ("starts_at", "status", "delay_minutes", "delayed_by", "discord_event_id", "channel_id",
                    "signup_message_id", "suggest_message_id", "poll_message_id", "poll_closed", "winner_game",
                    "started_at", "ended_at", "rewarded_at", "note")

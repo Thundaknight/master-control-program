@@ -149,8 +149,9 @@ def num(name: str, value, unit: str, low: int = 0, high: int = 100000, width: in
 
 
 def field(label: str, help_text: str, control: str) -> str:
-    from .web import field as _f
-    return _f(label, help_text, control)
+    """A settings row with its explanation in a ? tooltip beside the label (Thunder, 2026-12-18), not under it."""
+    tip = qtip(help_text) if help_text else ""
+    return f'<div class="field"><div><strong>{e(label)}</strong>{tip}</div><div>{control}</div></div>'
 
 
 def voice_channels(guild) -> list[tuple[int, str]]:
@@ -203,7 +204,8 @@ def defaults_from(settings, server_id: int) -> dict[str, Any]:
             "signup_enabled": settings["event_on_signup"], "autostart_enabled": settings["event_on_autostart"],
             "autostart_window": settings["event_window_minutes"], "cancel_enabled": settings["event_on_cancel"],
             "poll_enabled": settings["event_on_poll"], "suggest_close_hours": settings["event_suggest_hours"],
-            "poll_end_hours": settings["event_poll_hours"], "poll_answers": settings["event_poll_answers"],
+            "poll_end_hours": settings["event_poll_hours"],
+            "suggest_close_unit": settings["event_suggest_unit"], "poll_end_unit": settings["event_poll_unit"], "poll_answers": settings["event_poll_answers"],
             "poll_remembered": 1, "reward_enabled": settings["event_on_reward"], "reward_energy": 10,
             "reward_shards": 0, "reward_minutes": 60, "paused": 0,
             "signup_open_amount": settings["event_signup_amount"], "signup_open_unit": settings["event_signup_unit"]}
@@ -480,9 +482,10 @@ async def events_list(app, server) -> str:
               f'<th class="n">Signups</th><th>Status</th><th></th></tr></thead><tbody>{body}</tbody></table>')
 
 
-def unit_pick(name: str, amount, unit_name: str, unit: str, after: str) -> str:
-    units = "".join(f'<option value="{u}"{" selected" if u == unit else ""}>{u}</option>' for u in rules.SIGNUP_UNITS)
-    return (f'<span class="numu"><input type="number" name="{name}" value="{e(str(amount))}" min="0" max="1440" '
+def unit_pick(name: str, amount, unit_name: str, unit: str, after: str, units_from=rules.SIGNUP_UNITS,
+              low: int = 0) -> str:
+    units = "".join(f'<option value="{u}"{" selected" if u == unit else ""}>{u}</option>' for u in units_from)
+    return (f'<span class="numu"><input type="number" name="{name}" value="{e(str(amount))}" min="{low}" max="1440" '
             f'style="width:80px" aria-label="How long before"> <select name="{unit_name}" aria-label="Unit">{units}'
             f'</select> {e(after)}</span>')
 
@@ -542,11 +545,12 @@ def event_form(server, ev: dict, reminders: list, csrf: str, settings) -> str:
               + field("Pause", "A paused event sets up no new dates.", tog("paused", ev["paused"])))
     rems = "".join(reminder_row(str(i), bool(r["enabled"]), bool(r["final"]), r["amount"], r["unit"])
                    for i, r in enumerate(reminders))
-    reminders_card = ('<div class="ocard"><div class="ohead"><h3>Reminders</h3><button type="button" '
-                      'class="plain sm addrem">+ Add reminder</button></div><p class="muted rhelp">A reminder posts a '
-                      'countdown in the planning channel with no ping. <b>Final</b> tags only those signed up and adds '
-                      f'the Delay {settings["event_delay_short"]} min and Delay {settings["event_delay_long"]} min '
-                      f'buttons.</p><div class="rems">{rems}</div><template class="remtpl">'
+    reminders_card = ('<div class="ocard"><div class="ohead"><h3>Reminders'
+                      + qtip("A reminder posts a countdown in the planning channel with no ping. Final tags only those "
+                             f"signed up and adds the Delay {settings['event_delay_short']} min and Delay "
+                             f"{settings['event_delay_long']} min buttons.")
+                      + '</h3><button type="button" class="plain sm addrem">+ Add reminder</button></div>'
+                      f'<div class="rems">{rems}</div><template class="remtpl">'
                       + reminder_row("__N__", True, False, 1, "hours") + '</template></div>')
     added = bool(ev["poll_enabled"])
     poll_card = (f'<div class="ocard poll"><input type="hidden" name="poll_enabled" value="{1 if added else 0}">'
@@ -556,9 +560,11 @@ def event_form(server, ev: dict, reminders: list, csrf: str, settings) -> str:
                  'the game suggestions.</p>'
                  f'<div class="pollbody"{"" if added else " hidden"}>'
                  + field("Suggestions close", "The suggestions post opens with the signup and pings the event's role.",
-                         num("suggest_close_hours", ev["suggest_close_hours"], "hours before", 1, 720))
+                         unit_pick("suggest_close_hours", ev["suggest_close_hours"], "suggest_close_unit",
+                                   ev["suggest_close_unit"], "before", rules.UNITS, 1))
                  + field("Poll ends", "Remembered games go on first, then the most suggested.",
-                         num("poll_end_hours", ev["poll_end_hours"], "hours before", 0, 720))
+                         unit_pick("poll_end_hours", ev["poll_end_hours"], "poll_end_unit", ev["poll_end_unit"],
+                                   "before", rules.UNITS))
                  + field("Poll answers", "Discord allows up to 10.", num("poll_answers", ev["poll_answers"], "answers", 2, 10, 80))
                  + field("Use remembered games",
                          f'Games played {settings["event_remember_plays"]} or more times are added automatically.',
@@ -684,9 +690,9 @@ async def this_date_panel(app, server, ev, row, signups, suggestions, reminders,
         steps = [(opens, "Signup posted, Discord event made" if ev["signup_enabled"] else "Discord event made",
                   bool(row["signup_message_id"] or row["discord_event_id"]))]
     if ev["poll_enabled"]:
-        close = rules.suggestions_close(start, ev["suggest_close_hours"])
+        close = rules.event_suggestions_close(ev, start)
         steps.append((close, "Suggestions close, poll posted", bool(row["poll_message_id"]) or row["poll_closed"]))
-        steps.append((rules.poll_ends(start, ev["poll_end_hours"]), "Poll ends, winner posted", bool(row["poll_closed"])))
+        steps.append((rules.event_poll_ends(ev, start), "Poll ends, winner posted", bool(row["poll_closed"])))
     for r in reminders:
         if r["enabled"]:
             steps.append((start - rules.offset(r["amount"], r["unit"]), "Final reminder" if r["final"] else "Reminder",
@@ -743,8 +749,10 @@ async def settings_page(app, server, csrf, request) -> str:
             + '<div class="field full"><div><strong>Default Times</strong></div><div class="stackn">'
             + num("event_reminder_hours", s["event_reminder_hours"], "hours before: event reminder", 1, 336)
             + num("event_final_minutes", s["event_final_minutes"], "minutes before: final reminder", 1, 1440)
-            + num("event_suggest_hours", s["event_suggest_hours"], "hours before: suggestions close", 1, 720)
-            + num("event_poll_hours", s["event_poll_hours"], "hours before: poll ends", 0, 720) + "</div></div>"
+            + unit_pick("event_suggest_hours", s["event_suggest_hours"], "event_suggest_unit", s["event_suggest_unit"],
+                        "before: suggestions close", rules.UNITS, 1)
+            + unit_pick("event_poll_hours", s["event_poll_hours"], "event_poll_unit", s["event_poll_unit"],
+                        "before: poll ends", rules.UNITS) + "</div></div>"
             + field("Delay buttons", "On the final reminder.",
                     num("event_delay_short", s["event_delay_short"], "and", 1, 120, 70)
                     + num("event_delay_long", s["event_delay_long"], "minutes", 1, 240, 70)))
@@ -811,8 +819,10 @@ def read_event_form(server, form) -> tuple[dict, list[tuple[int, int, int, str]]
         "autostart_window": as_int(form, "autostart_window", 1, 180, 30),
         "cancel_enabled": 1 if form.get("cancel_enabled") else 0,
         "poll_enabled": 1 if str(form.get("poll_enabled", "0")) == "1" else 0,
-        "suggest_close_hours": as_int(form, "suggest_close_hours", 1, 720, 24),
-        "poll_end_hours": as_int(form, "poll_end_hours", 0, 720, 1),
+        "suggest_close_unit": unit_of(form, "suggest_close_unit"),
+        "suggest_close_hours": as_int(form, "suggest_close_hours", 1, 1440, 24),
+        "poll_end_unit": unit_of(form, "poll_end_unit"),
+        "poll_end_hours": as_int(form, "poll_end_hours", 0, 1440, 1),
         "poll_answers": as_int(form, "poll_answers", 2, 10, 10),
         "poll_remembered": 1 if form.get("poll_remembered") else 0,
         "reward_enabled": 1 if form.get("reward_enabled") else 0,
@@ -836,6 +846,11 @@ def read_event_form(server, form) -> tuple[dict, list[tuple[int, int, int, str]]
             amount = min(amount, rules.REMINDER_MAX_MINUTES // 60)
         reminders.append((1 if form.get(f"rem_on_{uid}") else 0, 1 if form.get(f"rem_final_{uid}") else 0, amount, unit))
     return fields, reminders[:20]
+
+
+def unit_of(form, key: str) -> str:
+    unit = str(form.get(key, "hours"))
+    return unit if unit in rules.UNITS else "hours"
 
 
 def signup_pick(form, unit_key: str, amount_key: str) -> tuple[str, int]:
@@ -939,8 +954,8 @@ async def delete_event(app, request) -> web.StreamResponse:
     raise app._back(server, "events", f"Deleted {ev['name']}.")
 
 
-SETTING_INTS = {"event_reminder_hours": (1, 336), "event_final_minutes": (1, 1440), "event_suggest_hours": (1, 720),
-                "event_poll_hours": (0, 720), "event_delay_short": (1, 120), "event_delay_long": (1, 240),
+SETTING_INTS = {"event_reminder_hours": (1, 336), "event_final_minutes": (1, 1440), "event_suggest_hours": (1, 1440),
+                "event_poll_hours": (0, 1440), "event_delay_short": (1, 120), "event_delay_long": (1, 240),
                 "event_window_minutes": (1, 180), "event_remember_plays": (1, 100), "event_poll_answers": (2, 10)}
 SETTING_FLAGS = ("event_on_signup", "event_on_reminder", "event_on_final", "event_on_poll", "event_on_autostart",
                  "event_on_cancel", "event_on_reward")
@@ -967,6 +982,8 @@ async def save_settings(app, request) -> web.StreamResponse:
         new[key] = as_int(form, key, lo, hi, old[key])
     for key in SETTING_FLAGS:
         new[key] = 1 if form.get(key) else 0
+    new["event_suggest_unit"] = unit_of(form, "event_suggest_unit")
+    new["event_poll_unit"] = unit_of(form, "event_poll_unit")
     new["event_signup_unit"], new["event_signup_amount"] = signup_pick(form, "event_signup_unit", "event_signup_amount")
     who = str(form.get("event_delay_who", "signed"))
     new["event_delay_who"] = who if who in ("signed", "admins") else "signed"

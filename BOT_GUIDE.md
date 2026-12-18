@@ -8,6 +8,12 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-18, poll times in hours or minutes, option tooltips:** **Suggestions close** and **Poll ends**
+  (on an event's Options tab, and as defaults under Events, Settings, Default Times) now take a number plus
+  **hours** or **minutes** before the start, like reminders. Existing events keep their hours. The poll must
+  end after suggestions close, or the event isn't saved. The explanations under each option on the Events
+  pages are now in a **?** tooltip beside the option's name. Schema v24.
+
 - **2026-12-18, on/off toggles:** every on/off setting on the admin pages (the "On" boxes on Settings, Games
   and Rewards tabs) is now the chrome toggle switch the Events pages use, instead of a tick box. Lists where
   you pick several (weekdays, sector watch counts) and the Bot status "Forever" box stay tick boxes. Saving

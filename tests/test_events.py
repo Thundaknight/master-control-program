@@ -310,7 +310,8 @@ def test_events_tab_create_render_and_save():
         form = {"csrf": csrf, "event": "new", "name": "Game night", "description": "Games", "planning_channel_id": "50",
                 "voice_channel_id": "60", "first_date": day, "start_time": "19:00", "length_hours": "3",
                 "repeat": "weekly", "signup_enabled": "1", "autostart_enabled": "1", "autostart_window": "30",
-                "cancel_enabled": "1", "poll_enabled": "1", "suggest_close_hours": "24", "poll_end_hours": "1",
+                "cancel_enabled": "1", "poll_enabled": "1", "suggest_close_hours": "24", "poll_end_hours": "30",
+                "poll_end_unit": "minutes",
                 "poll_answers": "10", "poll_remembered": "1",
                 "rem": ["0", "1005"], "rem_on_0": "1", "rem_amount_0": "4", "rem_unit_0": "hours",
                 "rem_on_1005": "1", "rem_final_1005": "1", "rem_amount_1005": "15", "rem_unit_1005": "minutes"}
@@ -318,6 +319,7 @@ def test_events_tab_create_render_and_save():
         assert resp.status == 302 and "msg=" in resp.headers["Location"], resp.headers["Location"]
         events = await bot.db.list_events(sid)
         assert len(events) == 1 and events[0]["poll_enabled"] == 1
+        assert events[0]["poll_end_hours"] == 30 and events[0]["poll_end_unit"] == "minutes"
         eid = events[0]["id"]
         rems = await bot.db.event_reminders(eid)
         assert [(r["final"], r["amount"], r["unit"]) for r in rems] == [(0, 4, "hours"), (1, 15, "minutes")]
@@ -420,4 +422,29 @@ def test_new_event_saves_post_text_and_signup_time():
         s = await bot.db.get_settings(sid)
         assert s["event_signup_amount"] == 3 and s["event_signup_unit"] == "hours"
         await client.close()
+    run(go())
+
+
+# ---- hours or minutes for suggestions close and poll ends (Thunder, 2026-12-18) -----------------------------------
+def test_suggestions_and_poll_in_minutes():
+    ev = {"suggest_close_hours": 90, "suggest_close_unit": "minutes", "poll_end_hours": 15, "poll_end_unit": "minutes"}
+    assert rules.event_suggestions_close(ev, START) == START - timedelta(minutes=90)
+    assert rules.event_poll_ends(ev, START) == START - timedelta(minutes=15)
+    base = {"name": "x", "repeat": "weekly", "length_minutes": 60, "poll_enabled": 1, "voice_channel_id": 1,
+            "planning_channel_id": 2}
+    assert rules.check_event({**base, **ev}) == []
+    assert rules.check_event({**base, "suggest_close_hours": 30, "suggest_close_unit": "minutes",
+                              "poll_end_hours": 1, "poll_end_unit": "hours"})
+
+    async def go():
+        bot, guild, cog, plan, voice = await setup_guild()
+        eid = await make_event(bot, guild, poll_enabled=1, **ev)
+        await cog.tick(guild, START - timedelta(days=1))
+        row = await bot.db.open_event_date(eid)
+        await bot.db.add_suggestion(row["id"], 2, "minecraft", "Minecraft")
+        await bot.db.add_suggestion(row["id"], 3, "amongus", "Among Us")
+        await cog.tick(guild, START - timedelta(minutes=91))
+        assert not (await bot.db.get_event_date(row["id"]))["poll_message_id"]
+        await cog.tick(guild, START - timedelta(minutes=89))
+        assert (await bot.db.get_event_date(row["id"]))["poll_message_id"]
     run(go())
