@@ -11,13 +11,17 @@ from tests.fakes import FakeGuild, make_bot, run
 
 PACIFIC = t.ZONE
 NOW = datetime(2026, 12, 15, 9, 0, tzinfo=PACIFIC)          # a Tuesday morning
-START = datetime(2026, 12, 14, 0, 0, tzinfo=PACIFIC)
+START = datetime(2026, 12, 14, 9, 0, tzinfo=PACIFIC)          # the report covers 9 AM to 9 AM
 
 
-def test_window_is_yesterday_in_pacific():
+def test_window_runs_from_report_to_report_and_is_named_for_yesterday():
     yesterday, start, end = t.report_window(NOW)
     assert yesterday == date(2026, 12, 14)
-    assert start == START and end == START + timedelta(days=1)
+    assert start == START and end == NOW == START + timedelta(days=1)
+    # A late or test run on the same morning still covers 9 AM yesterday to 9 AM today.
+    assert t.report_window(datetime(2026, 12, 15, 9, 7, tzinfo=PACIFIC))[1:] == (START, NOW)
+    # The window keeps to 9 AM Pacific, whatever zone `now` is given in.
+    assert t.report_window(NOW.astimezone(timezone.utc))[1] == START
 
 
 def test_thresholds_parse_and_fall_back():
@@ -50,7 +54,8 @@ def test_lines_skip_empty_and_use_no_digits_in_ai_facts():
     assert "demotions" not in keys
     embed = t.build_embed(lines, t.builtin_quips(lines, date(2026, 12, 15)), START, date(2026, 12, 14))
     assert embed.title == t.TITLE
-    assert f"<t:{int(START.timestamp())}:D>" in embed.description
+    noon = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)    # Dec 14 in every zone from UTC-11 to UTC+11
+    assert f"<t:{int(noon.timestamp())}:D>" in embed.description
     assert embed.footer.text is None                     # "End of line." is the last thing in the post
 
 
@@ -116,7 +121,9 @@ def gather_guild():
     g.forums, g.threads = [], []
     at = START + timedelta(hours=12)
     general = Room(10, "general", messages=[msg(at), msg(at, 2, reactions=4), msg(at, 3, bot=True),
-                                             msg(at - timedelta(days=1))], guild=g)
+                                             msg(at - timedelta(days=1)),
+                                             msg(START - timedelta(minutes=1)),      # 8:59 AM: the report before
+                                             msg(START + timedelta(hours=23, minutes=59))], guild=g)   # 8:59 next AM
     art = Room(11, "art", messages=[msg(at, 1, files=["a.png", "b.png"])], guild=g)
     staff = Room(12, "staff", messages=[msg(at), msg(at), msg(at)], public=False, guild=g)
     hidden = Room(13, "spoilers", messages=[msg(at)], guild=g)
@@ -135,8 +142,8 @@ def test_gather_counts_public_and_private_but_names_only_public():
         await bot.db.set_channel_flag(g.id, 13, "excluded_from_report", True)
         await bot.db.add_watch(g.id, 11, "images")
         stats = await cog.gather(bot, g, await bot.db.get_settings(g.id), START, START + timedelta(days=1))
-        assert stats.messages == 6                 # general 2 + art 1 + staff 3; bot, old and excluded skipped
-        assert stats.busiest == (10, 2)            # staff is busier but not public
+        assert stats.messages == 7                 # general 3 + art 1 + staff 3; bot, old and excluded skipped
+        assert stats.busiest == (10, 3)            # staff is busier but not public
         assert stats.top_message[1] == 4
         assert 12 not in stats.channel_names
         assert stats.watches[0].count == 2

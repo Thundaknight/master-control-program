@@ -43,6 +43,7 @@ QUIP_MAX = 160
 VOICE_SECONDS_PER_UNIT = 300   # every five minutes in voice counts as one message
 WATCH_KINDS = ("images", "videos", "messages", "voice", "all")
 WATCH_PARTS = ("images", "videos", "messages", "voice")   # what "all" stands for
+REPORT_HOUR = time(9, 0)       # Pacific: the report posts then, and each report covers 9 AM to 9 AM
 WATCH_PART_LABELS = {"images": "Images", "videos": "Videos and links", "messages": "Messages", "voice": "Voice time"}
 INDENT = " └ "            # an em space: Discord drops ordinary leading spaces
 
@@ -72,10 +73,13 @@ def watch_label(picked) -> str:
 
 # ---- the day ---------------------------------------------------------------------------------
 def report_window(now: Optional[datetime] = None) -> tuple[date, datetime, datetime]:
-    """(yesterday's date, its start, its end) in Pacific time, for a report made `now`."""
+    """(yesterday's date, the window's start, its end) in Pacific time, for a report made `now`. The window runs
+    from one report to the next: 9 AM yesterday up to (not including) 9 AM today, so nothing falls between two
+    reports. The post is still dated yesterday."""
     today = (now or datetime.now(timezone.utc)).astimezone(ZONE).date()
     yesterday = today - timedelta(days=1)
-    return yesterday, datetime.combine(yesterday, time(0), tzinfo=ZONE), datetime.combine(today, time(0), tzinfo=ZONE)
+    return (yesterday, datetime.combine(yesterday, REPORT_HOUR, tzinfo=ZONE),
+            datetime.combine(today, REPORT_HOUR, tzinfo=ZONE))
 
 
 def utc_iso(moment: datetime) -> str:
@@ -486,8 +490,11 @@ def merge_quips(ai: Optional[dict[str, str]], fallback: dict[str, str]) -> dict[
 # ---- the post ----------------------------------------------------------------------------------
 def build_embed(lines: list[Line], quips: dict[str, Any], start: datetime, yesterday: date, test: bool = False
                 ) -> discord.Embed:
-    """`start` is midnight yesterday (Pacific). The date is a Discord timestamp so readers see their own."""
-    parts = [quips["opener"], f"Telemetry for <t:{int(start.timestamp())}:D> is in. Here's what crossed the Grid.", ""]
+    """`start` is 9 AM yesterday (Pacific). The post names `yesterday` as a Discord timestamp at noon UTC that
+    day, which shows that same date in every time zone from UTC-11 to UTC+11 (9 AM Pacific would already be
+    the next day in Asia and Australia)."""
+    noon = datetime.combine(yesterday, time(12), tzinfo=timezone.utc)
+    parts = [quips["opener"], f"Telemetry for <t:{int(noon.timestamp())}:D> is in. Here's what crossed the Grid.", ""]
     parts += [line.text for line in lines]
     parts += ["", f"*{quips['summary']}*", "", quips["signoff"]]
     embed = discord.Embed(title=TITLE, description="\n".join(parts)[:4000], colour=COLOUR)

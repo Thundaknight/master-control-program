@@ -87,7 +87,7 @@ starts or ends the rename) or **Cancel** (nothing charged).
 | `/mcp report watch <channel or category> <kind>` | Add a sector watch: `images`, `videos`, `messages`, `voice` or `all`. |
 | `/mcp report unwatch <number>` | Remove a watch (numbers are in `/mcp report show`). |
 | `/mcp report show` | Current settings and watches. |
-| `/mcp report test` | Post yesterday's report in the audit channel now. |
+| `/mcp report test` | Post the report in the audit channel now (9 AM yesterday to 9 AM today, Pacific; so far, if run before 9 AM). |
 
 ## `/mcp game` (Decrypt the Grid)
 

@@ -1,4 +1,4 @@
-"""The daily Telemetry Report: gathers yesterday's numbers and posts them at 09:00 Pacific.
+"""The daily Telemetry Report: gathers the numbers since the last report (9 AM to 9 AM) and posts them at 09:00 Pacific.
 
 Ported from Frostgate's Weather Station (bot/cogs/weather.py). Messages are read from Discord when the report is
 made; nothing about them is stored for the report. Every text channel, thread, forum post and voice chat the bot
@@ -21,7 +21,7 @@ from discord.ext import commands, tasks
 from .. import grid
 from ..common import NO_PINGS, rank_role_name
 from ..telemetry import (
-    Stats, WatchCount, build_embed, build_lines, builtin_quips, gemini_quips, merge_quips, report_window,
+    Stats, WatchCount, build_embed, build_lines, builtin_quips, gemini_quips, merge_quips, report_window, REPORT_HOUR,
     thresholds_of, utc_iso,
 )
 
@@ -35,7 +35,7 @@ LINK = re.compile(r"https?://\S+", re.I)
 OBFUSCATED = 1 << 17     # Discord's CHANNEL_OBFUSCATED flag
 HIDDEN_NAME = "___hidden___"
 THREAD_TYPES = (discord.ChannelType.public_thread, discord.ChannelType.private_thread, discord.ChannelType.news_thread)
-REPORT_TIME = time(9, 0, tzinfo=grid.ZONE)
+REPORT_TIME = REPORT_HOUR.replace(tzinfo=grid.ZONE)
 
 
 def images_in(message) -> int:

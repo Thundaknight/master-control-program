@@ -134,3 +134,15 @@ def test_stats_tabs_render_with_data():
         await client.close()
         await bot.db.close()
     run(go())
+
+
+def test_stats_since_counts_from_the_report_hour():
+    async def go():
+        bot = await make_bot()
+        await bot.db.add_stats(1, "2026-12-17", 8, 5, 50, messages=4)           # before the 9 AM report: left out
+        await bot.db.add_stats(1, "2026-12-17", 9, 5, 50, messages=2)
+        await bot.db.add_stats(1, "2026-12-17", 23, 6, 50, voice_minutes=30)
+        await bot.db.add_stats(1, "2026-12-18", 8, 5, 50, messages=1)           # 8:59 AM next day: still in
+        got = await bot.db.stats_since(1, "2026-12-17", 9)
+        assert got == {"messages": 3, "voice_minutes": 30, "people": 2}
+    run(go())

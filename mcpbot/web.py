@@ -55,7 +55,7 @@ from .cogs.trivia import round_embed as trivia_embed
 from .cogs.rewards import shop_embed
 from . import rewards as reward_rules
 from .rewards import on_sale
-from .telemetry import WATCH_PART_LABELS, WATCH_PARTS, parse_thresholds, watch_label, watch_parts, watch_rows
+from .telemetry import REPORT_HOUR, WATCH_PART_LABELS, WATCH_PARTS, parse_thresholds, watch_label, watch_parts, watch_rows
 
 log = logging.getLogger("mcp")
 
@@ -1574,13 +1574,14 @@ class WebApp:
         rnd = await db.round_for_day(server.id, today.isoformat())
         active = await db.list_renames(server.id, active_only=True, limit=100)
         members = sum(counts.values())
-        # The day the next Telemetry report covers: yesterday before 9 AM, today (so far) after.
+        # What the next Telemetry report covers so far: everything since the last 9 AM report (yesterday 9 AM
+        # before 9 AM, today 9 AM after). Counted from the hourly Stats, which skip the report's excluded channels.
         now = datetime.now(grid.ZONE)
-        before_report = now.time() < clock_time(9, 0)
+        before_report = now.time() < REPORT_HOUR
         report_day = today - timedelta(days=1) if before_report else today
-        day = await db.activity_totals(server.id, report_day.isoformat(), report_day.isoformat())
-        day_label, day_tip = (("Yesterday", "Included in today's 9 AM Telemetry report") if before_report
-                              else ("Today", "To be included in Telemetry report tomorrow"))
+        day = await db.stats_since(server.id, report_day.isoformat(), REPORT_HOUR.hour)
+        day_label, day_tip = (("Since yesterday 9 AM", "Included in today's 9 AM Telemetry report") if before_report
+                              else ("Since 9 AM today", "To be included in tomorrow's 9 AM Telemetry report"))
 
         def stat_row(label: str, totals: dict, tip: str = "") -> str:
             cells = [("Messages", totals["messages"]), ("In voice", f'{round(totals["voice_minutes"] / 60, 1)} h'),

@@ -2019,6 +2019,16 @@ class Database:
             f"COUNT(DISTINCT CASE WHEN messages > 0 THEN channel_id END) AS channels "
             f"FROM stats_hourly WHERE {where}{tail}", params)
 
+    async def stats_since(self, server_id: int, day: str, hour: int) -> dict[str, int]:
+        """Messages, voice minutes and distinct members from a Pacific day and hour up to now (the Telemetry
+        report's window, which starts at 9 AM)."""
+        row = await self._one(
+            "SELECT COALESCE(SUM(messages),0) AS messages, COALESCE(SUM(voice_minutes),0) AS voice_minutes, "
+            "COUNT(DISTINCT CASE WHEN messages > 0 OR voice_minutes > 0 THEN user_id END) AS people "
+            "FROM stats_hourly WHERE server_id = ? AND (day > ? OR (day = ? AND hour >= ?))",
+            (server_id, day, day, hour))
+        return dict(row)
+
     async def stats_member_channels(self, server_id: int, first_day: str, last_day: str,
                                     user_id: int) -> list[aiosqlite.Row]:
         return await self._all(
