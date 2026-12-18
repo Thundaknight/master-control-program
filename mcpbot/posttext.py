@@ -56,7 +56,7 @@ An encrypted transmission was intercepted. Decrypt the key word before anyone el
 2. Press **Transmit guess** below and type your answer in the window that opens.
 3. You can guess once every {cooldown} seconds. Only you see the reply, with how many letters are in the right place.
 4. The first program to decrypt it wins Cipher Shards and Energy. Everyone who decrypts it after that gets {late_reward}.
-5. Hints post in this channel after {hint_hours} hours. Each one lowers the reward.
+5. Hints post in this channel after {hint_times}. Each one lowers the reward.
 6. The round stays open until the next transmission {next_round}.
 ## Hints
 {hints}
@@ -127,7 +127,8 @@ VARIABLES: dict[str, tuple[tuple[str, str], ...]] = {
         ("max_multiplier", "the biggest rank multiplier"),
         ("late_reward", "the reward for decrypting it after someone else won, like \"1 Cipher Shard\""),
         ("cooldown", "seconds between a member's guesses"),
-        ("hint_hours", "the hours the hints post at, like 2, 4, 6 and 10"),
+        ("hint_times", "when the hints post, like \"2, 4, 6 and 10 hours\" (follows the round's length)"),
+        ("hint_hours", "the same in hours without the word, like 2, 4, 6 and 10"),
         ("hints", "how many hints are out and when the next one posts"),
         ("next_round", "when the next round starts (relative time)"),
         ("streak", "the Cipher Streak line, empty when the streak is off"),

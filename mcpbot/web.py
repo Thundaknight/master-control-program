@@ -466,6 +466,35 @@ document.querySelectorAll('table.sortable th[data-type]').forEach(function(th){
 CSS += webevents.CSS    # the Events tab (Calendar, Events, Settings)
 JS += webevents.JS
 
+CSS += """
+.tipname{display:flex;align-items:center;gap:10px} .tipname .qtip{margin:0}
+.roundtimes{margin:18px 0 6px} .roundtimes .ohead h3{display:flex;align-items:center;gap:10px}
+.roundtimes .rem:first-child{border-top:0} .roundtimes .rem{gap:6px 12px} .roundtimes input[type=time]{width:140px}
+.roundtimes .rlen{font-size:14px} .sched{margin-top:14px} .sched td,.sched th{padding:8px 10px}
+.sched td:nth-child(-n+2){white-space:nowrap}
+"""
+JS += r"""
+(function(){
+var card=document.querySelector('.roundtimes'); if(!card)return;
+function fmt(m){m=((m%1440)+1440)%1440;var h=Math.floor(m/60),mm=m%60,ap=h<12?'AM':'PM';h=h%12||12;return h+':'+(mm<10?'0':'')+mm+' '+ap;}
+function dur(m){var h=Math.floor(m/60),r=m%60;if(!h)return r+' minute'+(r!==1?'s':'');if(!r)return h+' hour'+(h!==1?'s':'');
+ if(r===30)return h+'\u00bd hours';return h+' hour'+(h!==1?'s':'')+' '+r+' minute'+(r!==1?'s':'');}
+function esc(t){var d=document.createElement('div');d.textContent=t;return d.innerHTML;}
+function draw(){var on=[];card.querySelectorAll('.rems .rem').forEach(function(r){var t=r.querySelector('input[type=time]').value,
+ c=r.querySelector('input[type=checkbox]').checked,l=r.querySelector('.rlen');l.textContent='';
+ if(c&&/^\d\d:\d\d$/.test(t)){var p=t.split(':'),m=+p[0]*60+ +p[1];if(!on.some(function(x){return x.m===m;}))on.push({m:m,l:l});}});
+ on.sort(function(a,b){return a.m-b.m;});var sel=document.querySelector('select[name=decrypt_hint_mode]'),mode=sel?sel.value:'spread',body='';
+ on.forEach(function(x,i){var nxt=on.length>1?on[(i+1)%on.length].m:x.m;var len=((nxt-x.m)+1440)%1440||1440;
+  x.l.textContent='open '+dur(len);
+  var hs=[2,4,6,10].map(function(h){return mode==='fixed'?h*60:Math.max(1,Math.round(h*60*len/1440));}).filter(function(m){return mode!=='fixed'||m<len;});
+  body+='<tr><td>'+fmt(x.m)+'</td><td>'+fmt(nxt)+(nxt<=x.m?' next day':'')+'</td><td>'+esc(hs.length?hs.map(dur).join(', '):'no hints')+'</td></tr>';});
+ card.querySelector('.sched tbody').innerHTML=body||'<tr><td colspan="3" class="muted">No round times are on, so the game won\'t post.</td></tr>';}
+document.addEventListener('input',draw);document.addEventListener('change',draw);
+document.addEventListener('click',function(ev){if(ev.target.closest('.roundtimes'))setTimeout(draw,0);});
+draw();
+})();
+"""
+
 
 def table(table_id: str, headers: list[tuple], rows: list[list[tuple[str, Any]]],
           empty: str, search: bool = True, cls: str = "", placeholder: str = "Search…") -> str:
@@ -743,11 +772,21 @@ def embed_html(embed: discord.Embed, guild=None, buttons: tuple = (), now: Optio
             + (f'<div class="dbtns">{btns}</div>' if btns else "") + select)
 
 
-def sample_round(now: datetime) -> dict:
-    """A made-up round, as it looks the moment it posts, for the Decrypt the Grid preview."""
-    day = now.astimezone(grid.ZONE).date()
-    start = datetime.combine(day, datetime.min.time().replace(hour=rules.ROUND_HOUR), tzinfo=grid.ZONE)
-    return {"id": 7, "word": "CIRCUIT", "day": day.isoformat(), "started_at": start.astimezone(timezone.utc).isoformat(),
+def sample_round(now: datetime, settings=None) -> dict:
+    """A made-up round, as it looks the moment it posts, for the Decrypt the Grid preview: the next round time's
+    round (noon with the default times), with its hint times and next round from the page's settings."""
+    local = now.astimezone(grid.ZONE)
+    times = settings["decrypt_times"] if settings else None
+    mode = settings["decrypt_hint_mode"] if settings else "spread"
+    slots = rules.active_slots(times)
+    if slots:
+        start = rules.next_slot_after(times, local - timedelta(minutes=1))
+    else:
+        start = datetime.combine(local.date(), clock_time(rules.ROUND_HOUR), tzinfo=grid.ZONE)
+    ends, minutes = rules.plan_round(times, mode, start)
+    return {"id": 7, "word": "CIRCUIT", "day": start.date().isoformat(), "slot": start.strftime("%H:%M"),
+            "started_at": start.astimezone(timezone.utc).isoformat(), "ends_at": ends.astimezone(timezone.utc).isoformat(),
+            "hint_minutes": " ".join(map(str, minutes)), "reward_pct": 100,
             "hints_revealed": 0, "winner_id": None, "solved_at": None, "closed": 0, "guesses": 0}
 
 
@@ -808,7 +847,7 @@ def sample_trivia(settings, now: datetime):
 
 
 def sample_decrypt(settings, now: datetime):
-    rnd = sample_round(now)
+    rnd = sample_round(now, settings)
     return (round_embed(rnd, now, template=settings["post_decrypt"], late_shards=settings["decrypt_late_shards"]),
             {"buttons": ("🔐 Transmit guess",)},
             rules.iso_to_dt(rnd["started_at"]))
@@ -854,8 +893,16 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("report_member_role_id", "Member role", "Channels this role can see count as public (named in the report).", "role"),
     ],
     "game": [
-        ("game_enabled", "Decrypt the Grid", "Post a round every day at noon Pacific.", "bool"),
-        ("decrypt_ai", "Gemini words", "Gemini picks each day's word (any word, 5 to 10 letters) and its clue. It "
+        ("game_enabled", "Decrypt the Grid", "Post a round at each time under Round times.", "bool"),
+        ("decrypt_times", "Round times", "Pacific time. Each round stays open until the next one starts, then its posts "
+         "are deleted. One time means one round a day.", "times"),
+        ("decrypt_hint_mode", "Hint timing", "Spread: the four hints keep the same share of each round as 2, 4, 6 and "
+         "10 hours of a 24 hour round, so a short round still gets all four. Fixed: hints at 2, 4, 6 and 10 hours, and "
+         "a round that ends first skips the rest.", "opts:spread=Spread|fixed=Fixed"),
+        ("decrypt_extra_pct", "Reward in later rounds", "Percent of the usual Cipher Shards and Energy a win pays from "
+         "the day's second round on, so more rounds don't flood the server with Ciphers. 100 means every round pays "
+         "the same.", "pct"),
+        ("decrypt_ai", "Gemini words", "Gemini picks each round's word (any word, 5 to 10 letters) and its clue. It "
          "only gets the words used in the last 90 days, to skip them. The word list is used when this is off or "
          "Gemini can't answer.", "bool"),
         ("game_channel_id", "Game channel", "Also where the other games post unless they have their own channel.",
@@ -868,8 +915,11 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
          "50 means half.", "int:0:100"),
         ("decrypt_late_win", "Count it as a win", "A solve after the first counts as a game win (total wins, "
          "Rank 8's three wins). Never the weekly bonus.", "bool"),
-        ("streak_enabled", "Cipher Streak", "Pay everyone at Rank 2 and up when every round from Monday to Sunday "
+        ("streak_enabled", "Cipher Streak", "Pay everyone at Rank 2 and up when every day from Monday to Sunday "
          "is solved.", "bool"),
+        ("streak_needs", "A day counts as solved when", "For the Cipher Streak, when there's more than one round a day. "
+         "Any round: one solved round is enough. Every round: all of that day's rounds must be solved.",
+         "opts:any=Any round|all=Every round"),
         ("streak_reward", "Cipher Streak reward", "Cipher Shards each of them gets.", "int:0:10000"),
     ],
     "glitch": [
@@ -1014,6 +1064,64 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
 WEEKDAY_OPTIONS = list(enumerate(surge_rules.DAY_NAMES))
 
 
+MAX_ROUND_TIMES = 12
+
+
+def opt_pairs(kind: str) -> list[tuple[str, str]]:
+    """ "opts:spread=Spread|fixed=Fixed" -> [("spread", "Spread"), ("fixed", "Fixed")]."""
+    return [tuple(part.split("=", 1)) for part in kind.split(":", 1)[1].split("|")]
+
+
+def switch(name: str, value, label: str = "On") -> str:
+    return (f'<label class="switch"><input type="checkbox" name="{e(name)}" value="1"{" checked" if value else ""}> '
+            f'{e(label)}</label>')
+
+
+def round_time_row(uid: str, hm: str, on: bool) -> str:
+    return (f'<div class="rem"><input type="hidden" name="round" value="{e(uid)}">{switch(f"round_on_{uid}", on)}'
+            f'<input type="time" name="round_time_{e(uid)}" value="{e(hm)}" required aria-label="Round time">'
+            '<span class="muted rlen"></span>'
+            '<button type="button" class="plain sm rm" aria-label="Remove round time">Remove</button></div>')
+
+
+def round_schedule_rows(times: Optional[str], mode: str) -> str:
+    """The Round times card's table: each round that's on, when it closes and when its hints post. The page script
+    redraws it as the times change."""
+    slots = rules.active_slots(times)
+    if not slots:
+        return '<tr><td colspan="3" class="muted">No round times are on, so the game won\'t post.</td></tr>'
+    out = []
+    day = date(2026, 1, 5)
+    for hm in slots:
+        start = rules.slot_start(day, hm, grid.ZONE)
+        ends, minutes = rules.plan_round(times, mode, start)
+        until = rules.slot_label(ends.strftime("%H:%M")) + (" next day" if ends.date() > day else "")
+        hints = ", ".join(rules.duration_text(m) for m in minutes) or "no hints"
+        out.append(f"<tr><td>{rules.slot_label(hm)}</td><td>{e(until)}</td><td>{e(hints)}</td></tr>")
+    return "".join(out)
+
+
+def round_times_card(key: str, value, mode: str = "spread", tip: str = "") -> str:
+    rows = rules.parse_times(value) or [("12:00", True)]
+    return ('<div class="ocard roundtimes"><div class="ohead"><h3>Round times' + (qtip(tip) if tip else "") + '</h3>'
+            '<button type="button" class="plain sm addrem">+ Add round</button></div>'
+            f'<input type="hidden" name="{e(key)}" value="1">'
+            '<div class="rems">' + "".join(round_time_row(str(i), hm, on) for i, (hm, on) in enumerate(rows)) + '</div>'
+            '<template class="remtpl">' + round_time_row("__N__", "15:00", True) + '</template>'
+            '<table class="sched"><thead><tr><th>Round</th><th>Open until</th><th>Hints after</th></tr></thead>'
+            f'<tbody>{round_schedule_rows(value, mode)}</tbody></table></div>')
+
+
+def form_round_times(form) -> str:
+    """The Round times card's rows as the decrypt_times setting (switched-off rows get a "-")."""
+    rows = []
+    for uid in form.getall("round", []):
+        hm = (form.get(f"round_time_{uid}") or "").strip()
+        if hm:
+            rows.append(("" if form.get(f"round_on_{uid}") else "-") + hm)
+    return " ".join(rows)
+
+
 def control(guild, key: str, kind: str, value) -> str:
     if kind == "weekday":
         return select(key, WEEKDAY_OPTIONS, value)
@@ -1039,6 +1147,13 @@ def control(guild, key: str, kind: str, value) -> str:
     if kind.startswith("choice:"):
         options = kind.split(":", 1)[1].split("|")
         return select(key, [(o, o) for o in options], value)
+    if kind.startswith("opts:"):
+        return select(key, opt_pairs(kind), value)
+    if kind == "pct":
+        return ('<span class="numu" style="flex-wrap:nowrap">'
+                + number(key, value, 0, 100).replace("<input ", '<input style="width:90px" ', 1) + " %</span>")
+    if kind == "times":
+        return round_times_card(key, value)
     if kind == "text":
         return f'<textarea name="{key}" maxlength="1800">{e(value or DEFAULT_WELCOME)}</textarea>'
     if kind == "thresholds":
@@ -1106,6 +1221,17 @@ def parse_value(guild, kind: str, raw: Optional[str]) -> Any:
         if raw not in kind.split(":", 1)[1].split("|"):
             raise ValueError("Pick from the list.")
         return raw
+    if kind.startswith("opts:"):
+        if raw not in dict(opt_pairs(kind)):
+            raise ValueError("Pick from the list.")
+        return raw
+    if kind == "pct":
+        return parse_value(guild, "int:0:100", raw)
+    if kind == "times":
+        rows = rules.parse_times(raw)
+        if len(rows) > MAX_ROUND_TIMES:
+            raise ValueError(f"Keep it to {MAX_ROUND_TIMES} round times.")
+        return rules.format_times(rows)
     if kind == "text":
         if len(raw) > 1800:
             raise ValueError("The message is too long (1,800 characters at most).")
@@ -1355,7 +1481,21 @@ class WebApp:
         title = f"{labels[name]} · {group}" if group and group != labels[name] else labels[name]
         return self._page(title, "".join(parts), session, server, nav)
 
-    def settings_form(self, server, section: str, settings, csrf: str, member=None, button: str = "Save") -> str:
+    def settings_form(self, server, section: str, settings, csrf: str, member=None, button: str = "Save",
+                      tips: bool = False) -> str:
+        """The section's settings. With `tips`, each help text is a ? tooltip beside the name and each On box a
+        toggle switch (Thunder, 2026-12-18; the Decrypt the Grid page)."""
+        if tips:
+            rows = []
+            for key, label, help_text, kind in SECTIONS[section]:
+                if kind == "times":
+                    rows.append(round_times_card(key, settings[key], settings["decrypt_hint_mode"], help_text))
+                    continue
+                ctl = switch(key, settings[key]) if kind == "bool" else control(server, key, kind, settings[key])
+                rows.append(f'<div class="field"><div class="tipname"><strong>{e(label)}</strong>'
+                            f'{qtip(help_text) if help_text else ""}</div><div>{ctl}</div></div>')
+            return (f'<form class="settings" method="post" action="/s/{server.id}/save/{section}">'
+                    f'<input type="hidden" name="csrf" value="{csrf}">{"".join(rows)}<button>{e(button)}</button></form>')
         rows = []
         for key, label, help_text, kind in SECTIONS[section]:
             if key == "admin_role_id" and member is not None and not member.guild_permissions.administrator:
@@ -1465,10 +1605,14 @@ class WebApp:
 
         if settings["game_enabled"]:
             if rnd is None:
-                lines = ["No round yet today. It posts at noon Pacific."]
+                slots = rules.active_slots(settings["decrypt_times"])
+                lines = ["No round yet today." + (f" The first posts at {rules.slot_label(slots[0])} Pacific."
+                                                  if slots else " No round times are on.")]
             else:
                 state = (f"Solved by {short_name(server, rnd['winner_id'])}" if rnd["winner_id"]
                          else ("Closed, unsolved" if rnd["closed"] else "In progress"))
+                if len(rules.active_slots(settings["decrypt_times"])) > 1:
+                    state = f"{rules.slot_label(rnd['slot'])} round: {state[0].lower()}{state[1:]}"
                 lines = [f"Word: {spoiler('<code>' + e(rnd['word']) + '</code>')}",
                          f"{state}, {rnd['guesses']} guess{'es' if rnd['guesses'] != 1 else ''}, "
                          f"{rnd['hints_revealed']} hint{'s' if rnd['hints_revealed'] != 1 else ''} out."]
@@ -1476,7 +1620,8 @@ class WebApp:
                     lines.append(f"Clue: {spoiler(e(rnd['clue']))}")
             if settings["streak_enabled"]:
                 monday = grid.week_start(today)
-                solved = await db.solved_days(sid, monday.isoformat(), (monday + timedelta(days=6)).isoformat())
+                solved = await db.solved_days(sid, monday.isoformat(), (monday + timedelta(days=6)).isoformat(),
+                                              settings["streak_needs"])
                 lines.append(f"Cipher Streak: {len(solved)} of 7 days solved this week.")
             cards.append(card("Decrypt the Grid", "game", lines))
 
@@ -1751,7 +1896,8 @@ class WebApp:
             if later:
                 state += f" (+{later} after)"
             source = {"gemini": "Gemini", "list": "Word list"}.get(r["word_source"] or "", "—")
-            rounds.append([(e(r["day"]), r["day"]), (f"<code>{e(r['word'])}</code>", r["word"]), (source, source), (state, ""),
+            rounds.append([(e(r["day"]), r["day"]), (e(rules.slot_label(r["slot"])), r["slot"]),
+                           (f"<code>{e(r['word'])}</code>", r["word"]), (source, source), (state, ""),
                            (str(r["guesses"]), r["guesses"]), (str(r["shards_awarded"] or "—"), r["shards_awarded"] or 0)])
         word_rows = [[(f"<code>{e(w['word'])}</code>", w["word"]), (e(w["clue"] or "Gemini writes one"), w["clue"] or ""),
                       (e(w["last_used"] or "never"), w["last_used"] or ""),
@@ -1770,23 +1916,25 @@ class WebApp:
                  + "</nav>")
         if plays:
             return (views + "<h2 style=\"margin-top:8px\">Recent rounds</h2>"
-                    + table("rounds", [("Day", "text"), ("Word", "text"), ("From", "text"), ("Winner", None), ("Guesses", "num"),
+                    + table("rounds", [("Day", "text"), ("Round", "text"), ("Word", "text"), ("From", "text"), ("Winner", None), ("Guesses", "num"),
                                        ("Ciphers", "num")], rounds, "No rounds yet.", search=False)
                     + f"<h2>Word list ({len(words)})</h2><p class='muted'>Words aren't reused for 90 days. "
-                    + ("Gemini picks each day's word; this list is the fallback.</p>" if settings["decrypt_ai"]
+                    + ("Gemini picks each round's word; this list is the fallback.</p>" if settings["decrypt_ai"]
                        else "Gemini words are off, so every word comes from this list.</p>") + add
                     + table("words", [("Word", "text"), ("Clue", "text"), ("Last used", "text"), ("", None)], word_rows,
                             "The list is empty; the built-in words load with the first round."))
         return (views + self.with_preview(
-                    self.settings_form(server, "game", settings, csrf) + self.run_button(server, csrf, "game_start",
-                                                                                         "Start today's round now"),
-                    self.preview(server, sample, "How a new round looks when it posts at noon. The word is a sample.",
+                    self.settings_form(server, "game", settings, csrf, tips=True)
+                    + self.run_button(server, csrf, "game_start", "Start a round now"),
+                    self.preview(server, sample, f"How the {rules.slot_label(sample_round(now, settings)['slot'])} round "
+                                 "looks when it posts. Hint and next-round times follow each round's length. The word "
+                                 "is a sample.",
                                  settings=settings, game="decrypt", csrf=csrf))
-                + '<p class="muted">Rewards: a base of 4 Cipher Shards (3 after the first letter at 2 hours, 2 after the clue '
-                  'at 4 hours, 1 after the last letter at 6 hours and still 1 after the scrambled middle letters at '
-                  '10 hours) times the winner\'s rank multiplier: x1 for Ranks 1-2, '
-                  'x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from Rank 9. A third win in one week adds 5. Every win '
-                  'also gives Energy. When every round from Monday to Sunday is solved, the Cipher Streak pays '
+                + '<p class="muted">Rewards: a base of 4 Cipher Shards (3 after the first letter, 2 after the clue, '
+                  '1 after the last letter and still 1 after the scrambled middle letters) times the winner\'s rank '
+                  'multiplier: x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from Rank 9. A third win in '
+                  'one week adds 5. Every win also gives Energy. Wins from the day\'s second round on pay the Reward '
+                  'in later rounds percent. When every day from Monday to Sunday is solved, the Cipher Streak pays '
                   'everyone at Rank 2 and up.</p>')
 
     def preview(self, server, sample, note: str, where: Optional[str] = None, channel_key: Optional[str] = None,
@@ -2227,6 +2375,8 @@ class WebApp:
             if key == "admin_role_id" and not member.guild_permissions.administrator:
                 continue
             raw = form.get(key)
+            if kind == "times":      # the Round times card: one row per time, each with its own switch
+                raw = form_round_times(form) if raw else current[key]
             if kind == "days":       # one checkbox per weekday, named key_0 (Monday) to key_6
                 raw = ",".join(str(i) for i in range(7) if form.get(f"{key}_{i}"))
             if kind == "until":      # a date-time box and a Forever tick; no fixed message needs no end
@@ -2262,6 +2412,8 @@ class WebApp:
                 problems.append("The latest hour must be after the earliest hour.")
             if after["glitch_max_reward"] < after["glitch_min_reward"]:
                 problems.append("The biggest reward is smaller than the smallest, so they're used the other way round.")
+        if section == "game" and after["game_enabled"] and not rules.active_slots(after["decrypt_times"]):
+            problems.append("No round times are on, so Decrypt the Grid won't post.")
         if section == "trivia" and after["trivia_enabled"] and not trivia_rules.parse_days(after["trivia_days"]):
             problems.append("No days are picked, so Grid Trivia won't post.")
         if section == "heist" and after["heist_max_chance"] < after["heist_base_chance"]:

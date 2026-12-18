@@ -395,11 +395,12 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
         await self.bot.db.set_setting(gid, "game_enabled", 1 if channel else 0)
         await audit(self.bot, interaction.guild, interaction.user, "Decrypt the Grid channel",
                     channel.mention if channel else "off")
-        text = (f"Decrypt the Grid will post in {channel.mention} every day at noon Pacific."
+        text = (f"Decrypt the Grid will post in {channel.mention} at its round times (noon Pacific unless the admin "
+                "page's Round times say otherwise)."
                 if channel else "Decrypt the Grid is off.")
         await interaction.response.send_message(text, ephemeral=True)
 
-    @game.command(name="start", description="Start today's round now, if it hasn't started")
+    @game.command(name="start", description="Start a new round now; it runs until the next round time")
     async def game_start(self, interaction: discord.Interaction):
         cog = self.bot.get_cog("Decrypt")
         if cog is None:
@@ -409,7 +410,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
         await audit(self.bot, interaction.guild, interaction.user, "Decrypt the Grid started by hand", details=result)
         await interaction.followup.send(result, ephemeral=True)
 
-    @game.command(name="reopen", description="Repost today's round with its guess button, if it was locked")
+    @game.command(name="reopen", description="Repost the current round with its guess button, if it was locked")
     async def game_reopen(self, interaction: discord.Interaction):
         cog = self.bot.get_cog("Decrypt")
         if cog is None:
@@ -464,15 +465,16 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
         fresh = sum(1 for w in words if not w["last_used"] or w["last_used"] < cutoff)
         ai = (await db.get_settings(gid))["decrypt_ai"]
         lines = [f"{len(words)} words on the list, {fresh} not used in the last {rules.REUSE_DAYS} days.",
-                 "Gemini picks each day's word; the list is the fallback." if ai else "Words come from the list.", ""]
+                 "Gemini picks each round's word; the list is the fallback." if ai else "Words come from the list.", ""]
         for r in await db.recent_rounds(gid, 7):
+            when = f"{r['day']} {rules.slot_label(r['slot'])}"
             if not (r["winner_id"] or r["closed"]):
-                lines.append(f"{r['day']}: in progress, {r['guesses']} guesses{' (Gemini)' if r['word_source'] == 'gemini' else ''}")
+                lines.append(f"{when}: in progress, {r['guesses']} guesses{' (Gemini)' if r['word_source'] == 'gemini' else ''}")
             elif r["winner_id"]:
-                lines.append(f"{r['day']}: **{r['word']}** by <@{r['winner_id']}> ({r['shards_awarded']} Cipher Shards)"
+                lines.append(f"{when}: **{r['word']}** by <@{r['winner_id']}> ({r['shards_awarded']} Cipher Shards)"
                              + (" (Gemini)" if r["word_source"] == "gemini" else ""))
             else:
-                lines.append(f"{r['day']}: **{r['word']}**, unsolved" + (" (Gemini)" if r["word_source"] == "gemini" else ""))
+                lines.append(f"{when}: **{r['word']}**, unsolved" + (" (Gemini)" if r["word_source"] == "gemini" else ""))
         await interaction.response.send_message("\n".join(lines), ephemeral=True, allowed_mentions=NO_PINGS)
 
     @game.command(name="ciphers", description="Give (or with a negative amount, take) Cipher Shards")

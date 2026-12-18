@@ -8,6 +8,21 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-18, several Decrypt rounds a day:** the Decrypt the Grid page has a **Round times** list (Pacific,
+  **+ Add round**, an on/off switch and **Remove** on each). A round posts at each time and stays open until the
+  next one starts, then its posts are deleted as before. One time (12:00, the default) works exactly like
+  before. The table under the list shows each round's open window and hint times as you edit. **Hint timing**:
+  **Spread** (default) fits all four hints into each round at the same share as 2, 4, 6 and 10 hours of a day
+  (a 6 hour round: 30 minutes, 1 hour, 1½ and 2½ hours); **Fixed** keeps 2, 4, 6 and 10 hours and skips the ones
+  after the round ends. **Reward in later rounds** (default 50%) is the share of the usual Cipher Shards and
+  Energy a win pays from the day's second round on (the third-weekly-win bonus stays whole). **A day counts as
+  solved when** (Cipher Streak): any round that day (default) or every round. **Plays** has a **Round** column.
+  **Start a round now** (and `/mcp game start`) now always starts a fresh round that runs until the next round
+  time; `/mcp game reopen` works on the current round. A round time missed by more than 30 minutes (bot down) is
+  skipped. Every setting on the page now has its help in a **?** tooltip, and the On boxes are toggle switches.
+  The post text has a new value **{hint_times}** ("2, 4, 6 and 10 hours"); saved texts using {hint_hours} keep
+  working. Schema v23.
+
 - **2026-12-18, event planner:** a new top tab **Events** with sub tabs **Calendar**, **Events** and
   **Settings**. Each event has a planning channel and a voice channel, and each date of it becomes a Discord
   scheduled event in that voice channel. Per event, under **Options**: a signup post (MCP's **Sign up** button
@@ -399,7 +414,8 @@ channel:
 
 ## Decrypt the Grid and Cipher Shards
 
-- At noon Pacific a round is posted in the game channel. Gemini picks the word (any word, 5 to 10
+- A round is posted in the game channel at each of the page's **Round times** (Pacific; 12:00 by default, so one
+  round a day at noon). Each round runs until the next round time. Gemini picks the word (any word, 5 to 10
   letters, no theme) and writes its clue just before it posts. When **Gemini words** is off, Gemini isn't
   set up, or its answer is unusable, the word comes from the list instead (196 built-in network and Grid
   words with clues, editable). Words aren't reused for 90 days, whichever way they were picked.
@@ -409,7 +425,10 @@ channel:
   guesser can see; wrong ones say how many letters are in the right place. One guess per member every
   30 seconds: pressing the button sooner gives a private "recharging" note with when to try again.
 - Hints: the first letter after 2 hours, a clue after 4 hours, the last letter after 6 hours, and the
-  middle letters scrambled (between the first and last letter) after 10 hours. Each hint
+  middle letters scrambled (between the first and last letter) after 10 hours, for a round open 24 hours. With
+  several rounds a day, **Hint timing** Spread fits the four hints into each round at the same share; Fixed keeps
+  those hours and skips the hints that would come after the round ends. Wins from the day's second round on pay
+  the **Reward in later rounds** percent of the Cipher Shards and Energy. Each hint
   is its own embed in the game channel with the new reward and a link back to the round. The round's
   post shows when the next hint is due as a Discord timestamp. Hints keep posting after a win and are deleted
   when the round closes.

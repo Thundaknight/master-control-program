@@ -1,11 +1,15 @@
 """Decrypt the Grid: the pure rules of the daily word game (no Discord calls).
 
-Every day at noon Pacific a round posts showing only how many letters the hidden word has. Members press
+A round posts at each of the day's round times (noon Pacific by default; several a day since Thunder, 2026-12-18),
+showing only how many letters the hidden word has. Members press
 "Transmit guess" and type the word in a pop-up. The first correct guess wins a base of 4 Cipher Shards (3, 2 or 1 once hints show) times
 the winner's rank multiplier (x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from Rank 9).
 
 Hints come on a clock from the start of the round: the first letter after 2 hours, a clue after 4 hours, the
-last letter after 6 hours and the middle letters, scrambled, after 10 hours. Each hint is its own post in the game channel, removed when the round ends.
+last letter after 6 hours and the middle letters, scrambled, after 10 hours. With several rounds a day the hints are
+spread over each round at the same share (a 6 hour round: 30 minutes, 1, 1.5 and 2.5 hours), or kept at those hours
+with the ones after the round's end skipped (setting decrypt_hint_mode). Wins from the day's second round on pay
+decrypt_extra_pct percent of the usual Cipher Shards and Energy. Each hint is its own post in the game channel, removed when the round ends.
 
 A round stays open until the next round starts, even once it's solved (Thunder, 2026-12-17). Only the first solver wins
 the full reward, Energy and the win. Everyone who solves it after that gets the late reward, all settings: 1 Cipher
@@ -35,7 +39,11 @@ STREAK_BONUS = 5
 REUSE_DAYS = 90
 MIN_LEN, MAX_LEN = 4, 10
 GUESS_COOLDOWN = 30                    # seconds between one member's guesses
-ROUND_HOUR = 12                        # the round starts at noon, local time
+ROUND_HOUR = 12                        # the round starts at noon, local time, unless decrypt_times says otherwise
+DAY_MINUTES = 24 * 60
+SLOT_GRACE = timedelta(minutes=30)     # a round time missed by more than this (bot down) waits for the next one
+HINT_MODES = ("spread", "fixed")
+STREAK_NEEDS = ("any", "all")
 HINT_NAMES = ("first letter", "clue", "last letter", "scrambled middle letters")
 
 
@@ -97,15 +105,152 @@ def scramble(word: str, seed: int) -> str:
             return out
 
 
-def hints_due(started_at: datetime, now: datetime) -> int:
-    hours = (now - started_at).total_seconds() / 3600
-    return sum(1 for h in HINT_HOURS if hours >= h)
+def hint_offsets(text: Optional[str]) -> list[int]:
+    """A round's hint times in minutes after its start (word_rounds.hint_minutes); None is the classic 2/4/6/10 h."""
+    if not text:
+        return [h * 60 for h in HINT_HOURS]
+    return [int(x) for x in text.split()]
 
 
-def next_hint_at(started_at: datetime, revealed: int) -> Optional[datetime]:
-    if revealed >= len(HINT_HOURS):
+def hint_minutes(length_minutes: int, mode: str = "spread") -> list[int]:
+    """The hint times for a round open `length_minutes`: "spread" keeps each hint at the same share of the round as in
+    a 24 hour round; "fixed" keeps 2, 4, 6 and 10 hours and drops the ones at or after the round's end."""
+    if mode == "fixed":
+        return [h * 60 for h in HINT_HOURS if h * 60 < length_minutes]
+    return [max(1, int(h * 60 * length_minutes / DAY_MINUTES + 0.5)) for h in HINT_HOURS]
+
+
+def hints_due(started_at: datetime, now: datetime, offsets: Optional[list[int]] = None) -> int:
+    minutes = (now - started_at).total_seconds() / 60
+    return sum(1 for m in (offsets if offsets is not None else hint_offsets(None)) if minutes >= m)
+
+
+def next_hint_at(started_at: datetime, revealed: int, offsets: Optional[list[int]] = None) -> Optional[datetime]:
+    offsets = offsets if offsets is not None else hint_offsets(None)
+    if revealed >= len(offsets):
         return None
-    return started_at + timedelta(hours=HINT_HOURS[revealed])
+    return started_at + timedelta(minutes=offsets[revealed])
+
+
+def duration_text(minutes: int) -> str:
+    """30 -> "30 minutes", 60 -> "1 hour", 90 -> "1½ hours", 100 -> "1 hour 40 minutes"."""
+    h, m = divmod(int(minutes), 60)
+    if not h:
+        return f"{m} minute{'s' if m != 1 else ''}"
+    if not m:
+        return f"{h} hour{'s' if h != 1 else ''}"
+    if m == 30:
+        return f"{h}½ hours"
+    return f"{h} hour{'s' if h != 1 else ''} {m} minute{'s' if m != 1 else ''}"
+
+
+def and_join(parts: list[str]) -> str:
+    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
+def hints_phrase(offsets: list[int]) -> str:
+    """When the hints post, for the round's rules: "2, 4, 6 and 10 hours" or "30 minutes, 1 hour, ..."."""
+    if not offsets:
+        return ""
+    if all(m % 60 == 0 for m in offsets):
+        return and_join([str(m // 60) for m in offsets]) + " hours"
+    return and_join([duration_text(m) for m in offsets])
+
+
+def hint_hours_value(offsets: list[int]) -> str:
+    """The {hint_hours} value of the post text: the hint times in hours, "2, 4, 6 and 10" (or "0.5, 1, 1.5 and 2.5")."""
+    return and_join([f"{m / 60:g}" for m in offsets]) if offsets else "no"
+
+
+def scaled(amount: int, pct: int) -> int:
+    """`pct` percent of a reward, rounded half up, never below 1 unless the reward or the percent is 0."""
+    pct = max(0, min(100, pct))
+    if amount <= 0 or pct == 0:
+        return 0
+    return max(1, (amount * pct + 50) // 100)
+
+
+# ---- round times ----------------------------------------------------------------------------------------
+def parse_times(text: Optional[str]) -> list[tuple[str, bool]]:
+    """The decrypt_times setting as (HH:MM, on) in the order saved. A "-" in front marks a time switched off.
+    Bad entries and repeats are dropped."""
+    out, seen = [], set()
+    for token in (text or "").split():
+        on = not token.startswith("-")
+        hm = token.lstrip("-")
+        try:
+            hour, minute = (int(x) for x in hm.split(":"))
+        except ValueError:
+            continue
+        if not (0 <= hour < 24 and 0 <= minute < 60):
+            continue
+        hm = f"{hour:02d}:{minute:02d}"
+        if hm in seen:
+            continue
+        seen.add(hm)
+        out.append((hm, on))
+    return out
+
+
+def format_times(rows: Iterable[tuple[str, bool]]) -> str:
+    return " ".join(("" if on else "-") + hm for hm, on in rows)
+
+
+def to_minutes(hm: str) -> int:
+    hour, minute = (int(x) for x in hm.split(":"))
+    return hour * 60 + minute
+
+
+def active_slots(text: Optional[str]) -> list[str]:
+    """The round times that are on, earliest first."""
+    return sorted({hm for hm, on in parse_times(text) if on}, key=to_minutes)
+
+
+def slot_start(day: date, hm: str, zone: tzinfo) -> datetime:
+    return datetime.combine(day, time(*(int(x) for x in hm.split(":"))), tzinfo=zone)
+
+
+def slot_due(text: Optional[str], now: datetime) -> Optional[tuple[date, str, datetime]]:
+    """The latest round time at or before `now` (a Pacific datetime): (its day, its HH:MM, its start). None when no
+    time is on."""
+    slots = active_slots(text)
+    if not slots:
+        return None
+    for day in (now.date(), now.date() - timedelta(days=1)):
+        for hm in reversed(slots):
+            start = slot_start(day, hm, now.tzinfo)
+            if start <= now:
+                return day, hm, start
+    return None
+
+
+def next_slot_after(text: Optional[str], at: datetime) -> datetime:
+    """The first round time after `at` (a Pacific datetime); 24 hours on when no time is on."""
+    slots = active_slots(text)
+    for day in (at.date(), at.date() + timedelta(days=1)):
+        for hm in slots:
+            start = slot_start(day, hm, at.tzinfo)
+            if start > at:
+                return start
+    return at + timedelta(days=1)
+
+
+def plan_round(times: Optional[str], mode: str, start: datetime) -> tuple[datetime, list[int]]:
+    """For a round starting at `start` (Pacific): when the next round is due and its hint times in minutes."""
+    ends = next_slot_after(times, start)
+    length = max(1, int((ends - start).total_seconds() // 60))
+    return ends, hint_minutes(length, mode)
+
+
+def later_slot_on_day(text: Optional[str], hm: str) -> bool:
+    """True when a round time that's on comes after `hm` on the same day."""
+    return any(to_minutes(s) > to_minutes(hm) for s in active_slots(text))
+
+
+def slot_label(hm: str) -> str:
+    """ "18:00" -> "6:00 PM", for the admin page (Pacific)."""
+    hour, minute = (int(x) for x in hm.split(":"))
+    return f"{hour % 12 or 12}:{minute:02d} {'AM' if hour < 12 else 'PM'}"
 
 
 def pattern(word: str, revealed: int) -> str:
@@ -118,9 +263,9 @@ def pattern(word: str, revealed: int) -> str:
     return " ".join(ch if i in shown else "_" for i, ch in enumerate(word))
 
 
-def hint_title(n: int) -> str:
-    """The heading of hint n (1-based): "Hint 2 of 3: clue"."""
-    return f"Hint {n} of {len(HINT_HOURS)}: {HINT_NAMES[n - 1]}"
+def hint_title(n: int, total: int = len(HINT_HOURS)) -> str:
+    """The heading of hint n (1-based): "Hint 2 of 4: clue"."""
+    return f"Hint {n} of {total}: {HINT_NAMES[n - 1]}"
 
 
 def middle_scrambled(word: str, seed: int) -> str:
@@ -148,9 +293,11 @@ def late_energy(win_energy: int, pct: int) -> int:
     return (max(0, win_energy) * max(0, min(100, pct)) + 50) // 100
 
 
-def how_to_play(next_round: datetime, late_shards: int = LATE_SHARDS) -> str:
+def how_to_play(next_round: datetime, late_shards: int = LATE_SHARDS, offsets: Optional[list[int]] = None) -> str:
     """The rules on the round's post. `next_round` is shown as a Discord timestamp."""
-    hours = ", ".join(str(h) for h in HINT_HOURS[:-1]) + f" and {HINT_HOURS[-1]}"
+    offsets = offsets if offsets is not None else hint_offsets(None)
+    hints = (f"5. Hints post in this channel after {hints_phrase(offsets)}. Each one lowers the reward.\n" if offsets
+             else "5. This round is too short for hints.\n")
     return (
         "1. Work out the hidden key word. You only know how many letters it has until the hints drop.\n"
         "2. Press **Transmit guess** below and type your answer in the window that opens.\n"
@@ -158,7 +305,7 @@ def how_to_play(next_round: datetime, late_shards: int = LATE_SHARDS) -> str:
         "are in the right place.\n"
         "4. The first program to decrypt it wins Cipher Shards and Energy. Everyone who decrypts it after that "
         f"gets {late_shards} Cipher Shard{'s' if late_shards != 1 else ''}.\n"
-        f"5. Hints post in this channel after {hours} hours. Each one lowers the reward.\n"
+        + hints +
         f"6. The round stays open until the next transmission <t:{int(next_round.timestamp())}:R>."
     )
 

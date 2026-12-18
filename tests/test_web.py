@@ -93,7 +93,8 @@ def test_tabs_render_and_saving_needs_csrf():
         assert resp.status == 403
         resp = await client.post(f"/s/{guild.id}/save/game",
                                  data={"csrf": csrf, "game_enabled": "1", "game_channel_id": "50", "streak_reward": "10",
-                                       "decrypt_late_shards": "1", "decrypt_late_energy_pct": "50"},
+                                       "decrypt_late_shards": "1", "decrypt_late_energy_pct": "50",
+                                       "decrypt_hint_mode": "spread", "decrypt_extra_pct": "50", "streak_needs": "any"},
                                  allow_redirects=False)
         assert resp.status == 302 and "msg=" in resp.headers["Location"]
         s = await bot.db.get_settings(guild.id)
