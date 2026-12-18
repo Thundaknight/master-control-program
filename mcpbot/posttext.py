@@ -291,7 +291,7 @@ Press **Sign up** so you get the final reminder. Clicking Interested on the Disc
 Press **Suggest a game** to add one. Suggestions close {closes}, then a poll opens.
 ### Suggested so far
 {suggestions}
-### Already on the poll
+### Remembered games
 {remembered}""",
     "ev_poll": """# What are we playing at {name}?""",
     "ev_winner": """# 🏆 The Grid has chosen: {game}
@@ -322,7 +322,7 @@ VARIABLES.update({
     "ev_signup": _EVENT_COMMON + (("signups", "the names of those signed up"),),
     "ev_suggest": _EVENT_COMMON + (("closes", "when suggestions close (relative time)"),
                                    ("suggestions", "the games suggested so far, with counts"),
-                                   ("remembered", "games played often enough to go on the poll anyway")),
+                                   ("remembered", "games played often enough to be remembered; up to half the poll comes from these")),
     "ev_poll": _EVENT_COMMON + (("day", "the day of the event, like Friday"),),
     "ev_winner": _EVENT_COMMON + (("game", "the winning game"), ("votes", "the vote count sentence")),
     "ev_reminder": _EVENT_COMMON + (("game", "the poll winner, if there was a poll"),
