@@ -66,12 +66,6 @@ a.upc:hover{border-color:var(--accent)} a.upc.now{border-color:var(--accent);box
 .ud{flex:none;width:48px;text-align:center;border-right:1px solid var(--rule);padding-right:12px} .ud b{display:block;font:600 22px/1 var(--hfont)} .ud span{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
 a.upc .muted{font-size:13px}
 td.n,th.n{text-align:right}
-.switch{display:inline-flex;align-items:center;gap:8px;font-weight:600;margin-right:12px;cursor:pointer;color:var(--sub)} .switch:has(input:checked){color:var(--ink)}
-.switch input[type=checkbox]{appearance:none;-webkit-appearance:none;position:relative;flex:none;width:42px;height:24px;margin:0;border-radius:12px;background:var(--field);border:1px solid var(--edge);box-shadow:inset 0 2px 4px rgba(0,0,0,.5);cursor:pointer;transition:background .15s,border-color .15s}
-.switch input[type=checkbox]::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#5A616C;box-shadow:0 1px 3px rgba(0,0,0,.5);transition:transform .15s,background .15s}
-.switch input[type=checkbox]:checked{background:var(--metal);border-color:#C9D0D9;box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 0 8px var(--glow)}
-.switch input[type=checkbox]:checked::after{transform:translateX(18px);background:#0B0C0E}
-@media (prefers-reduced-motion:reduce){.switch input[type=checkbox],.switch input[type=checkbox]::after{transition:none}}
 .tlist{display:grid;gap:10px} .tlist .switch{margin:0}
 .numu{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;color:var(--sub);font-size:15px;margin:4px 12px 4px 0} .numu input{flex:none} .numu select{width:auto;min-width:0;flex:none}
 .evpage .field,.evset .field{grid-template-columns:minmax(150px,240px) minmax(0,1fr)} .field.full,form.settings.two .field.full{grid-template-columns:1fr;gap:12px}

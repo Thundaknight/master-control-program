@@ -8,6 +8,10 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-18, on/off toggles:** every on/off setting on the admin pages (the "On" boxes on Settings, Games
+  and Rewards tabs) is now the chrome toggle switch the Events pages use, instead of a tick box. Lists where
+  you pick several (weekdays, sector watch counts) and the Bot status "Forever" box stay tick boxes. Saving
+  works the same.
 - **2026-12-18, event signup start time and post text on new events:** the event page's Event tab has
   **Signup start time**: how many days or hours before the start the signup post, the suggestions post and
   the Discord event go up. 0 (the default) keeps the old way: as soon as the date is set up, right after the
