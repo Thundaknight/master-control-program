@@ -147,6 +147,30 @@ def offset(amount: int, unit: str) -> timedelta:
     return timedelta(hours=amount) if unit == "hours" else timedelta(minutes=amount)
 
 
+SIGNUP_UNITS = ("days", "hours")
+SIGNUP_MAX_DAYS = 60
+
+
+def signup_opens(starts_at: datetime, amount: int, unit: str) -> Optional[datetime]:
+    """When a date's signup post (and its Discord event) go up: `amount` days or hours before the start. 0 means as
+    soon as the date is set up (None)."""
+    if not amount:
+        return None
+    return starts_at - (timedelta(days=amount) if unit == "days" else timedelta(hours=amount))
+
+
+def signup_open(starts_at: datetime, amount: int, unit: str, now: datetime) -> bool:
+    opens = signup_opens(starts_at, amount, unit)
+    return opens is None or now >= opens
+
+
+def signup_text(amount: int, unit: str) -> str:
+    if not amount:
+        return "as soon as the date is set up"
+    word = ("day" if unit == "days" else "hour") + ("" if amount == 1 else "s")
+    return f"{amount} {word} before the start"
+
+
 def offset_text(amount: int, unit: str) -> str:
     word = ("hour" if unit == "hours" else "minute") + ("" if amount == 1 else "s")
     return f"{amount} {word} before"
@@ -299,4 +323,9 @@ def check_event(fields: Mapping) -> list[str]:
         out.append("Pick how often it repeats.")
     if not 1 <= int(fields.get("length_minutes") or 0) <= 24 * 60:
         out.append("The length must be between 1 minute and 24 hours.")
+    amount = int(fields.get("signup_open_amount") or 0)
+    hours = amount * (24 if fields.get("signup_open_unit", "days") == "days" else 1)
+    if fields.get("poll_enabled") and amount and hours <= int(fields.get("suggest_close_hours") or 0):
+        out.append("Suggestions would close before the signup opens. Open the signup earlier or close suggestions "
+                   "later.")
     return out
