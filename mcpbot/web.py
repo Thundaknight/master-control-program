@@ -837,7 +837,9 @@ def sample_surge(settings, now: datetime):
            "min_energy": settings["surge_min_energy"],
            "target": surge_rules.target_for(pair[0], settings["surge_messages"], settings["surge_voice_hours"]),
            "voice_target": (surge_rules.target_for(pair[1], settings["surge_messages"], settings["surge_voice_hours"])
-                            if pair[1] else None)}
+                            if pair[1] else None),
+           "overcharge_bonus": settings["surge_overcharge_bonus"] if settings["surge_overcharge"] else 0,
+           "overcharge_level": 0, "paid_reward": None}
     posted = surge_rules.posts_at(start, settings["surge_hour"], grid.ZONE)
     return surge_embed(row, {}, settings["surge_hour"], settings["post_surge"]), {}, posted
 
@@ -979,6 +981,11 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("surge_payout", "Payout", "Cipher Shards each active member gets if the goal is hit.", "int:0:10000"),
         ("surge_min_energy", "Energy to count as active", "Energy a member must earn that week to be paid.",
          "int:1:100000"),
+        ("surge_overcharge", "Overcharge", "Let the Grid go past the goal. Every further full goal (2x, 3x, 4x...) "
+         "adds the bonus below times that number to the payout: with 10 and 10, x1 = 10, x2 = 10 + 20 = 30, "
+         "x3 = 10 + 20 + 30 = 60. Applies from the next surge.", "bool"),
+        ("surge_overcharge_bonus", "Overcharge bonus", "Cipher Shards per overcharge step (see above).",
+         "int:1:10000"),
     ],
     "heist": [
         ("heist_enabled", "Data Heist", "Open a vault every week and crack it on the day and hour below.", "bool"),
@@ -1687,7 +1694,13 @@ class WebApp:
                 goals = surge_rules.goals_for(cur["kind"], cur["target"], cur["voice_target"])
                 lines = [f"{e(surge_rules.amount_text(u, progress.get(u, 0)))} of {e(surge_rules.goal_text(u, t))} "
                          f"({surge_rules.percent(progress.get(u, 0), t)}%)" for u, t in goals.items()]
-                lines.append("Goal hit, pays when the surge ends." if cur["hit_at"] else f"Pays {cur['payout']} Ciphers if hit.")
+                if cur["hit_at"]:
+                    level = surge_rules.overcharge_level(progress, goals) if cur["overcharge_bonus"] else 1
+                    pays = surge_rules.overcharge_reward(cur["payout"], cur["overcharge_bonus"], level)
+                    lines.append((f"Overcharged x{level}, " if level >= 2 else "Goal hit, ")
+                                 + f"pays {pays} Ciphers when the surge ends.")
+                else:
+                    lines.append(f"Pays {cur['payout']} Ciphers if hit.")
             else:
                 lines = ["No surge running right now."]
             cards.append(card("Energy Surge", "surge", lines))
@@ -2073,6 +2086,10 @@ class WebApp:
             goals = surge_rules.goals_for(current["kind"], current["target"], current["voice_target"])
             parts = [f"{surge_rules.amount_text(u, progress.get(u, 0))} of {surge_rules.goal_text(u, t)} "
                      f"({surge_rules.percent(progress.get(u, 0), t)}%)" for u, t in goals.items()]
+            if current["overcharge_bonus"] and surge_rules.all_hit(progress, goals):
+                level = surge_rules.overcharge_level(progress, goals)
+                parts.append(f"overcharge x{level}, paying "
+                             f"{surge_rules.overcharge_reward(current['payout'], current['overcharge_bonus'], level)} each")
             now_text = f"<p>This surge ({e(surge_rules.week_label(datetime.fromisoformat(current['week']).date()))}): {e(', '.join(parts))}.</p>"
         else:
             now_text = f"<p class='muted'>No surge running. The next one posts {e(when)}.</p>"
@@ -2084,8 +2101,11 @@ class WebApp:
         for r in await db.recent_surges(server.id):
             state = ("hit" if r["hit_at"] else "in progress") if not r["closed"] else (
                 f"hit, {r['paid_count'] or 0} paid" if r["hit_at"] else "missed")
+            if r["closed"] and r["hit_at"] and (r["overcharge_level"] or 0) >= 2 and r["overcharge_bonus"]:
+                state = f"overcharged x{r['overcharge_level']}, {r['paid_count'] or 0} paid"
+            pay = r["paid_reward"] if r["paid_reward"] is not None else r["payout"]
             rows.append([(e(r["week"]), r["week"]), (e(surge_rules.goals_text(surge_rules.goals_for(r["kind"], r["target"], r["voice_target"]))), r["target"]),
-                         (e(state), state), (str(r["payout"]), r["payout"])])
+                         (e(state), state), (str(pay), pay)])
         return (self.with_preview(
                     self.settings_form(server, "surge", settings, csrf)
                     + self.run_button(server, csrf, "surge_start", "Post this week's surge now"),

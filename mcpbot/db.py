@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 26
+SCHEMA_VERSION = 27
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -906,11 +906,23 @@ ALTER TABLE audit_log ADD COLUMN tag TEXT NOT NULL DEFAULT '';
 CREATE INDEX idx_audit_server_tag ON audit_log (server_id, tag, created_at);
 """
 
+# v27 (Thunder, 2026-12-18): Energy Surge overcharge. With surge_overcharge on, the Grid can go past the goal and
+# every further full goal adds surge_overcharge_bonus x its level to the payout (surge.overcharge_reward). Each surge
+# keeps the bonus it started with (0 = overcharge off), the highest level announced, and what each member was paid.
+_SCHEMA_V27 = """
+ALTER TABLE settings ADD COLUMN surge_overcharge INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN surge_overcharge_bonus INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE surges ADD COLUMN overcharge_bonus INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE surges ADD COLUMN overcharge_level INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE surges ADD COLUMN paid_reward INTEGER;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
               18: _SCHEMA_V18, 19: _SCHEMA_V19, 20: _SCHEMA_V20, 21: _SCHEMA_V21,
-              22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24, 25: _SCHEMA_V25, 26: _SCHEMA_V26}
+              22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24, 25: _SCHEMA_V25, 26: _SCHEMA_V26,
+              27: _SCHEMA_V27}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -972,6 +984,8 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "surge_voice_hours": 40,
     "surge_payout": 10,
     "surge_min_energy": 20,
+    "surge_overcharge": 0,
+    "surge_overcharge_bonus": 10,
     "heist_enabled": 0,
     "heist_channel_id": None,
     "heist_seed": 10,
@@ -2000,11 +2014,12 @@ class Database:
 
     # ---- Energy Surge ---------------------------------------------------------------------------
     async def create_surge(self, server_id: int, week: str, kind: str, target: int, payout: int,
-                           min_energy: int, voice_target: Optional[int] = None) -> Optional[int]:
+                           min_energy: int, voice_target: Optional[int] = None,
+                           overcharge_bonus: int = 0) -> Optional[int]:
         cur = await self.conn.execute(
-            "INSERT INTO surges (server_id, week, kind, target, payout, min_energy, voice_target) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-            (server_id, week, kind, target, payout, min_energy, voice_target))
+            "INSERT INTO surges (server_id, week, kind, target, payout, min_energy, voice_target, overcharge_bonus) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            (server_id, week, kind, target, payout, min_energy, voice_target, overcharge_bonus))
         await self.conn.commit()
         return cur.lastrowid if cur.rowcount else None
 
@@ -2021,7 +2036,7 @@ class Database:
         return await self._all("SELECT * FROM surges WHERE server_id = ? ORDER BY week DESC LIMIT ?", (server_id, limit))
 
     async def update_surge(self, surge_id: int, **fields: Any) -> None:
-        allowed = {"channel_id", "message_id", "hit_at", "closed", "paid_count"}
+        allowed = {"channel_id", "message_id", "hit_at", "closed", "paid_count", "overcharge_level", "paid_reward"}
         bad = set(fields) - allowed
         if bad:
             raise ValueError(f"unknown surge fields {bad}")

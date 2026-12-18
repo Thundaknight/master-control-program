@@ -74,6 +74,8 @@ Energy is surging through the Grid, we need to collect it. Reach **{goals}** bet
 **{reward}** Cipher Shards each
 ### Ends
 {ends}
+## Overcharge
+{overcharge}
 ## How it works
 1. Working together, we need to generate Energy to collect. Every one of your {counts} this week counts.
 2. If the Grid hits {goal_word} by the end of {last_day}, everyone who earned at least **{min_energy}** Energy this week gets **{reward}** Cipher Shards.
@@ -149,6 +151,7 @@ VARIABLES: dict[str, tuple[tuple[str, str], ...]] = {
         ("last_day", "the surge's last day, like Sunday"),
         ("counts", "what counts, like messages that earn Energy"),
         ("goal_word", "\"the goal\", or \"both goals\" for a two-goal surge"),
+        ("overcharge", "the overcharge ladder, level and next step, empty when overcharge is off"),
     ),
     "heist": (
         ("vault", "Cipher Shards in the vault"),

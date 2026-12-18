@@ -666,3 +666,70 @@ def test_heist_turned_on_mid_week_waits_for_the_opening_day():
         assert await db.heist_for_week(guild.id, "2026-12-21") is not None
         await db.close()
     run(go())
+
+
+def test_surge_overcharge_rules():
+    goals = {"messages": 100}
+    assert [surge.overcharge_level({"messages": n}, goals) for n in (99, 100, 199, 200, 350)] == [0, 1, 1, 2, 3]
+    assert [surge.overcharge_reward(10, 10, n) for n in (0, 1, 2, 3, 4)] == [10, 10, 30, 60, 100]
+    assert surge.overcharge_reward(10, 0, 4) == 10                       # off
+    assert surge.overcharge_reward(15, 5, 3) == 15 + 10 + 15
+    both = surge.goals_for("both", 100, 600)
+    assert surge.overcharge_level({"messages": 450, "voice": 1300}, both) == 2       # the slower goal decides
+    assert surge.overcharge_text(10, 0, {"messages": 500}, goals) == ""
+    text = surge.overcharge_text(10, 10, {"messages": 230}, goals)
+    assert "x2 **30**" in text and "Overcharged to **x2**" in text and "x3** at 300 messages for **60**" in text
+    assert "Next" not in surge.overcharge_text(10, 10, {"messages": 230}, goals, closed=True)
+    assert "x2** at 200 messages" in surge.overcharge_text(10, 10, {"messages": 20}, goals)
+    assert surge.result_line(True, 2, 60, 3).startswith("Overcharged to x3!")
+
+
+def test_surge_overcharge_grows_the_payout():
+    async def go():
+        bot, guild, channel = await setup()
+        db = bot.db
+        for key, value in (("surge_enabled", 1), ("surge_kind", "messages"), ("surge_messages", 10),
+                           ("surge_overcharge", 1), ("surge_overcharge_bonus", 10)):
+            await db.set_setting(guild.id, key, value)
+        cog = surge_cog.EnergySurge(bot)
+        await cog.tick(guild, now=local(2026, 12, 14, 9, 5).astimezone(timezone.utc))
+        row = await db.surge_for_week(guild.id, "2026-12-14")
+        assert row["overcharge_bonus"] == 10
+        assert "Overcharge" in channel.messages[row["message_id"]].embed.description or any(
+            f.name == "Overcharge" for f in channel.messages[row["message_id"]].embed.fields)
+
+        guild.add_member(7)
+        await db.add_activity(guild.id, 7, 60, "2026-12-15", messages=12, energy=36)
+        await cog.tick(guild, now=local(2026, 12, 15, 12).astimezone(timezone.utc))
+        assert any(getattr(m, "title", "") == "⚡ Surge goal reached!" for m in channel.sent)
+        await db.add_activity(guild.id, 7, 60, "2026-12-16", messages=20, energy=60)     # 32 messages: x3
+        await cog.tick(guild, now=local(2026, 12, 16, 12).astimezone(timezone.utc))
+        assert any(getattr(m, "title", "") == "⚡ Grid overcharged: x3!" for m in channel.sent)
+        row = await db.get_surge(row["id"])
+        assert row["overcharge_level"] == 3
+        assert "overcharged x3" in channel.messages[row["message_id"]].embed.title
+
+        await cog.tick(guild, now=local(2026, 12, 21, 0, 5).astimezone(timezone.utc))
+        row = await db.get_surge(row["id"])
+        assert row["paid_count"] == 1 and row["paid_reward"] == 60
+        assert (await db.get_member(guild.id, 7))["cipher_shards"] == 60
+        await db.close()
+    run(go())
+
+
+def test_surge_overcharge_off_keeps_the_plain_payout():
+    async def go():
+        bot, guild, channel = await setup()
+        db = bot.db
+        for key, value in (("surge_enabled", 1), ("surge_kind", "messages"), ("surge_messages", 10)):
+            await db.set_setting(guild.id, key, value)
+        cog = surge_cog.EnergySurge(bot)
+        await cog.tick(guild, now=local(2026, 12, 14, 9, 5).astimezone(timezone.utc))
+        guild.add_member(7)
+        await db.add_activity(guild.id, 7, 60, "2026-12-15", messages=50, energy=150)
+        await cog.tick(guild, now=local(2026, 12, 16, 12).astimezone(timezone.utc))
+        assert not any("overcharged" in getattr(m, "title", "") for m in channel.sent)
+        await cog.tick(guild, now=local(2026, 12, 21, 0, 5).astimezone(timezone.utc))
+        assert (await db.get_member(guild.id, 7))["cipher_shards"] == 10
+        await db.close()
+    run(go())
