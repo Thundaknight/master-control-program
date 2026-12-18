@@ -8,6 +8,13 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-18, Telemetry covers report to report:** the daily Telemetry report now counts everything from
+  9 AM yesterday up to 8:59 AM today (Pacific), the time between two posts, instead of midnight to midnight.
+  It is still named for yesterday: the Dec 18 post is "Telemetry for December 17". The date in the post now
+  shows the same day in every time zone from UTC-11 to UTC+11. The dashboard's second stats row follows it:
+  "Since yesterday 9 AM" before 9 AM and "Since 9 AM today" after, counted from the hourly Stats (so excluded
+  channels are left out, as in the report). `/mcp report test` before 9 AM shows the window so far.
+
 - **2026-12-18, Custom rewards:** a new **Custom** sub tab under Settings, Rewards lets admins make their own
   shop rewards, each with its own button text (up to 40 characters), description (its line in the shop post),
   cost in Cipher Shards (0 = free) and an on/off switch. New rewards start off. Up to 15 can be on at once (the
@@ -468,8 +475,10 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Telemetry Report
 
-Every day at 09:00 Pacific MCP posts yesterday's numbers (Pacific midnight to midnight) in the report
-channel:
+Every day at 09:00 Pacific MCP posts the numbers since the last report in the report channel: from 9 AM
+yesterday up to 8:59 AM today, Pacific, so nothing falls between two reports. The post is still named for
+yesterday (the report posted on Dec 18 says "Telemetry for December 17" and covers 9 AM Dec 17 to 8:59 AM
+Dec 18):
 
 - **Grid status**: DORMANT ⬛, IDLE 🟦, STABLE 🔷, ENERGIZED ⚡ or POWER SURGE 🌩️ with a load %. One
   activity unit is a message or five minutes in voice; the bands start at 40, 100, 200 and 350 units
