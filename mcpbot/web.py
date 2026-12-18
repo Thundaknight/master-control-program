@@ -2384,8 +2384,11 @@ class WebApp:
                + inputs({"name": "", "request": "", "kind": "text", "required": True})
                + '<button>Add field</button></form>')
         return ('<h2>Fields</h2><p class="muted">What the member fills in when they redeem it, in a pop-up: a text '
-                f'box, an image upload or a file upload. Up to {reward_rules.MAX_FIELDS}. With no fields, they can '
-                'add an optional note instead. Answers and uploads go to the admins with the request.</p>'
+                f'box, an image upload, or a media upload (an image, sound or video). Up to '
+                f'{reward_rules.MAX_FIELDS}. With no fields, they can add an optional note instead. Answers and '
+                'uploads go to the admins with the request. Uploads are checked: only images, sounds and video are '
+                'accepted, by name, by type and by what the file really contains, so programs (.exe), disk images '
+                '(.iso), documents and archives are refused.</p>'
                 + (rows or '<p class="muted">No fields yet.</p>') + add)
 
     async def rewards_custom(self, server, settings, csrf, request) -> str:

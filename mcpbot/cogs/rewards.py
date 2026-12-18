@@ -20,6 +20,7 @@ Complete. A member can have one open request per custom reward. With no audit ch
 """
 from __future__ import annotations
 
+import io
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -280,8 +281,9 @@ class CustomModal(discord.ui.Modal):
         await interaction.followup.send(text, ephemeral=True, allowed_mentions=NO_PINGS)
 
     async def collect(self, guild) -> tuple[list[dict], list[discord.File]]:
-        """The answers to save, and the uploads to post with the request. An upload too big for MCP to post again
-        is passed on as its link instead."""
+        """The answers to save, and the uploads to post with the request. Every upload is checked (rewards.py):
+        only images, sounds and video, by name, by type and by its actual contents, and no bigger than the
+        server lets MCP post."""
         answers, files = [], []
         limit = getattr(guild, "filesize_limit", 10 * 1024 * 1024)
         for field, item in zip(self.fields, self.inputs):
@@ -289,16 +291,17 @@ class CustomModal(discord.ui.Modal):
                 answers.append({"name": field["name"], "kind": "text", "value": (item.value or "").strip()})
                 continue
             uploads = list(item.values)
-            problem = rewards.upload_problem(field, [a.content_type for a in uploads])
+            problem = rewards.upload_problem(field, [(a.filename, a.content_type, a.size) for a in uploads], limit)
             if problem:
                 raise BotError(problem)
             names = []
             for upload in uploads:
-                if upload.size <= limit and len(files) < 10:
-                    files.append(await upload.to_file())
-                    names.append(upload.filename)
-                else:
-                    names.append(upload.url)
+                data = await upload.read()
+                problem = rewards.content_problem(field, upload.filename, data[:rewards.SNIFF_BYTES])
+                if problem:
+                    raise BotError(problem)
+                files.append(discord.File(io.BytesIO(data), filename=upload.filename))
+                names.append(upload.filename)
             answers.append({"name": field["name"], "kind": field["kind"], "value": names})
         return answers, files
 
