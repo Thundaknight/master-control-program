@@ -651,3 +651,18 @@ def test_telemetry_glitch_line():
     assert lines[-1].key == "glitches" and "<@5>, <@6> and <@7>" in lines[-1].text
     facts = telemetry.facts_for_ai(lines, stats, date(2026, 12, 15))
     assert facts["facts"]["glitches"] == 3 and "<@" not in str(facts)           # Gemini gets the count only
+
+
+def test_heist_turned_on_mid_week_waits_for_the_opening_day():
+    async def go():
+        bot, guild, channel = await setup()
+        db = bot.db
+        await db.set_setting(guild.id, "heist_enabled", 1)
+        cog = heist_cog.DataHeist(bot)
+        await cog.tick(guild, now=local(2026, 12, 18, 1, 30).astimezone(timezone.utc))   # turned on Friday night
+        await cog.tick(guild, now=local(2026, 12, 15, 9).astimezone(timezone.utc))       # or on Tuesday
+        assert not await db.open_heists(guild.id) and not channel.messages
+        await cog.tick(guild, now=local(2026, 12, 21, 15).astimezone(timezone.utc))      # Monday, offline at 9 AM
+        assert await db.heist_for_week(guild.id, "2026-12-21") is not None
+        await db.close()
+    run(go())

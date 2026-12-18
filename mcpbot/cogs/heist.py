@@ -1,6 +1,7 @@
 """Data Heist: a weekly vault members stake Cipher Shards in, cracked (or not) at the end of the week.
 
-On the opening day and hour (Monday at 9 AM Pacific by default) the vault posts (in its own channel, or the game channel) with an "Add Ciphers" button. The
+On the opening day and hour (Monday at 9 AM Pacific by default) the vault posts in its own channel, or the game
+channel (only on that day: turning the game on mid-week waits for the next opening day), with an "Add Ciphers" button. The
 button opens a pop-up for the amount; MCP takes the shards straight away and the post updates. On the crack day and
 hour (Friday at 6 PM by default) MCP rolls: a crack pays every crew member their share, a failure loses the stakes. The result is its own post,
 and the vault's button is greyed out. The button's custom_id is fixed, so it keeps working after a restart. Rules
@@ -170,7 +171,9 @@ class DataHeist(commands.Cog):
             if now >= crack_time(row, settings):
                 await self.crack(guild, row, rng)
         start = current_open(settings, now)
-        if settings["heist_enabled"] and now < planned_crack(start, settings) \
+        # Only on the opening day itself (later that day if MCP was offline at the hour). Turning the game on
+        # mid-week waits for the next opening day; the admin page's "Open this week's vault now" still opens one early.
+        if settings["heist_enabled"] and grid.local_day(now) == start and now < planned_crack(start, settings) \
                 and await db.heist_for_week(guild.id, start.isoformat()) is None \
                 and not await db.open_heists(guild.id):
             await self.open_vault(guild, settings, start)
