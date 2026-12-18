@@ -8,6 +8,11 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-18, Data Heist waits for its opening day:** turning Data Heist on partway through the week no
+  longer opens a vault straight away. The vault opens only on its opening day (Monday by default), at the
+  opening hour or later that day if MCP was offline then. **Open this week's vault now** on the Data Heist page still opens one
+  early on purpose.
+
 - **2026-12-18, Events > Games and fewer remembered games per poll:** a new **Games** sub tab under Events
   lists the remembered games (with rename, merge and forget), and below them the poll winners that aren't
   remembered yet. It replaces the Game memory table on Events, Settings. With **Use remembered games** on,
@@ -705,7 +710,7 @@ doesn't pick up changes).
 | Old Decrypt hints didn't disappear | MCP deletes only the hints it saved. If a hint was posted but couldn't be saved (rare), delete it by hand. |
 | No glitch, surge, vault or quiz appears | Is it turned on under **Games**, and is its channel (or the game channel) set? Each page has a button to start it now. Glitch times are drawn at the start of the day, so turning it on mid-day only uses times still left. |
 | Recognizer Patrol says no message was found | It needs channels the member role can see with messages at least 30 days old, and MCP needs Read Message History there. Lower the age on its page if the server is new. |
-| A Data Heist vault didn't open | A vault opens between the opening day and hour and the crack time (Monday 9 AM to Friday 6 PM by default). If you turn it on after the crack, the next vault opens on the next opening day. Only one vault is open at a time. |
+| A Data Heist vault didn't open | A vault opens only on its opening day, from the opening hour to the end of that day (Monday from 9 AM by default). If you turn it on later in the week, the first vault opens on the next opening day, or press **Open this week's vault now** on the Data Heist page to open one now. Only one vault is open at a time. |
 | A temporary game channel isn't made, and the round posts in the usual channel | MCP needs View Channel and Manage Channels on the category. Check the log for `couldn't make a channel`. |
 | A temporary game channel is left behind | MCP deletes it when the round closes. If it was offline at that moment, it closes the round and deletes the channel when it's back. A channel MCP couldn't delete (missing Manage Channels) has to be deleted by hand. |
 | A game didn't post today | Check the Days boxes on its page (Glitch Hunt, Recognizer Patrol) or the start or opening day (Energy Surge, Data Heist). |
