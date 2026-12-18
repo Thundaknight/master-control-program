@@ -258,3 +258,75 @@ def test_shop_view_has_a_button_per_custom_reward():
         assert ids == ["mcp:shop:mute", "mcp:shop:custom:7", "mcp:shop:balance"]
         assert any(isinstance(item, CustomShopButton) for item in view.children)
     run(go())
+
+
+def test_field_rules():
+    assert rewards.field_problem("", "", "text") == "Give the field a name."
+    assert "45" in rewards.field_problem("x" * 46, "", "text")
+    assert "100" in rewards.field_problem("Movie", "x" * 101, "text")
+    assert "Pick" in rewards.field_problem("Movie", "", "video")
+    assert rewards.field_problem("Movie", "Which film?", "image") is None
+    raw = ('[{"name": " Movie ", "request": "Which", "kind": "text"}, {"name": "", "kind": "file"}, 3, '
+           '{"name": "Clip", "kind": "odd", "required": false}]')
+    assert rewards.load_fields(raw) == [{"name": "Movie", "request": "Which", "kind": "text", "required": True},
+                                        {"name": "Clip", "request": "", "kind": "text", "required": False}]
+    assert rewards.load_fields("not json") == [] and rewards.load_fields(None) == []
+    image = {"name": "Poster", "kind": "image", "required": True}
+    assert "Add a file" in rewards.upload_problem(image, [])
+    assert "needs an image" in rewards.upload_problem(image, ["application/pdf"])
+    assert rewards.upload_problem(image, ["image/png"]) is None
+    assert rewards.upload_problem(dict(image, kind="file"), ["application/pdf"]) is None
+    assert rewards.upload_problem(dict(image, required=False), []) is None
+
+
+class Upload(SimpleNamespace):
+    async def to_file(self):
+        return f"file:{self.filename}"
+
+
+def test_redeem_pop_up_asks_for_the_fields_and_passes_answers_and_files():
+    import discord
+    from mcpbot.cogs.rewards import CustomModal
+    from tests.test_rename import AuditChannel
+    async def go():
+        bot, g, announce, rename, cog = await setup()
+        audit_ch = g.add_channel(AuditChannel(80))
+        await bot.db.set_setting(g.id, "audit_channel_id", 80)
+        g.filesize_limit = 1000
+        reward_id = await bot.db.add_custom_reward(g.id, "Custom emoji", "", 30, True)
+        reward = await bot.db.get_custom_reward(reward_id)
+        modal = CustomModal(cog, reward)                                   # no fields: just the optional note
+        assert [type(c) for c in modal.children] == [discord.ui.TextInput]
+
+        await bot.db.set_custom_reward_fields(reward_id, [
+            {"name": "Emoji name", "request": "One word", "kind": "text", "required": True},
+            {"name": "Picture", "request": "", "kind": "image", "required": True},
+            {"name": "Extra", "request": "Anything else", "kind": "file", "required": False}])
+        modal = CustomModal(cog, await bot.db.get_custom_reward(reward_id))
+        assert all(isinstance(c, discord.ui.Label) for c in modal.children) and len(modal.children) == 3
+        assert isinstance(modal.inputs[1], discord.ui.FileUpload) and modal.inputs[2].required is False
+        assert modal.children[0].text == "Emoji name" and modal.children[0].description == "One word"
+
+        modal.inputs[0]._value = " neon "
+        modal.inputs[1]._values = [Upload(filename="a.pdf", content_type="application/pdf", size=10, url="https://x/a")]
+        with pytest.raises(BotError, match="needs an image"):
+            await modal.collect(g)
+        modal.inputs[1]._values = [Upload(filename="neon.png", content_type="image/png", size=10, url="https://x/n")]
+        modal.inputs[2]._values = [Upload(filename="big.zip", content_type="application/zip", size=5000,
+                                          url="https://cdn.example/big.zip")]
+        answers, files = await modal.collect(g)
+        assert answers == [{"name": "Emoji name", "kind": "text", "value": "neon"},
+                           {"name": "Picture", "kind": "image", "value": ["neon.png"]},
+                           {"name": "Extra", "kind": "file", "value": ["https://cdn.example/big.zip"]}]
+        assert files == ["file:neon.png"]                                  # too big to post again: link instead
+
+        await cog.request_custom(g, g.get_member(2), reward_id, "", answers, files)
+        post = audit_ch.posts[-1]
+        assert post.kwargs["files"] == ["file:neon.png"]
+        fields = {f["name"]: f["value"] for f in post.kwargs["embed"].to_dict()["fields"]}
+        assert fields == {"Emoji name": "neon", "Picture": "`neon.png` (attached)",
+                          "Extra": "https://cdn.example/big.zip"}
+        request = (await bot.db.recent_reward_requests(g.id))[0]
+        assert rewards.load_answers(request["answers"]) == answers
+        await bot.db.close()
+    run(go())

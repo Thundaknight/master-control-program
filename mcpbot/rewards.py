@@ -4,6 +4,7 @@ No Discord calls here; cogs/rewards.py does the Discord work. Every price and ti
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Optional
@@ -20,6 +21,13 @@ LABEL_MAX = 40                # button text
 DESCRIPTION_MAX = 300         # the reward's line in the shop post
 NOTE_MAX = 200                # what the buyer can tell the admins
 COST_MAX = 10000
+
+# Fields a custom reward asks for when it's redeemed (Thunder, 2026-12-18). A Discord pop-up holds 5 questions.
+FIELD_KINDS = {"text": "Text", "image": "Image upload", "file": "File upload"}
+MAX_FIELDS = 5
+FIELD_NAME_MAX = 45           # Discord's limit for a question's name
+FIELD_REQUEST_MAX = 100       # and for the line under it
+ANSWER_MAX = 1000             # a text answer
 
 
 @dataclass(frozen=True)
@@ -54,6 +62,55 @@ def custom_problem(label: str, description: str, cost) -> Optional[str]:
         return f"The description can be up to {DESCRIPTION_MAX} characters."
     if not isinstance(cost, int) or not 0 <= cost <= COST_MAX:
         return f"The cost must be a whole number from 0 to {COST_MAX}."
+    return None
+
+
+def field_problem(name: str, request: str, kind: str) -> Optional[str]:
+    """Why a field can't be saved, or None. `name` and `request` are already trimmed."""
+    if not name:
+        return "Give the field a name."
+    if len(name) > FIELD_NAME_MAX:
+        return f"A field name can be up to {FIELD_NAME_MAX} characters."
+    if len(request) > FIELD_REQUEST_MAX:
+        return f"What's requested can be up to {FIELD_REQUEST_MAX} characters."
+    if kind not in FIELD_KINDS:
+        return "Pick text, image or file."
+    return None
+
+
+def load_fields(raw) -> list[dict]:
+    """A reward's fields from its JSON column, cleaned up: at most MAX_FIELDS, each with name, request, kind and
+    required. Bad entries are dropped."""
+    try:
+        items = json.loads(raw or "[]")
+    except (TypeError, ValueError):
+        return []
+    out = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        name = " ".join(str(item.get("name", "")).split())[:FIELD_NAME_MAX]
+        kind = item.get("kind") if item.get("kind") in FIELD_KINDS else "text"
+        if name:
+            out.append({"name": name, "request": " ".join(str(item.get("request", "")).split())[:FIELD_REQUEST_MAX],
+                        "kind": kind, "required": bool(item.get("required", True))})
+    return out[:MAX_FIELDS]
+
+
+def load_answers(raw) -> list[dict]:
+    try:
+        items = json.loads(raw or "[]")
+    except (TypeError, ValueError):
+        return []
+    return [a for a in items if isinstance(a, dict)] if isinstance(items, list) else []
+
+
+def upload_problem(field: dict, content_types: list[Optional[str]]) -> Optional[str]:
+    """Why the files given for an upload field won't do, or None."""
+    if field["required"] and not content_types:
+        return f"Add a file for **{field['name']}**."
+    if field["kind"] == "image" and any(not (t or "").startswith("image/") for t in content_types):
+        return f"**{field['name']}** needs an image (PNG, JPG, GIF or WebP)."
     return None
 
 

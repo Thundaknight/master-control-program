@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import discord
 from aiohttp.test_utils import TestClient, TestServer
 
+from mcpbot import rewards as rewards_rules
 from mcpbot import web as w
 from tests.fakes import FakeChannel, FakeRole, make_bot, mapped_guild, run
 
@@ -291,23 +292,47 @@ def test_rewards_has_a_view_per_reward_and_saves_back_to_it():
 
         custom = f"/s/{guild.id}/customreward"
         page = await (await client.get(f"/s/{guild.id}/rewards?view=custom")).text()
-        assert "New reward" in page and "audit log channel" in page
+        assert 'aria-label="Custom rewards"' in page and "Add reward" in page and "audit log channel" in page
         resp = await client.post(custom, data={"csrf": csrf, "action": "add", "label": "", "cost": "5"},
                                  allow_redirects=False)
         assert "err=" in resp.headers["Location"]
         resp = await client.post(custom, data={"csrf": csrf, "action": "add", "label": "Pick movie night",
                                                "description": "Choose <b>Friday's</b> film.", "cost": "80",
                                                "enabled": "1"}, allow_redirects=False)
-        assert resp.headers["Location"].startswith(f"/s/{guild.id}/rewards?view=custom&msg=")
         reward = (await bot.db.custom_rewards(guild.id))[0]
+        assert resp.headers["Location"].startswith(f"/s/{guild.id}/rewards?view=custom&item={reward['id']}&msg=")
         assert (reward["label"], reward["cost"], reward["enabled"]) == ("Pick movie night", 80, 1)
+        page = await (await client.get(f"/s/{guild.id}/rewards?view=custom")).text()    # opens on the first reward
+        assert ">New</a>" in page and ">Pick movie night</a>" in page and ">Recent requests</a>" in page
+        assert "Add field" in page and "No fields yet" in page
         shop = await (await client.get(f"/s/{guild.id}/rewards?view=shop")).text()
         assert "Pick movie night · 80 Ciphers" in shop and "<b>Friday" not in shop
-        await client.post(custom, data={"csrf": csrf, "action": "save", "reward_id": str(reward["id"]),
+
+        rid = str(reward["id"])
+        await client.post(custom, data={"csrf": csrf, "action": "field_add", "reward_id": rid, "field_name": "Movie",
+                                        "field_request": "Which film?", "field_kind": "text", "field_required": "1"})
+        await client.post(custom, data={"csrf": csrf, "action": "field_add", "reward_id": rid, "field_name": "Poster",
+                                        "field_request": "", "field_kind": "image"})
+        resp = await client.post(custom, data={"csrf": csrf, "action": "field_add", "reward_id": rid,
+                                               "field_name": "Bad", "field_kind": "video"}, allow_redirects=False)
+        assert "err=" in resp.headers["Location"]
+        fields = rewards_rules.load_fields((await bot.db.get_custom_reward(reward["id"]))["fields"])
+        assert fields == [{"name": "Movie", "request": "Which film?", "kind": "text", "required": True},
+                          {"name": "Poster", "request": "", "kind": "image", "required": False}]
+        await client.post(custom, data={"csrf": csrf, "action": "field_save", "reward_id": rid, "index": "1",
+                                        "field_name": "Trailer", "field_request": "A clip", "field_kind": "file",
+                                        "field_required": "1"})
+        await client.post(custom, data={"csrf": csrf, "action": "field_remove", "reward_id": rid, "index": "0"})
+        fields = rewards_rules.load_fields((await bot.db.get_custom_reward(reward["id"]))["fields"])
+        assert fields == [{"name": "Trailer", "request": "A clip", "kind": "file", "required": True}]
+        page = await (await client.get(f"/s/{guild.id}/rewards?view=custom&item=requests")).text()
+        assert "No requests yet" in page
+
+        await client.post(custom, data={"csrf": csrf, "action": "save", "reward_id": rid,
                                         "label": "Pick movie night", "description": "", "cost": "90"})
         assert (await bot.db.get_custom_reward(reward["id"]))["enabled"] == 0        # unticked switch = off
         assert "Pick movie night" not in await (await client.get(f"/s/{guild.id}/rewards?view=shop")).text()
-        await client.post(custom, data={"csrf": csrf, "action": "delete", "reward_id": str(reward["id"])})
+        await client.post(custom, data={"csrf": csrf, "action": "delete", "reward_id": rid})
         assert await bot.db.custom_rewards(guild.id) == []
         await client.close()
         await bot.db.close()
