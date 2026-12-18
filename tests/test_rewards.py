@@ -164,3 +164,97 @@ def test_only_members_in_voice_can_be_muted_and_mcp_unmutes_them():
         assert target.voice.mute is False and await bot.db.active_mute(g.id, 4) is None
         await bot.db.close()
     run(go())
+
+
+# ---- custom rewards (an admin hands them out) ------------------------------------------------------
+def test_custom_rewards_join_the_shop_after_the_built_in_ones():
+    settings = dict(SETTINGS_DEFAULTS, gift_enabled=1)
+    custom = [{"id": 3, "label": "Pick movie night", "description": "Choose Friday's film.", "cost": 80, "enabled": 1},
+              {"id": 4, "label": "Hidden", "description": "", "cost": 5, "enabled": 0}]
+    keys = [r.key for r in rewards.on_sale(settings, custom)]
+    assert keys == ["gift", "custom:3", "balance"]
+    embed = shop_embed(settings, custom)
+    assert embed.fields[1].name == "🎟️ Pick movie night · 80 Ciphers" and embed.fields[1].value == "Choose Friday's film."
+    assert "admin" in embed.footer.text
+    only = rewards.on_sale(dict(SETTINGS_DEFAULTS), custom)            # a custom reward alone opens the shop
+    assert [r.key for r in only] == ["custom:3", "balance"]
+    many = [dict(custom[0], id=i) for i in range(1, 30)]
+    assert len(rewards.custom_items(many)) == rewards.MAX_CUSTOM_ON_SALE
+    assert rewards.custom_id("custom:12") == 12 and rewards.custom_id("mute") is None
+
+
+def test_custom_reward_problems():
+    assert rewards.custom_problem("", "x", 5) == "Give the button some text."
+    assert "40" in rewards.custom_problem("x" * 41, "", 5)
+    assert "300" in rewards.custom_problem("VIP", "x" * 301, 5)
+    assert "whole number" in rewards.custom_problem("VIP", "", -1)
+    assert rewards.custom_problem("VIP", "", 0) is None
+
+
+def test_buying_a_custom_reward_asks_the_admins_and_complete_charges():
+    from tests.test_rename import AuditChannel
+    async def go():
+        bot, g, announce, rename, cog = await setup()
+        buyer = g.get_member(2)                                            # 100 Ciphers
+        reward_id = await bot.db.add_custom_reward(g.id, "Pick movie night", "Choose the film.", 80, True)
+        with pytest.raises(BotError, match="audit channel"):
+            await cog.request_custom(g, buyer, reward_id)
+        audit_ch = g.add_channel(AuditChannel(80))
+        await bot.db.set_setting(g.id, "audit_channel_id", 80)
+        g.add_role(900, "MCP Admin")
+        await bot.db.set_setting(g.id, "admin_role_id", 900)
+        admin = Member(6, g, roles=[g.get_role(900)])
+        g.members_by_id[6] = admin
+
+        text = await cog.request_custom(g, buyer, reward_id, "  the  new one  ")
+        assert "Sent to the admins" in text and "80 Ciphers" in text
+        assert (await bot.db.get_member(g.id, 2))["cipher_shards"] == 100      # nothing taken yet
+        post = audit_ch.posts[-1]
+        assert "<@&900>" in post.content and post.kwargs["view"] is not None
+        embed = post.kwargs["embed"].to_dict()
+        assert "Pick movie night" in embed["description"] and embed["fields"][0]["value"] == "the new one"
+        with pytest.raises(BotError, match="already asked"):
+            await cog.request_custom(g, buyer, reward_id)
+
+        request = (await bot.db.recent_reward_requests(g.id))[0]
+        press = lambda who, action="done": cog.press_request(SimpleNamespace(guild=g, user=who, message=post),
+                                                             request["id"], action)
+        with pytest.raises(BotError, match="administrators"):
+            await press(g.get_member(4))
+        await bot.db.update_custom_reward(reward_id, "Pick movie night", "", 500, True)   # the request keeps 80
+        assert "80 Cipher Shards" in await press(admin)
+        assert (await bot.db.get_member(g.id, 2))["cipher_shards"] == 20
+        assert post.edited["view"] is None and "Completed by" in str(post.edited["embed"].to_dict())
+        assert "Pick movie night" in announce.sent[-1]
+        with pytest.raises(BotError, match="already been handled"):
+            await press(admin)
+
+        with pytest.raises(BotError, match="costs"):                       # 20 Ciphers < 500
+            await cog.request_custom(g, buyer, reward_id)
+        await bot.db.update_custom_reward(reward_id, "Pick movie night", "", 10, True)
+        await cog.request_custom(g, buyer, reward_id)
+        request = (await bot.db.recent_reward_requests(g.id))[0]
+        await bot.db.change_shards(g.id, 2, -15, "spent")
+        with pytest.raises(BotError, match="Cancel"):
+            await press(admin)
+        assert (await bot.db.get_reward_request(request["id"]))["status"] == "open"
+        assert "Nothing was charged" in await press(admin, "cancel")
+        assert (await bot.db.get_member(g.id, 2))["cipher_shards"] == 5
+
+        await bot.db.update_custom_reward(reward_id, "Pick movie night", "", 1, False)
+        with pytest.raises(BotError, match="isn't on sale"):
+            await cog.request_custom(g, buyer, reward_id)
+        await bot.db.close()
+    run(go())
+
+
+def test_shop_view_has_a_button_per_custom_reward():
+    from mcpbot.cogs.rewards import CustomShopButton, ShopView
+    async def go():
+        settings = dict(SETTINGS_DEFAULTS, mute_enabled=1)
+        custom = [{"id": 7, "label": "VIP for a day", "description": "", "cost": 50, "enabled": 1}]
+        view = ShopView(None, rewards.on_sale(settings, custom))
+        ids = [item.custom_id for item in view.children]
+        assert ids == ["mcp:shop:mute", "mcp:shop:custom:7", "mcp:shop:balance"]
+        assert any(isinstance(item, CustomShopButton) for item in view.children)
+    run(go())

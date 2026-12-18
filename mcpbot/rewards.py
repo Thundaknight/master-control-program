@@ -10,6 +10,17 @@ from typing import Optional
 
 SHOP_COLOUR = 0x00F0FF
 
+# Custom rewards (Thunder, 2026-12-18): admins make their own on Settings > Rewards > Custom. MCP can't carry them
+# out, so buying one sends a request to the admins. Discord allows 25 buttons and 25 embed fields on a post; the
+# built in rewards use up to 7 buttons, so up to 15 custom ones can be on sale at once.
+CUSTOM_KEY = "custom:"        # + the reward's id; the button's custom_id is mcp:shop:custom:<id>
+CUSTOM_EMOJI = "🎟️"
+MAX_CUSTOM_ON_SALE = 15
+LABEL_MAX = 40                # button text
+DESCRIPTION_MAX = 300         # the reward's line in the shop post
+NOTE_MAX = 200                # what the buyer can tell the admins
+COST_MAX = 10000
+
 
 @dataclass(frozen=True)
 class Reward:
@@ -33,8 +44,36 @@ def hours_text(hours: int) -> str:
     return f"{hours} hour{'' if hours == 1 else 's'}"
 
 
-def on_sale(settings) -> list[Reward]:
-    """Rewards switched on, in shop order. My Ciphers is always there while anything is on sale."""
+def custom_problem(label: str, description: str, cost) -> Optional[str]:
+    """Why a custom reward can't be saved, or None. `label` and `description` are already trimmed."""
+    if not label:
+        return "Give the button some text."
+    if len(label) > LABEL_MAX:
+        return f"Button text can be up to {LABEL_MAX} characters."
+    if len(description) > DESCRIPTION_MAX:
+        return f"The description can be up to {DESCRIPTION_MAX} characters."
+    if not isinstance(cost, int) or not 0 <= cost <= COST_MAX:
+        return f"The cost must be a whole number from 0 to {COST_MAX}."
+    return None
+
+
+def custom_items(rows) -> list[Reward]:
+    """Custom rewards that are switched on, oldest first, at most MAX_CUSTOM_ON_SALE."""
+    items = [Reward(f"{CUSTOM_KEY}{r['id']}", CUSTOM_EMOJI, r["label"], r["label"],
+                    r["description"] or "Ask the admins for this.", r["cost"]) for r in rows if r["enabled"]]
+    return items[:MAX_CUSTOM_ON_SALE]
+
+
+def custom_id(key: str) -> Optional[int]:
+    """The custom reward id in a shop key, or None for a built in reward."""
+    if key.startswith(CUSTOM_KEY) and key[len(CUSTOM_KEY):].isdigit():
+        return int(key[len(CUSTOM_KEY):])
+    return None
+
+
+def on_sale(settings, custom=()) -> list[Reward]:
+    """Rewards switched on, in shop order: built in ones, then custom ones (`custom` is the server's custom reward
+    rows). My Ciphers is always there while anything is on sale."""
     items: list[Reward] = []
     if settings["rename_enabled"]:
         days = settings["rename_days"]
@@ -65,18 +104,21 @@ def on_sale(settings) -> list[Reward]:
         items.append(Reward("gift", "🎁", "Gift Ciphers", "Gift Ciphers",
                             f"Send some of your Ciphers to another member, up to {settings['gift_daily_max']} a day.",
                             0))
+    items += custom_items(custom)
     if items:
         items.append(Reward("balance", "💠", "My Ciphers", "", ""))
     return items
 
 
-def shop_text(settings) -> tuple[str, str, list[tuple[str, str]], str]:
+def shop_text(settings, custom=()) -> tuple[str, str, list[tuple[str, str]], str]:
     """(title, description, fields, footer) for the shop post."""
-    items = [r for r in on_sale(settings) if r.cost is not None]
+    items = [r for r in on_sale(settings, custom) if r.cost is not None]
     if not items:
         return ("⚡ Grid Rewards", "The shop is closed right now. Check back soon.", [], "")
     fields = [(f"{r.emoji} {r.title} · {ciphers(r.cost) if r.cost else 'free'}", r.blurb) for r in items]
-    return ("⚡ Grid Rewards", "Spend the Cipher Shards you win in Grid games.", fields, "")
+    footer = (f"{CUSTOM_EMOJI} rewards are handed out by an admin. Your Ciphers are only taken once they're done."
+              if any(custom_id(r.key) is not None for r in items) else "")
+    return ("⚡ Grid Rewards", "Spend the Cipher Shards you win in Grid games.", fields, footer)
 
 
 def mute_wait(now: datetime, last_bought: Optional[datetime], last_on_target: Optional[datetime],

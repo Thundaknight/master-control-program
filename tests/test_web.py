@@ -288,6 +288,27 @@ def test_rewards_has_a_view_per_reward_and_saves_back_to_it():
         assert (s["mute_enabled"], s["mute_cost"], s["mute_minutes"], s["mute_buyer_hours"]) == (1, 60, 10, 12)
         shop = await (await client.get(f"/s/{guild.id}/rewards?view=shop")).text()
         assert "Mute · 60 Ciphers" in shop and "10 minutes" in shop
+
+        custom = f"/s/{guild.id}/customreward"
+        page = await (await client.get(f"/s/{guild.id}/rewards?view=custom")).text()
+        assert "New reward" in page and "audit log channel" in page
+        resp = await client.post(custom, data={"csrf": csrf, "action": "add", "label": "", "cost": "5"},
+                                 allow_redirects=False)
+        assert "err=" in resp.headers["Location"]
+        resp = await client.post(custom, data={"csrf": csrf, "action": "add", "label": "Pick movie night",
+                                               "description": "Choose <b>Friday's</b> film.", "cost": "80",
+                                               "enabled": "1"}, allow_redirects=False)
+        assert resp.headers["Location"].startswith(f"/s/{guild.id}/rewards?view=custom&msg=")
+        reward = (await bot.db.custom_rewards(guild.id))[0]
+        assert (reward["label"], reward["cost"], reward["enabled"]) == ("Pick movie night", 80, 1)
+        shop = await (await client.get(f"/s/{guild.id}/rewards?view=shop")).text()
+        assert "Pick movie night · 80 Ciphers" in shop and "<b>Friday" not in shop
+        await client.post(custom, data={"csrf": csrf, "action": "save", "reward_id": str(reward["id"]),
+                                        "label": "Pick movie night", "description": "", "cost": "90"})
+        assert (await bot.db.get_custom_reward(reward["id"]))["enabled"] == 0        # unticked switch = off
+        assert "Pick movie night" not in await (await client.get(f"/s/{guild.id}/rewards?view=shop")).text()
+        await client.post(custom, data={"csrf": csrf, "action": "delete", "reward_id": str(reward["id"])})
+        assert await bot.db.custom_rewards(guild.id) == []
         await client.close()
         await bot.db.close()
     run(go())

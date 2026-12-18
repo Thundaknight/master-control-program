@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 28
+SCHEMA_VERSION = 29
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -943,12 +943,45 @@ ALTER TABLE surges ADD COLUMN overcharge_level INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE surges ADD COLUMN paid_reward INTEGER;
 """
 
+# v29 (Thunder, 2026-12-18): custom rewards an admin makes on Settings > Rewards > Custom (button text, post text,
+# cost, on/off). MCP can't do them itself, so buying one posts a request in the audit channel with Complete and
+# Cancel, like name_requests. Cipher Shards are only taken on Complete. A request keeps the label and cost it was
+# bought at, so editing or deleting the reward later doesn't change it. status: open, done or cancelled.
+_SCHEMA_V29 = """
+CREATE TABLE custom_rewards (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id   INTEGER NOT NULL,
+    label       TEXT    NOT NULL,
+    description TEXT    NOT NULL DEFAULT '',
+    cost        INTEGER NOT NULL DEFAULT 0,
+    enabled     INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT    NOT NULL
+);
+CREATE INDEX idx_custom_rewards_server ON custom_rewards (server_id);
+CREATE TABLE reward_requests (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id   INTEGER NOT NULL,
+    reward_id   INTEGER,
+    label       TEXT    NOT NULL,
+    cost        INTEGER NOT NULL DEFAULT 0,
+    buyer_id    INTEGER NOT NULL,
+    note        TEXT    NOT NULL DEFAULT '',
+    channel_id  INTEGER,
+    message_id  INTEGER,
+    status      TEXT    NOT NULL DEFAULT 'open',
+    created_at  TEXT    NOT NULL,
+    resolved_at TEXT,
+    resolved_by INTEGER
+);
+CREATE INDEX idx_reward_requests_server ON reward_requests (server_id, status);
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
               18: _SCHEMA_V18, 19: _SCHEMA_V19, 20: _SCHEMA_V20, 21: _SCHEMA_V21,
               22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24, 25: _SCHEMA_V25, 26: _SCHEMA_V26,
-              27: _SCHEMA_V27, 28: _SCHEMA_V28}
+              27: _SCHEMA_V27, 28: _SCHEMA_V28, 29: _SCHEMA_V29}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1725,6 +1758,58 @@ class Database:
     async def reopen_name_request(self, request_id: int) -> None:
         await self._run("UPDATE name_requests SET status = 'open', resolved_at = NULL, resolved_by = NULL WHERE id = ?",
                         (request_id,))
+
+    # ---- custom rewards (Rewards > Custom) ------------------------------------------------------
+    async def custom_rewards(self, server_id: int, enabled_only: bool = False) -> list[aiosqlite.Row]:
+        where = " AND enabled = 1" if enabled_only else ""
+        return await self._all(f"SELECT * FROM custom_rewards WHERE server_id = ?{where} ORDER BY id", (server_id,))
+
+    async def get_custom_reward(self, reward_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM custom_rewards WHERE id = ?", (reward_id,))
+
+    async def add_custom_reward(self, server_id: int, label: str, description: str, cost: int, enabled: bool) -> int:
+        return await self._run(
+            "INSERT INTO custom_rewards (server_id, label, description, cost, enabled, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)", (server_id, label, description, cost, int(enabled), now()))
+
+    async def update_custom_reward(self, reward_id: int, label: str, description: str, cost: int,
+                                   enabled: bool) -> None:
+        await self._run("UPDATE custom_rewards SET label = ?, description = ?, cost = ?, enabled = ? WHERE id = ?",
+                        (label, description, cost, int(enabled), reward_id))
+
+    async def delete_custom_reward(self, reward_id: int) -> None:
+        await self._run("DELETE FROM custom_rewards WHERE id = ?", (reward_id,))
+
+    async def add_reward_request(self, server_id: int, reward_id: int, label: str, cost: int, buyer_id: int,
+                                 note: str = "") -> int:
+        return await self._run(
+            "INSERT INTO reward_requests (server_id, reward_id, label, cost, buyer_id, note, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)", (server_id, reward_id, label, cost, buyer_id, note, now()))
+
+    async def get_reward_request(self, request_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM reward_requests WHERE id = ?", (request_id,))
+
+    async def set_reward_request_message(self, request_id: int, channel_id: int, message_id: int) -> None:
+        await self._run("UPDATE reward_requests SET channel_id = ?, message_id = ? WHERE id = ?",
+                        (channel_id, message_id, request_id))
+
+    async def open_reward_request(self, server_id: int, buyer_id: int, reward_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM reward_requests WHERE server_id = ? AND buyer_id = ? AND reward_id = ? "
+                               "AND status = 'open' ORDER BY id DESC LIMIT 1", (server_id, buyer_id, reward_id))
+
+    async def resolve_reward_request(self, request_id: int, status: str, by: int) -> bool:
+        """Close an open request. False if someone else already closed it."""
+        return await self._count(
+            "UPDATE reward_requests SET status = ?, resolved_at = ?, resolved_by = ? WHERE id = ? AND status = 'open'",
+            (status, now(), by, request_id)) > 0
+
+    async def reopen_reward_request(self, request_id: int) -> None:
+        await self._run("UPDATE reward_requests SET status = 'open', resolved_at = NULL, resolved_by = NULL "
+                        "WHERE id = ?", (request_id,))
+
+    async def recent_reward_requests(self, server_id: int, limit: int = 20) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM reward_requests WHERE server_id = ? ORDER BY id DESC LIMIT ?",
+                               (server_id, limit))
 
     # ---- mutes (Rewards shop) -------------------------------------------------------------
     async def start_mute(self, server_id: int, buyer_id: int, target_id: int, cost: int, minutes: int,

@@ -53,6 +53,7 @@ from .cogs.recognizer import quiz_embed
 from .cogs.surge import surge_embed
 from .cogs.trivia import round_embed as trivia_embed
 from .cogs.rewards import shop_embed
+from . import rewards as reward_rules
 from .rewards import on_sale
 from .telemetry import WATCH_PART_LABELS, WATCH_PARTS, parse_thresholds, watch_label, watch_parts, watch_rows
 
@@ -890,7 +891,7 @@ GAME_TABS = {"decrypt": "game", "glitch": "glitch", "surge": "surge", "heist": "
 # ---- settings sections: (key, label, help, kind) ------------------------------------------------
 # The Rewards tab's views, and the page each Rewards section saves back to.
 REWARD_VIEWS = (("shop", "Shop"), ("rename", "Rename"), ("mute", "Mute"), ("shield", "Shield"), ("hint", "Decrypt hint"),
-                ("gift", "Gift"))
+                ("gift", "Gift"), ("custom", "Custom"))
 SECTION_PAGES = {f"reward_{key}": f"rewards?view={key}" for key, _ in REWARD_VIEWS}
 SECTION_PAGES["status_fixed"] = "status"
 # kinds: post (text channel MCP posts in), channel (any channel), category (a category MCP makes channels in), role, bool, int:low:high, choice:a|b, text, thresholds
@@ -1053,7 +1054,7 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
     ],
     "reward_shop": [
         ("shop_channel_id", "Shop channel", "Where the shop post goes. Press Post shop after picking one.", "post"),
-        ("rename_channel_id", "Announcement channel", "Where renames, mutes, shields and gifts are announced. Empty "
+        ("rename_channel_id", "Announcement channel", "Where renames, mutes, shields, gifts and custom rewards are announced. Empty "
          "means none.", "post"),
         ("rename_immune_role_id", "Immune role", "Members with this role can't be renamed or muted.", "role"),
     ],
@@ -1307,6 +1308,7 @@ class WebApp:
             web.post("/s/{sid}/word", self.word_action),
             web.post("/s/{sid}/term", self.term_action),
             web.post("/s/{sid}/rename/end", self.end_rename),
+            web.post("/s/{sid}/customreward", self.custom_reward_action),
             web.post("/s/{sid}/run", self.run_action),
             web.post("/s/{sid}/posttext", self.save_posttext),
             web.post("/s/{sid}/posttext/preview", self.preview_posttext),
@@ -2282,8 +2284,9 @@ class WebApp:
     async def rewards_shop(self, server, settings, csrf, request) -> str:
         channel = server.get_channel(settings["shop_channel_id"]) if settings["shop_channel_id"] else None
         where = f"#{channel.name}" if channel is not None else "the shop channel"
-        buttons = tuple(f"{r.emoji} {r.label}" for r in on_sale(settings))
-        preview = embed_html(shop_embed(settings), server, buttons)
+        custom = await self.bot.db.custom_rewards(server.id, enabled_only=True)
+        buttons = tuple(f"{r.emoji} {r.label}" for r in on_sale(settings, custom))
+        preview = embed_html(shop_embed(settings, custom), server, buttons)
         posted = server.get_channel(settings["shop_posted_channel_id"]) if settings["shop_posted_channel_id"] else None
         state = (f"The shop is posted in #{e(posted.name)}. Saving a change here updates that post."
                  if posted is not None and settings["shop_message_id"] else "The shop isn't posted yet.")
@@ -2334,6 +2337,93 @@ class WebApp:
         return (self.settings_form(server, "reward_gift", settings, csrf)
                 + "<h2>Recent gifts</h2>" + table("gifts", [("From", None), ("To", None), ("Ciphers", None),
                                                            ("When (Pacific)", None)], rows, "No gifts yet.", search=False))
+
+    def custom_reward_form(self, server, csrf: str, reward=None) -> str:
+        """One custom reward's settings, or an empty form to make a new one."""
+        new = reward is None
+        values = {"label": "", "description": "", "cost": 25, "enabled": 0} if new else reward
+        buttons = ('<button>Add reward</button>' if new else
+                   '<button name="action" value="save">Save</button> '
+                   '<button class="plain" name="action" value="delete">Delete</button>')
+        return (f'<form class="settings" method="post" action="/s/{server.id}/customreward">'
+                + self.hidden(csrf, **({"reward_id": reward["id"]} if not new else {}))
+                + ('<input type="hidden" name="action" value="add">' if new else "")
+                + field("On", "Show it in the shop.", switch("enabled", values["enabled"]))
+                + field("Button text", f"Up to {reward_rules.LABEL_MAX} characters.",
+                        f'<input class="text" name="label" maxlength="{reward_rules.LABEL_MAX}" required '
+                        f'value="{e(values["label"])}">')
+                + field("Description", "Its line in the shop post.",
+                        f'<textarea name="description" maxlength="{reward_rules.DESCRIPTION_MAX}" rows="3" '
+                        f'style="min-height:90px">{e(values["description"])}</textarea>')
+                + field("Cost", "Cipher Shards. 0 makes it free.",
+                        number("cost", values["cost"], 0, reward_rules.COST_MAX))
+                + buttons + "</form>")
+
+    async def rewards_custom(self, server, settings, csrf, request) -> str:
+        db = self.bot.db
+        custom = await db.custom_rewards(server.id)
+        audit_ch = server.get_channel(settings["audit_channel_id"]) if settings["audit_channel_id"] else None
+        warn = ("" if audit_ch is not None else
+                f'<div class="box bad">Pick an audit log channel on <a href="/s/{server.id}/settings">Settings</a> '
+                'first. Requests for custom rewards go there, so they can\'t be bought without one.</div>')
+        cards = "".join(f'<h2>{e(r["label"])}{"" if r["enabled"] else " (off)"}</h2>'
+                        + self.custom_reward_form(server, csrf, r) for r in custom)
+        rows = []
+        for q in await db.recent_reward_requests(server.id, 20):
+            state = {"open": "Waiting", "done": "Completed", "cancelled": "Cancelled"}.get(q["status"], q["status"])
+            rows.append([(member_name(server, q["buyer_id"]), q["buyer_id"]), (e(q["label"]), q["label"]),
+                         (str(q["cost"]), q["cost"]), (e(state), state), (pacific(q["created_at"]), q["created_at"])])
+        return (warn + '<p class="muted">Make your own rewards for the shop. MCP can\'t hand these out itself, so '
+                'when a member buys one it posts a request in the audit log channel, pinging the admins, with '
+                '<b>Complete</b> and <b>Cancel</b> buttons. The Cipher Shards are only taken when an admin presses '
+                f'Complete. Up to {reward_rules.MAX_CUSTOM_ON_SALE} can be on at once.</p>'
+                + cards + "<h2>New reward</h2>" + self.custom_reward_form(server, csrf)
+                + "<h2>Recent requests</h2>" + table("rewardreqs", [("Member", None), ("Reward", None), ("Ciphers", None),
+                                                                   ("Status", None), ("When (Pacific)", None)], rows,
+                                                     "No requests yet.", search=False))
+
+    async def custom_reward_action(self, request: web.Request) -> web.StreamResponse:
+        server, member, form = await self._post(request)
+        db = self.bot.db
+        page = "rewards?view=custom"
+        action = form.get("action")
+        reward = None
+        if action in ("save", "delete"):
+            raw = str(form.get("reward_id", ""))
+            reward = await db.get_custom_reward(int(raw)) if raw.isdigit() else None
+            if reward is None or reward["server_id"] != server.id:
+                raise self._back(server, page, "That reward was already deleted.", bad=True)
+        if action == "delete":
+            await db.delete_custom_reward(reward["id"])
+            await self.log(server, member, "Settings changed: reward_custom", details=f"deleted {reward['label']}")
+            msg = f"Deleted {reward['label']}."
+        elif action in ("add", "save"):
+            label = " ".join(str(form.get("label", "")).split())
+            description = " ".join(str(form.get("description", "")).split())
+            raw_cost = str(form.get("cost", "")).strip()
+            cost = int(raw_cost) if raw_cost.isdigit() else -1
+            enabled = form.get("enabled") == "1"
+            problem = reward_rules.custom_problem(label, description, cost)
+            if problem is None and enabled and not (reward and reward["enabled"]):
+                on = len(await db.custom_rewards(server.id, enabled_only=True))
+                if on >= reward_rules.MAX_CUSTOM_ON_SALE:
+                    problem = (f"{reward_rules.MAX_CUSTOM_ON_SALE} custom rewards are already on, the most a shop "
+                               "post can hold. Turn one off first.")
+            if problem:
+                raise self._back(server, page, problem, bad=True)
+            if reward is None:
+                await db.add_custom_reward(server.id, label, description, cost, enabled)
+                msg = f"Added {label}."
+            else:
+                await db.update_custom_reward(reward["id"], label, description, cost, enabled)
+                msg = f"Saved {label}."
+            await self.log(server, member, "Settings changed: reward_custom",
+                           details=f"{label}: {cost} Cipher Shards, {'on' if enabled else 'off'}")
+        else:
+            raise self._back(server, page, "Nothing changed.", bad=True)
+        cog = self.bot.get_cog("Rewards")
+        note = await cog.refresh_shop(server) if cog else None
+        raise self._back(server, page, msg + (" " + note if note else ""))
 
     async def rewards_rename(self, server, settings, csrf, request) -> str:
         db = self.bot.db

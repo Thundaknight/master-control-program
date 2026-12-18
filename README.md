@@ -20,7 +20,8 @@ admin web page so most settings can be changed without typing commands.
   Energy Surge, Data Heist, Recognizer Patrol, Grid Trivia and the Cipher Streak. Members play with
   buttons on the bot's posts, not commands.
 - **Rewards shop.** Members spend Cipher Shards to rename another member for a week, undo a rename,
-  server mute someone in voice, buy a shield, buy a puzzle hint or gift shards. Names go through a
+  server mute someone in voice, buy a shield, buy a puzzle hint, gift shards, or buy custom rewards
+  the admins make (handed out by an admin, who presses Complete). Names go through a
   safe-for-work filter that sees through leetspeak and lookalike letters.
 - **Admin web page** with Discord login: a dashboard, server stats with charts and CSV export, member
   management, game settings with live previews of each post, and a tagged, searchable audit log and Gemini AI token usage.
