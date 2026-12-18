@@ -43,6 +43,12 @@ class Ranks(commands.Cog):
                     log.info("Nightly recheck promoted %d member(s) in %s", promoted, guild.id)
             except Exception:
                 log.exception("Nightly rank recheck failed in %s", guild.id)
+        try:                                            # audit entries past their tag's keep time
+            gone = await self.bot.db.prune_audit()
+            if gone:
+                log.info("Pruned %d old audit log entries", gone)
+        except Exception:
+            log.exception("Audit log prune failed")
 
     @tasks.loop(time=time(9, 0, tzinfo=grid.ZONE))
     async def morning(self) -> None:

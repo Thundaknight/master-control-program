@@ -16,7 +16,14 @@ For a short overview and quick install, see [README.md](README.md); every comman
   day stacked by feature, tokens by hour and a weekday/hour heatmap of when usage is highest, a share by feature,
   a by-feature table and a day-by-day table (Export CSV downloads both), over 7, 14, 30, 90 days or all time. All
   servers share one Gemini key, so the numbers are the whole bot's. Counting starts when this version is
-  installed. Schema v26. Also fixed: a **?** tooltip inside a big heading no longer shows through the
+  installed. **Logs** now gives every entry a **tag** (Security, Ranks, Energy, Settings, Games, Rewards, Events,
+  Other), with filter chips that show each tag's count, and a **search** box that matches the action, target,
+  details or the member's name. Web page log ins are logged under Security, and so are refused ones (a member
+  who isn't an admin); they aren't posted to the audit channel. Until now audit entries were kept forever; now
+  each one is deleted once it's older than its tag keeps it, every night at 12:10 AM: **180 days** for Security,
+  Ranks and Energy (admin role, audit channel, General settings, log ins, rank and upkeep changes, Energy and
+  Cipher Shard adjustments), **90 days** for everything else. AI usage rows are kept a year. Older entries get
+  their tag when this version first starts. Schema v26. Also fixed: a **?** tooltip inside a big heading no longer shows through the
   heading text on a phone.
 
 - **2026-12-18, Data Heist waits for its opening day:** turning Data Heist on partway through the week no
@@ -618,7 +625,8 @@ the MCP admin role (picked under Settings, General by an Administrator). Top tab
 (set rank, upkeep hold, shards), Games (sub tabs: Decrypt the Grid, Glitch Hunt, Energy Surge, Data Heist,
 Recognizer Patrol, Grid Trivia), Events (sub tabs: Calendar, Events, Games, Settings; see Event planner below), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Bot status (the daily thought under MCP's name), Rewards with its own
 Shop, Rename, Mute, Shield, Decrypt hint and Gift tabs (Rename has the filter tester, terms and active renames),
-and General) and Audit (sub tabs: Logs, the audit log; AI Usage, Gemini tokens by day, hour and feature).
+and General) and Audit (sub tabs: Logs, the audit log with tags, search and 90/180 day retention; AI Usage, Gemini
+tokens by day, hour and feature).
 Page addresses didn't change, so old bookmarks still work. Every change is audit-logged with "(via the
 web page)". Times on the page are Pacific. The Dashboard has three columns: Modules (every module,
 white light = on), Games (today's state, answers hidden until clicked) and a panel that turns every 30

@@ -146,3 +146,85 @@ def test_audit_has_logs_and_ai_usage_sub_tabs(monkeypatch):
     assert "Decrypt word" in page and "Telemetry quips" in page and "gemini-test" in page
     assert 'aria-label="Tokens per day"' in page and 'aria-label="Tokens by hour"' in page and "data-heat" in page
     assert 'id="aidays"' in page and 'class="qtip' in page
+
+
+# ---- audit log tags, retention, log ins and search (Thunder, 2026-12-18) ---------------------------------------
+from datetime import timedelta  # noqa: E402
+
+from mcpbot import auditlog  # noqa: E402
+
+
+def test_audit_actions_get_tags_that_set_how_long_they_are_kept():
+    cases = {"Web log in": "security", "Admin role": "security", "Audit channel": "security",
+             "Settings changed: settings": "security", "Rank 3": "ranks", "Upkeep hold": "ranks", "Sync run": "ranks",
+             "Cipher Shards adjusted": "energy", "Energy weights changed": "energy", "Excluded from Energy": "energy",
+             "Settings changed: game": "settings", "Mute reward": "settings", "Telemetry channel": "settings",
+             "Decrypt the Grid started by hand": "games", "Rename": "rewards", "Decrypt hint bought": "rewards",
+             "Event created": "events", "Something new": "other"}
+    assert {a: auditlog.tag_for(a) for a in cases} == cases
+    assert auditlog.keep_days("security") == 180 and auditlog.keep_days("settings") == 90
+    assert auditlog.keep_days("nonsense") == 90
+
+
+def test_prune_keeps_admin_entries_twice_as_long_and_tags_old_rows():
+    async def go():
+        db = await Database.open(":memory:")
+        now = datetime.now(timezone.utc)
+
+        async def add(action, days_ago, tag=None):
+            await db.add_audit(5, 1, action)
+            when = (now - timedelta(days=days_ago)).isoformat(timespec="seconds")
+            sql = "UPDATE audit_log SET created_at = ?" + (", tag = ?" if tag is not None else "") + \
+                  " WHERE id = (SELECT MAX(id) FROM audit_log)"
+            await db._run(sql, (when, tag) if tag is not None else (when,))
+
+        await add("Settings changed: game", 100)        # 90-day tag, too old
+        await add("Settings changed: game", 30)
+        await add("Admin role", 100)                     # 180-day tag, kept
+        await add("Admin role", 200)                     # too old
+        await add("Something new", 100)                  # other: 90 days
+        await add("Rank 4", 120, tag="")                 # written before tags: tagged on open
+        await db._tag_audit()
+        await db.add_ai_usage("Status", total_tokens=5, when=now - timedelta(days=400))
+        await db.add_ai_usage("Status", total_tokens=5, when=now)
+        gone = await db.prune_audit()
+        left = [r["action"] for r in await db.audit_page(5, 50)]
+        ai = (await db.ai_usage_by("2000-01-01", "2100-01-01"))[0]["calls"]
+        await db.close()
+        return gone, left, ai
+
+    gone, left, ai = run(go())
+    assert gone == 3 and sorted(left) == ["Admin role", "Rank 4", "Settings changed: game"] and ai == 1
+
+
+def test_logs_page_filters_by_tag_and_searches_text_and_names():
+    async def go():
+        bot, guild, client, _ = await client_for()
+        boss = guild.get_member(1)
+        boss.display_name = boss.name = "Boss"
+        await bot.db.add_audit(guild.id, 1, "Admin role", "MCP Admins")
+        await bot.db.add_audit(guild.id, 2, "Rename", "Neo", "100% legit_name")
+        await bot.db.add_audit(guild.id, None, "Event created", "Movie night")
+        await w_app(bot).log_login(1, "Boss")
+        await w_app(bot).log_login(2, "Member")
+        base = f"/s/{guild.id}/audit"
+        pages = {k: await (await client.get(base + q)).text() for k, q in
+                 (("all", ""), ("sec", "?tag=security"), ("q", "?q=movie"), ("name", "?q=boss"),
+                  ("pct", "?q=%25"), ("none", "?q=nothing-here"))}
+        await client.close()
+        await bot.db.close()
+        return pages
+
+    from mcpbot import web as w
+
+    def w_app(bot):
+        return w.WebApp(bot, w.WebConfig("http://localhost", "1", "s", "x" * 40))
+
+    pages = run(go())
+    assert "Movie night" in pages["all"] and 'class="chip on"' in pages["all"] and "Kept 180 days" in pages["all"]
+    assert "Admin role" in pages["sec"] and "Web log in" in pages["sec"] and "Movie night" not in pages["sec"]
+    assert "Web log in refused (not an admin)" in pages["sec"]
+    assert "Movie night" in pages["q"] and "MCP Admins" not in pages["q"]
+    assert "MCP Admins" in pages["name"] and "Neo" not in pages["name"]   # matched by the member's name
+    assert "Neo" in pages["pct"] and "Movie night" not in pages["pct"]   # % is literal, not a wildcard
+    assert "Nothing matches." in pages["none"]

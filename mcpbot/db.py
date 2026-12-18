@@ -16,6 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
+from . import auditlog
 from .grid import ZONE
 
 SCHEMA_VERSION = 26
@@ -883,7 +884,8 @@ ALTER TABLE settings ADD COLUMN decrypt_extra_pct INTEGER NOT NULL DEFAULT 50;
 ALTER TABLE settings ADD COLUMN streak_needs TEXT NOT NULL DEFAULT 'any';
 """
 
-# v26 (Thunder, 2026-12-18): Gemini token usage per call, for Audit > AI Usage. One key serves every server, so
+# v26 (Thunder, 2026-12-18): audit entries get a tag (auditlog.py; it decides how long they're kept), and Gemini
+# token usage per call, for Audit > AI Usage. One key serves every server, so
 # rows carry no server_id. `day` and `hour` are Pacific. Only counts are kept: no prompt, reply or member.
 _SCHEMA_V26 = """
 CREATE TABLE ai_usage (
@@ -900,6 +902,8 @@ CREATE TABLE ai_usage (
     total_tokens    INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX idx_ai_usage_day ON ai_usage (day);
+ALTER TABLE audit_log ADD COLUMN tag TEXT NOT NULL DEFAULT '';
+CREATE INDEX idx_audit_server_tag ON audit_log (server_id, tag, created_at);
 """
 
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
@@ -1081,6 +1085,7 @@ class Database:
             await conn.execute("PRAGMA journal_mode = WAL")
         db = cls(conn)
         await db._migrate()
+        await db._tag_audit()
         return db
 
     async def close(self) -> None:
@@ -1092,6 +1097,14 @@ class Database:
         for target in range(version + 1, SCHEMA_VERSION + 1):
             await self.conn.executescript(MIGRATIONS[target])
             await self.conn.execute(f"PRAGMA user_version = {target}")
+            await self.conn.commit()
+
+    async def _tag_audit(self) -> None:
+        """Tag audit entries written before tags existed (once; new entries are tagged as they're written)."""
+        rows = await self._all("SELECT id, action FROM audit_log WHERE tag = ''")
+        if rows:
+            await self.conn.executemany("UPDATE audit_log SET tag = ? WHERE id = ?",
+                                        [(auditlog.tag_for(r["action"]), r["id"]) for r in rows])
             await self.conn.commit()
 
     async def _one(self, sql: str, params: Iterable[Any] = ()) -> Optional[aiosqlite.Row]:
@@ -1306,9 +1319,25 @@ class Database:
         self, server_id: int, actor_id: Optional[int], action: str, target: str = "", details: str = ""
     ) -> None:
         await self._run(
-            "INSERT INTO audit_log (server_id, actor_id, action, target, details, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (server_id, actor_id, action, target, details, now()),
+            "INSERT INTO audit_log (server_id, actor_id, action, target, details, created_at, tag) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (server_id, actor_id, action, target, details, now(), auditlog.tag_for(action)),
         )
+
+    async def prune_audit(self, when: Optional[datetime] = None) -> int:
+        """Delete audit entries older than their tag keeps them (auditlog.TAGS), and AI usage older than a year.
+        Returns how many audit entries went."""
+        gone = 0
+        for days, cutoff in auditlog.cutoffs(when).items():
+            tags = auditlog.tags_with(days)
+            marks = ", ".join("?" * len(tags))
+            other = " OR tag NOT IN (" + ", ".join("?" * len(auditlog.TAGS)) + ")" if "other" in tags else ""
+            params = [cutoff, *tags] + (list(auditlog.TAGS) if other else [])
+            gone += await self._count(f"DELETE FROM audit_log WHERE created_at < ? AND (tag IN ({marks}){other})",
+                                      params)
+        year = ((when or datetime.now(timezone.utc)) - timedelta(days=auditlog.AI_USAGE_DAYS)).astimezone(ZONE)
+        await self._count("DELETE FROM ai_usage WHERE day < ?", (year.date().isoformat(),))
+        return gone
 
     # ---- voice stays (from Frostgate) -------------------------------------------------
     async def open_voice(self, server_id: int, channel_id: int, user_id: int, at: str,
@@ -1747,10 +1776,30 @@ class Database:
         )
 
     # ---- audit log (read) ---------------------------------------------------------------
-    async def audit_page(self, server_id: int, limit: int = 50, offset: int = 0) -> list[aiosqlite.Row]:
-        return await self._all(
-            "SELECT * FROM audit_log WHERE server_id = ? ORDER BY id DESC LIMIT ? OFFSET ?", (server_id, limit, offset)
-        )
+    async def audit_page(self, server_id: int, limit: int = 50, offset: int = 0, tag: str = "", query: str = "",
+                         actor_ids: Iterable[int] = ()) -> list[aiosqlite.Row]:
+        """Newest first. `tag` keeps one tag; `query` matches the action, target or details (any case), or an
+        entry by one of `actor_ids` (members whose name matched)."""
+        where, params = "server_id = ?", [server_id]
+        if tag:
+            where += " AND tag = ?"
+            params.append(tag)
+        query = query.strip()
+        if query:
+            like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            ors = ["action LIKE ? ESCAPE '\\'", "target LIKE ? ESCAPE '\\'", "details LIKE ? ESCAPE '\\'"]
+            params += [like, like, like]
+            ids = list(actor_ids)
+            if ids:
+                ors.append("actor_id IN (" + ", ".join("?" * len(ids)) + ")")
+                params += ids
+            where += " AND (" + " OR ".join(ors) + ")"
+        return await self._all(f"SELECT * FROM audit_log WHERE {where} ORDER BY id DESC LIMIT ? OFFSET ?",
+                               [*params, limit, offset])
+
+    async def audit_counts(self, server_id: int) -> dict[str, int]:
+        return {r["tag"]: r["n"] for r in await self._all(
+            "SELECT tag, COUNT(*) AS n FROM audit_log WHERE server_id = ? GROUP BY tag", (server_id,))}
 
     async def rank_counts(self, server_id: int) -> dict[int, int]:
         rows = await self._all(
