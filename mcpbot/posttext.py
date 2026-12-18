@@ -267,3 +267,67 @@ def problems(game: str, text: str) -> list[str]:
     if len(post.fields) > FIELDS_MAX:
         out.append(f"A post can have at most {FIELDS_MAX} sections.")
     return out
+
+
+# ---- event planner posts (Thunder, 2026-12-18) ---------------------------------------------------------------------
+# Each event can rewrite its own posts on its page; the text is kept per event (event_posts), not in settings.
+EVENT_KINDS = ("ev_signup", "ev_suggest", "ev_poll", "ev_winner", "ev_reminder", "ev_final", "ev_cancel")
+EVENT_KIND_NAMES = {"ev_signup": "Signup post", "ev_suggest": "Suggestions", "ev_poll": "Poll",
+                    "ev_winner": "Poll winner", "ev_reminder": "Reminder", "ev_final": "Final reminder",
+                    "ev_cancel": "Cancelled"}
+
+DEFAULTS.update({
+    "ev_signup": """# 🎮 {name}: sign up
+{description}
+Press **Sign up** so you get the final reminder. Clicking Interested on the Discord event signs you up too.
+### When
+{time}
+{countdown}
+### Where
+{voice}
+## Signed up ({count})
+{signups}""",
+    "ev_suggest": """# 🕹️ What should we play at {name}?
+Press **Suggest a game** to add one. Suggestions close {closes}, then a poll opens.
+### Suggested so far
+{suggestions}
+### Already on the poll
+{remembered}""",
+    "ev_poll": """# What are we playing at {name}?""",
+    "ev_winner": """# 🏆 The Grid has chosen: {game}
+{name} starts {countdown}, at {time}. {votes}""",
+    "ev_reminder": """# ⏰ {name} is coming up
+Starts {countdown}, at {time}.
+{game_line}
+### Where
+{voice}
+### Signed up
+{count}""",
+    "ev_final": """# 🚀 {name} starts soon
+Starts {countdown}. Hop into **{voice}**.
+Running late? Press a delay button. If nobody who signed up is in by {window_end}, it's cancelled.""",
+    "ev_cancel": """# {name} is cancelled
+Nobody who signed up was in {voice} by {window_end}. {next_line}""",
+})
+
+_EVENT_COMMON = (
+    ("name", "the event's name"),
+    ("description", "the event's description"),
+    ("time", "the start date and time, in each reader's own time zone"),
+    ("countdown", "the start, relative (in 3 hours)"),
+    ("voice", "the voice channel"),
+    ("count", "how many have signed up"),
+)
+VARIABLES.update({
+    "ev_signup": _EVENT_COMMON + (("signups", "the names of those signed up"),),
+    "ev_suggest": _EVENT_COMMON + (("closes", "when suggestions close (relative time)"),
+                                   ("suggestions", "the games suggested so far, with counts"),
+                                   ("remembered", "games played often enough to go on the poll anyway")),
+    "ev_poll": _EVENT_COMMON + (("day", "the day of the event, like Friday"),),
+    "ev_winner": _EVENT_COMMON + (("game", "the winning game"), ("votes", "the vote count sentence")),
+    "ev_reminder": _EVENT_COMMON + (("game", "the poll winner, if there was a poll"),
+                                    ("game_line", "\"We're playing X (won the poll).\" or nothing")),
+    "ev_final": _EVENT_COMMON + (("window_end", "the last time someone can join before it's cancelled"),),
+    "ev_cancel": _EVENT_COMMON + (("window_end", "the end of the start window"),
+                                  ("next_line", "\"Next one: (date)\" for a repeating event, or nothing")),
+})

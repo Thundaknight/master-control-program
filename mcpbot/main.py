@@ -29,6 +29,7 @@ EXTENSIONS = (
     "mcpbot.cogs.heist",
     "mcpbot.cogs.recognizer",
     "mcpbot.cogs.trivia",
+    "mcpbot.cogs.events",
     "mcpbot.cogs.rename",
     "mcpbot.cogs.rewards",
     "mcpbot.cogs.welcome",

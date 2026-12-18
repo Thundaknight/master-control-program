@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -677,10 +677,148 @@ _SCHEMA_V21 = """
 ALTER TABLE settings ADD COLUMN glitch_max_per_day INTEGER NOT NULL DEFAULT 0;
 """
 
+# v22: the event planner (Thunder, 2026-12-18). An event is the plan (name, channels, start time, repeat, options); each
+# date it runs on is an event_dates row with its own Discord scheduled event and posts, made when the date before it
+# finishes. Reminders are a list per event (final = tags only those signed up and carries the delay buttons). Signups
+# come from MCP's Sign up button or Discord's Interested click (source). Game suggestions are per date; event_games
+# remembers how often each game won a poll. event_posts holds edited post text per event and kind (NULL row = the
+# built-in text). Times are UTC ISO strings; the start time and first date are Pacific, as typed on the page.
+_SCHEMA_V22 = """
+CREATE TABLE events (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id           INTEGER NOT NULL,
+    name                TEXT    NOT NULL,
+    description         TEXT    NOT NULL DEFAULT '',
+    planning_channel_id INTEGER,
+    voice_channel_id    INTEGER,
+    first_date          TEXT    NOT NULL,
+    start_time          TEXT    NOT NULL DEFAULT '19:00',
+    length_minutes      INTEGER NOT NULL DEFAULT 180,
+    repeat              TEXT    NOT NULL DEFAULT 'weekly',
+    ping_role_id        INTEGER,
+    signup_enabled      INTEGER NOT NULL DEFAULT 1,
+    autostart_enabled   INTEGER NOT NULL DEFAULT 1,
+    autostart_window    INTEGER NOT NULL DEFAULT 30,
+    cancel_enabled      INTEGER NOT NULL DEFAULT 1,
+    poll_enabled        INTEGER NOT NULL DEFAULT 0,
+    suggest_close_hours INTEGER NOT NULL DEFAULT 24,
+    poll_end_hours      INTEGER NOT NULL DEFAULT 1,
+    poll_answers        INTEGER NOT NULL DEFAULT 10,
+    poll_remembered     INTEGER NOT NULL DEFAULT 1,
+    reward_enabled      INTEGER NOT NULL DEFAULT 0,
+    reward_energy       INTEGER NOT NULL DEFAULT 10,
+    reward_shards       INTEGER NOT NULL DEFAULT 0,
+    reward_minutes      INTEGER NOT NULL DEFAULT 60,
+    paused              INTEGER NOT NULL DEFAULT 0,
+    created_by          INTEGER,
+    created_at          TEXT    NOT NULL
+);
+CREATE INDEX idx_events_server ON events (server_id);
+
+CREATE TABLE event_reminders (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    enabled  INTEGER NOT NULL DEFAULT 1,
+    final    INTEGER NOT NULL DEFAULT 0,
+    amount   INTEGER NOT NULL DEFAULT 4,
+    unit     TEXT    NOT NULL DEFAULT 'hours'
+);
+
+CREATE TABLE event_posts (
+    event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    kind     TEXT    NOT NULL,
+    text     TEXT    NOT NULL,
+    PRIMARY KEY (event_id, kind)
+);
+
+CREATE TABLE event_dates (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id            INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    server_id           INTEGER NOT NULL,
+    starts_at           TEXT    NOT NULL,
+    status              TEXT    NOT NULL DEFAULT 'scheduled',
+    delay_minutes       INTEGER NOT NULL DEFAULT 0,
+    delayed_by          INTEGER,
+    discord_event_id    INTEGER,
+    channel_id          INTEGER,
+    signup_message_id   INTEGER,
+    suggest_message_id  INTEGER,
+    poll_message_id     INTEGER,
+    poll_closed         INTEGER NOT NULL DEFAULT 0,
+    winner_game         TEXT,
+    started_at          TEXT,
+    ended_at            TEXT,
+    rewarded_at         TEXT,
+    note                TEXT,
+    created_at          TEXT    NOT NULL
+);
+CREATE INDEX idx_event_dates_open ON event_dates (server_id, status);
+CREATE INDEX idx_event_dates_event ON event_dates (event_id, starts_at);
+
+CREATE TABLE event_reminders_sent (
+    date_id     INTEGER NOT NULL REFERENCES event_dates(id) ON DELETE CASCADE,
+    reminder_id INTEGER NOT NULL,
+    message_id  INTEGER,
+    sent_at     TEXT    NOT NULL,
+    PRIMARY KEY (date_id, reminder_id)
+);
+
+CREATE TABLE event_signups (
+    date_id    INTEGER NOT NULL REFERENCES event_dates(id) ON DELETE CASCADE,
+    user_id    INTEGER NOT NULL,
+    source     TEXT    NOT NULL DEFAULT 'button',
+    created_at TEXT    NOT NULL,
+    PRIMARY KEY (date_id, user_id)
+);
+
+CREATE TABLE event_suggestions (
+    date_id    INTEGER NOT NULL REFERENCES event_dates(id) ON DELETE CASCADE,
+    user_id    INTEGER NOT NULL,
+    game_key   TEXT    NOT NULL,
+    name       TEXT    NOT NULL,
+    created_at TEXT    NOT NULL,
+    PRIMARY KEY (date_id, user_id, game_key)
+);
+
+CREATE TABLE event_games (
+    server_id   INTEGER NOT NULL,
+    game_key    TEXT    NOT NULL,
+    name        TEXT    NOT NULL,
+    plays       INTEGER NOT NULL DEFAULT 0,
+    last_played TEXT,
+    PRIMARY KEY (server_id, game_key)
+);
+
+ALTER TABLE settings ADD COLUMN event_planning_channel_id INTEGER;
+ALTER TABLE settings ADD COLUMN event_voice_channel_id INTEGER;
+ALTER TABLE settings ADD COLUMN event_ping_role_id INTEGER;
+ALTER TABLE settings ADD COLUMN event_repeat TEXT NOT NULL DEFAULT 'weekly';
+ALTER TABLE settings ADD COLUMN event_start_time TEXT NOT NULL DEFAULT '19:00';
+ALTER TABLE settings ADD COLUMN event_length_minutes INTEGER NOT NULL DEFAULT 180;
+ALTER TABLE settings ADD COLUMN event_on_signup INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE settings ADD COLUMN event_on_reminder INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE settings ADD COLUMN event_on_final INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE settings ADD COLUMN event_on_poll INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN event_on_autostart INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE settings ADD COLUMN event_on_cancel INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE settings ADD COLUMN event_on_reward INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN event_reminder_hours INTEGER NOT NULL DEFAULT 4;
+ALTER TABLE settings ADD COLUMN event_final_minutes INTEGER NOT NULL DEFAULT 15;
+ALTER TABLE settings ADD COLUMN event_suggest_hours INTEGER NOT NULL DEFAULT 24;
+ALTER TABLE settings ADD COLUMN event_poll_hours INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE settings ADD COLUMN event_window_minutes INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE settings ADD COLUMN event_delay_short INTEGER NOT NULL DEFAULT 15;
+ALTER TABLE settings ADD COLUMN event_delay_long INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE settings ADD COLUMN event_delay_who TEXT NOT NULL DEFAULT 'signed';
+ALTER TABLE settings ADD COLUMN event_remember_plays INTEGER NOT NULL DEFAULT 2;
+ALTER TABLE settings ADD COLUMN event_poll_answers INTEGER NOT NULL DEFAULT 10;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
-              18: _SCHEMA_V18, 19: _SCHEMA_V19, 20: _SCHEMA_V20, 21: _SCHEMA_V21}
+              18: _SCHEMA_V18, 19: _SCHEMA_V19, 20: _SCHEMA_V20, 21: _SCHEMA_V21,
+              22: _SCHEMA_V22}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -798,6 +936,29 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "status_day": None,
     "status_fixed": None,
     "status_fixed_until": None,
+    "event_planning_channel_id": None,
+    "event_voice_channel_id": None,
+    "event_ping_role_id": None,
+    "event_repeat": "weekly",
+    "event_start_time": "19:00",
+    "event_length_minutes": 180,
+    "event_on_signup": 1,
+    "event_on_reminder": 1,
+    "event_on_final": 1,
+    "event_on_poll": 0,
+    "event_on_autostart": 1,
+    "event_on_cancel": 1,
+    "event_on_reward": 0,
+    "event_reminder_hours": 4,
+    "event_final_minutes": 15,
+    "event_suggest_hours": 24,
+    "event_poll_hours": 1,
+    "event_window_minutes": 30,
+    "event_delay_short": 15,
+    "event_delay_long": 30,
+    "event_delay_who": "signed",
+    "event_remember_plays": 2,
+    "event_poll_answers": 10,
 }
 SETTINGS_EDITABLE = set(SETTINGS_DEFAULTS)
 
@@ -1929,6 +2090,213 @@ class Database:
     async def trivia_results(self, round_id: int) -> list[aiosqlite.Row]:
         return await self._all("SELECT * FROM trivia_results WHERE round_id = ? ORDER BY correct DESC, user_id",
                                (round_id,))
+
+    # ---- events ---------------------------------------------------------------------------------
+    EVENT_FIELDS = ("name", "description", "planning_channel_id", "voice_channel_id", "first_date", "start_time",
+                    "length_minutes", "repeat", "ping_role_id", "signup_enabled", "autostart_enabled",
+                    "autostart_window", "cancel_enabled", "poll_enabled", "suggest_close_hours", "poll_end_hours",
+                    "poll_answers", "poll_remembered", "reward_enabled", "reward_energy", "reward_shards",
+                    "reward_minutes", "paused")
+    DATE_FIELDS = ("starts_at", "status", "delay_minutes", "delayed_by", "discord_event_id", "channel_id",
+                   "signup_message_id", "suggest_message_id", "poll_message_id", "poll_closed", "winner_game",
+                   "started_at", "ended_at", "rewarded_at", "note")
+
+    async def create_event(self, server_id: int, created_by: Optional[int], **fields: Any) -> int:
+        bad = set(fields) - set(self.EVENT_FIELDS)
+        if bad:
+            raise ValueError(f"unknown event fields {bad}")
+        cols = ["server_id", "created_by", "created_at", *fields]
+        return await self._run(
+            f"INSERT INTO events ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})",
+            (server_id, created_by, now(), *fields.values()))
+
+    async def update_event(self, event_id: int, **fields: Any) -> None:
+        bad = set(fields) - set(self.EVENT_FIELDS)
+        if bad:
+            raise ValueError(f"unknown event fields {bad}")
+        if fields:
+            sets = ", ".join(f"{k} = ?" for k in fields)
+            await self._run(f"UPDATE events SET {sets} WHERE id = ?", (*fields.values(), event_id))
+
+    async def get_event(self, event_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM events WHERE id = ?", (event_id,))
+
+    async def list_events(self, server_id: int) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM events WHERE server_id = ? ORDER BY name COLLATE NOCASE", (server_id,))
+
+    async def delete_event(self, event_id: int) -> None:
+        await self._run("DELETE FROM events WHERE id = ?", (event_id,))
+
+    async def event_reminders(self, event_id: int) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM event_reminders WHERE event_id = ? ORDER BY id", (event_id,))
+
+    async def set_event_reminders(self, event_id: int, reminders: Iterable[tuple[int, int, int, str]]) -> None:
+        """Replace an event's reminders with (enabled, final, amount, unit) rows, keeping the ids of rows that match
+        in order so a date that already sent reminder 2 doesn't send it again after a save."""
+        old = await self.event_reminders(event_id)
+        new = list(reminders)
+        for i, (enabled, final, amount, unit) in enumerate(new):
+            if i < len(old):
+                await self.conn.execute(
+                    "UPDATE event_reminders SET enabled = ?, final = ?, amount = ?, unit = ? WHERE id = ?",
+                    (enabled, final, amount, unit, old[i]["id"]))
+            else:
+                await self.conn.execute(
+                    "INSERT INTO event_reminders (event_id, enabled, final, amount, unit) VALUES (?, ?, ?, ?, ?)",
+                    (event_id, enabled, final, amount, unit))
+        for row in old[len(new):]:
+            await self.conn.execute("DELETE FROM event_reminders WHERE id = ?", (row["id"],))
+        await self.conn.commit()
+
+    async def event_post_texts(self, event_id: int) -> dict[str, str]:
+        rows = await self._all("SELECT kind, text FROM event_posts WHERE event_id = ?", (event_id,))
+        return {r["kind"]: r["text"] for r in rows}
+
+    async def set_event_post_text(self, event_id: int, kind: str, text: Optional[str]) -> None:
+        if text is None:
+            await self._run("DELETE FROM event_posts WHERE event_id = ? AND kind = ?", (event_id, kind))
+        else:
+            await self._run("INSERT INTO event_posts (event_id, kind, text) VALUES (?, ?, ?) "
+                            "ON CONFLICT(event_id, kind) DO UPDATE SET text = excluded.text", (event_id, kind, text))
+
+    async def add_event_date(self, event_id: int, server_id: int, starts_at: str) -> int:
+        return await self._run("INSERT INTO event_dates (event_id, server_id, starts_at, created_at) VALUES (?, ?, ?, ?)",
+                               (event_id, server_id, starts_at, now()))
+
+    async def get_event_date(self, date_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM event_dates WHERE id = ?", (date_id,))
+
+    async def update_event_date(self, date_id: int, **fields: Any) -> None:
+        bad = set(fields) - set(self.DATE_FIELDS)
+        if bad:
+            raise ValueError(f"unknown event date fields {bad}")
+        if fields:
+            sets = ", ".join(f"{k} = ?" for k in fields)
+            await self._run(f"UPDATE event_dates SET {sets} WHERE id = ?", (*fields.values(), date_id))
+
+    async def set_date_status(self, date_id: int, status: str, from_status: str) -> bool:
+        """Move a date from one status to another, only if it's still in `from_status`. True if this call moved it."""
+        cur = await self.conn.execute("UPDATE event_dates SET status = ? WHERE id = ? AND status = ?",
+                                      (status, date_id, from_status))
+        await self.conn.commit()
+        return cur.rowcount == 1
+
+    async def open_event_date(self, event_id: int) -> Optional[aiosqlite.Row]:
+        """The date an event is working on: scheduled or live."""
+        return await self._one("SELECT * FROM event_dates WHERE event_id = ? AND status IN ('scheduled', 'live') "
+                               "ORDER BY starts_at LIMIT 1", (event_id,))
+
+    async def last_event_date(self, event_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM event_dates WHERE event_id = ? ORDER BY starts_at DESC LIMIT 1",
+                               (event_id,))
+
+    async def open_event_dates(self, server_id: int) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM event_dates WHERE server_id = ? AND status IN ('scheduled', 'live') "
+                               "ORDER BY starts_at", (server_id,))
+
+    async def event_dates_between(self, server_id: int, start: str, end: str) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM event_dates WHERE server_id = ? AND starts_at >= ? AND starts_at < ? "
+                               "ORDER BY starts_at", (server_id, start, end))
+
+    async def event_dates_for(self, event_id: int, limit: int = 20) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM event_dates WHERE event_id = ? ORDER BY starts_at DESC LIMIT ?",
+                               (event_id, limit))
+
+    async def date_by_discord_event(self, discord_event_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM event_dates WHERE discord_event_id = ? ORDER BY id DESC LIMIT 1",
+                               (discord_event_id,))
+
+    async def date_by_message(self, message_id: int) -> Optional[aiosqlite.Row]:
+        """The date whose signup, suggestions or poll post this is, or whose reminder it is."""
+        row = await self._one("SELECT * FROM event_dates WHERE signup_message_id = ? OR suggest_message_id = ? "
+                              "OR poll_message_id = ?", (message_id, message_id, message_id))
+        if row is not None:
+            return row
+        return await self._one("SELECT d.* FROM event_dates d JOIN event_reminders_sent s ON s.date_id = d.id "
+                               "WHERE s.message_id = ?", (message_id,))
+
+    async def mark_reminder_sent(self, date_id: int, reminder_id: int, at: str) -> bool:
+        cur = await self.conn.execute(
+            "INSERT INTO event_reminders_sent (date_id, reminder_id, sent_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+            (date_id, reminder_id, at))
+        await self.conn.commit()
+        return cur.rowcount == 1
+
+    async def set_reminder_message(self, date_id: int, reminder_id: int, message_id: int) -> None:
+        await self._run("UPDATE event_reminders_sent SET message_id = ? WHERE date_id = ? AND reminder_id = ?",
+                        (message_id, date_id, reminder_id))
+
+    async def reminders_sent(self, date_id: int) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM event_reminders_sent WHERE date_id = ?", (date_id,))
+
+    async def add_signup(self, date_id: int, user_id: int, source: str = "button") -> bool:
+        cur = await self.conn.execute(
+            "INSERT INTO event_signups (date_id, user_id, source, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            (date_id, user_id, source, now()))
+        await self.conn.commit()
+        return cur.rowcount == 1
+
+    async def remove_signup(self, date_id: int, user_id: int, source: Optional[str] = None) -> bool:
+        """Drop a signup; with `source`, only one that came that way (an un-Interested click leaves a button signup)."""
+        sql, params = "DELETE FROM event_signups WHERE date_id = ? AND user_id = ?", [date_id, user_id]
+        if source:
+            sql += " AND source = ?"
+            params.append(source)
+        return await self._count(sql, params) == 1
+
+    async def signups(self, date_id: int) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM event_signups WHERE date_id = ? ORDER BY created_at, user_id", (date_id,))
+
+    async def add_suggestion(self, date_id: int, user_id: int, game_key: str, name: str) -> bool:
+        cur = await self.conn.execute(
+            "INSERT INTO event_suggestions (date_id, user_id, game_key, name, created_at) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT DO NOTHING", (date_id, user_id, game_key, name, now()))
+        await self.conn.commit()
+        return cur.rowcount == 1
+
+    async def suggestions(self, date_id: int) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM event_suggestions WHERE date_id = ? ORDER BY created_at", (date_id,))
+
+    async def suggestion_count(self, date_id: int, user_id: int) -> int:
+        row = await self._one("SELECT COUNT(*) AS n FROM event_suggestions WHERE date_id = ? AND user_id = ?",
+                              (date_id, user_id))
+        return row["n"]
+
+    async def event_games(self, server_id: int) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM event_games WHERE server_id = ? ORDER BY plays DESC, name COLLATE NOCASE",
+                               (server_id,))
+
+    async def get_event_game(self, server_id: int, game_key: str) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM event_games WHERE server_id = ? AND game_key = ?", (server_id, game_key))
+
+    async def add_game_play(self, server_id: int, game_key: str, name: str, day: str, plays: int = 1) -> None:
+        await self._run(
+            "INSERT INTO event_games (server_id, game_key, name, plays, last_played) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT(server_id, game_key) DO UPDATE SET plays = MAX(0, plays + excluded.plays), "
+            "last_played = CASE WHEN excluded.plays > 0 THEN excluded.last_played ELSE last_played END",
+            (server_id, game_key, name, plays, day))
+
+    async def rename_event_game(self, server_id: int, game_key: str, new_key: str, name: str) -> None:
+        """Rename a game, or merge it into another (when `new_key` is already a game): plays add up."""
+        old = await self.get_event_game(server_id, game_key)
+        if old is None:
+            return
+        if new_key == game_key:
+            await self._run("UPDATE event_games SET name = ? WHERE server_id = ? AND game_key = ?",
+                            (name, server_id, game_key))
+            return
+        other = await self.get_event_game(server_id, new_key)
+        last = max(filter(None, [old["last_played"], other["last_played"] if other else None]), default=None)
+        await self.conn.execute(
+            "INSERT INTO event_games (server_id, game_key, name, plays, last_played) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT(server_id, game_key) DO UPDATE SET plays = plays + excluded.plays, name = excluded.name, "
+            "last_played = excluded.last_played", (server_id, new_key, name, old["plays"], last))
+        await self.conn.execute("DELETE FROM event_games WHERE server_id = ? AND game_key = ?", (server_id, game_key))
+        await self.conn.commit()
+
+    async def forget_event_game(self, server_id: int, game_key: str) -> int:
+        return await self._count("DELETE FROM event_games WHERE server_id = ? AND game_key = ?", (server_id, game_key))
+
 
 
 
