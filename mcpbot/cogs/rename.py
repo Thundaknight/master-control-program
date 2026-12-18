@@ -27,7 +27,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from .. import namefilter
-from ..common import NO_PINGS, BotError, audit, is_admin
+from ..common import NO_PINGS, BotError, audit, check_reward_rank, is_admin
 from ..telemetry import gemini_text
 
 log = logging.getLogger("mcp")
@@ -212,6 +212,7 @@ class Rename(commands.Cog):
         settings = await db.get_settings(guild.id)
         if not settings["rename_enabled"]:
             raise BotError("Renaming is switched off.")
+        await check_reward_rank(self.bot, guild, renamer, settings["rename_ranks"])
         name = " ".join(name.split())
         now = utcnow()
         blocks = await db.rename_blocks_since(guild.id, renamer.id, iso(now - timedelta(hours=24)))

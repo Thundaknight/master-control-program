@@ -289,6 +289,15 @@ def test_rewards_has_a_view_per_reward_and_saves_back_to_it():
         assert (s["mute_enabled"], s["mute_cost"], s["mute_minutes"], s["mute_buyer_hours"]) == (1, 60, 10, 12)
         shop = await (await client.get(f"/s/{guild.id}/rewards?view=shop")).text()
         assert "Mute · 60 Ciphers" in shop and "10 minutes" in shop
+        page = await (await client.get(f"/s/{guild.id}/rewards?view=mute")).text()
+        assert 'name="mute_ranks_3"' in page and "Rank 3 (Role3)" in page
+        await client.post(f"/s/{guild.id}/save/reward_mute",
+                          data={"csrf": csrf, "mute_enabled": "1", "mute_cost": "60", "mute_minutes": "10",
+                                "mute_buyer_hours": "12", "mute_protect_hours": "48", "mute_ranks_5": "1",
+                                "mute_ranks_3": "1"})
+        assert (await bot.db.get_settings(guild.id))["mute_ranks"] == "3,5"
+        shop = await (await client.get(f"/s/{guild.id}/rewards?view=shop")).text()
+        assert "Only for @Role3 or @Role5." in shop
 
         custom = f"/s/{guild.id}/customreward"
         page = await (await client.get(f"/s/{guild.id}/rewards?view=custom")).text()
@@ -298,10 +307,10 @@ def test_rewards_has_a_view_per_reward_and_saves_back_to_it():
         assert "err=" in resp.headers["Location"]
         resp = await client.post(custom, data={"csrf": csrf, "action": "add", "label": "Pick movie night",
                                                "description": "Choose <b>Friday's</b> film.", "cost": "80",
-                                               "enabled": "1"}, allow_redirects=False)
+                                               "enabled": "1", "ranks_2": "1"}, allow_redirects=False)
         reward = (await bot.db.custom_rewards(guild.id))[0]
         assert resp.headers["Location"].startswith(f"/s/{guild.id}/rewards?view=custom&item={reward['id']}&msg=")
-        assert (reward["label"], reward["cost"], reward["enabled"]) == ("Pick movie night", 80, 1)
+        assert (reward["label"], reward["cost"], reward["enabled"], reward["ranks"]) == ("Pick movie night", 80, 1, "2")
         page = await (await client.get(f"/s/{guild.id}/rewards?view=custom")).text()    # opens on the first reward
         assert ">New</a>" in page and ">Pick movie night</a>" in page and ">Recent requests</a>" in page
         assert "Add field" in page and "No fields yet" in page

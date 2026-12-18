@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 31
+SCHEMA_VERSION = 32
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -990,13 +990,24 @@ _SCHEMA_V31 = """
 ALTER TABLE settings ADD COLUMN rankup_ai INTEGER NOT NULL DEFAULT 1;
 """
 
+# v32 (Thunder, 2026-12-18): rewards can be limited to ranks. Each is a comma list of rank numbers that may buy it
+# (rewards.parse_ranks); empty means every rank. Undo rename has none: anyone renamed can always undo.
+_SCHEMA_V32 = """
+ALTER TABLE custom_rewards ADD COLUMN ranks TEXT NOT NULL DEFAULT '';
+ALTER TABLE settings ADD COLUMN rename_ranks TEXT NOT NULL DEFAULT '';
+ALTER TABLE settings ADD COLUMN mute_ranks TEXT NOT NULL DEFAULT '';
+ALTER TABLE settings ADD COLUMN shield_ranks TEXT NOT NULL DEFAULT '';
+ALTER TABLE settings ADD COLUMN hint_ranks TEXT NOT NULL DEFAULT '';
+ALTER TABLE settings ADD COLUMN gift_ranks TEXT NOT NULL DEFAULT '';
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
               18: _SCHEMA_V18, 19: _SCHEMA_V19, 20: _SCHEMA_V20, 21: _SCHEMA_V21,
               22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24, 25: _SCHEMA_V25, 26: _SCHEMA_V26,
               27: _SCHEMA_V27, 28: _SCHEMA_V28, 29: _SCHEMA_V29, 30: _SCHEMA_V30,
-              31: _SCHEMA_V31}
+              31: _SCHEMA_V31, 32: _SCHEMA_V32}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1106,6 +1117,11 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "shield_days": 3,
     "gift_enabled": 0,
     "gift_daily_max": 50,
+    "rename_ranks": "",
+    "mute_ranks": "",
+    "shield_ranks": "",
+    "hint_ranks": "",
+    "gift_ranks": "",
     "hint_enabled": 0,
     "hint_cost": 5,
     "post_decrypt": None,
@@ -1783,15 +1799,18 @@ class Database:
     async def get_custom_reward(self, reward_id: int) -> Optional[aiosqlite.Row]:
         return await self._one("SELECT * FROM custom_rewards WHERE id = ?", (reward_id,))
 
-    async def add_custom_reward(self, server_id: int, label: str, description: str, cost: int, enabled: bool) -> int:
+    async def add_custom_reward(self, server_id: int, label: str, description: str, cost: int, enabled: bool,
+                                ranks: str = "") -> int:
         return await self._run(
-            "INSERT INTO custom_rewards (server_id, label, description, cost, enabled, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?)", (server_id, label, description, cost, int(enabled), now()))
+            "INSERT INTO custom_rewards (server_id, label, description, cost, enabled, ranks, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)", (server_id, label, description, cost, int(enabled), ranks, now()))
 
     async def update_custom_reward(self, reward_id: int, label: str, description: str, cost: int,
-                                   enabled: bool) -> None:
+                                   enabled: bool, ranks: Optional[str] = None) -> None:
         await self._run("UPDATE custom_rewards SET label = ?, description = ?, cost = ?, enabled = ? WHERE id = ?",
                         (label, description, cost, int(enabled), reward_id))
+        if ranks is not None:
+            await self._run("UPDATE custom_rewards SET ranks = ? WHERE id = ?", (ranks, reward_id))
 
     async def set_custom_reward_fields(self, reward_id: int, fields: list[dict]) -> None:
         await self._run("UPDATE custom_rewards SET fields = ? WHERE id = ?", (json.dumps(fields), reward_id))

@@ -749,7 +749,12 @@ def discord_markdown(text: str, guild=None, now: Optional[datetime] = None) -> s
         return "@" + (who.display_name if who is not None else "member")
 
     text = re.sub(r"<t:(\d+)(?::([a-zA-Z]))?>", stamp, text)
+    def role(m):
+        found = guild.get_role(int(m.group(1))) if guild is not None and hasattr(guild, "get_role") else None
+        return "@" + (found.name if found is not None else "role")
+
     text = re.sub(r"<@!?(\d+)>", mention, text)
+    text = re.sub(r"<@&(\d+)>", role, text)
     parts = re.split(r"```(.*?)```", text, flags=re.S)
     out = []
     for i, part in enumerate(parts):
@@ -1062,6 +1067,8 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
     ],
     "reward_rename": [
         ("rename_enabled", "Renames", "Sell renames in the shop and allow /rename.", "bool"),
+        ("rename_ranks", "Who can buy", "Ranks that can buy renames (the shop and /rename). None ticked means every "
+         "rank. Anyone renamed can always undo it.", "ranks"),
         ("rename_cost", "Rename cost", "Cipher Shards a rename costs.", "int:0:10000"),
         ("rename_undo_cost", "Undo cost", "Cipher Shards the renamed member pays to undo it.", "int:0:10000"),
         ("rename_days", "Days a rename lasts", "", "int:1:60"),
@@ -1070,6 +1077,7 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
     "reward_mute": [
         ("mute_enabled", "Mutes", "Sell voice mutes in the shop: a server mute for a member who is in a voice "
          "channel. Text chat isn't affected. MCP needs the Mute Members permission.", "bool"),
+        ("mute_ranks", "Who can buy", "Ranks that can buy mutes. None ticked means every rank.", "ranks"),
         ("mute_cost", "Mute cost", "Cipher Shards a mute costs.", "int:0:10000"),
         ("mute_minutes", "Mute length", "Minutes a mute lasts. MCP unmutes them when it's over.", "int:1:1440"),
         ("mute_buyer_hours", "Hours between buys", "How long a member waits before buying another mute. 0 means "
@@ -1080,16 +1088,20 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
     "reward_shield": [
         ("shield_enabled", "Shields", "Sell shields in the shop. A shield blocks new renames and mutes on its owner.",
          "bool"),
+        ("shield_ranks", "Who can buy", "Ranks that can buy shields. None ticked means every rank.", "ranks"),
         ("shield_cost", "Shield cost", "Cipher Shards a shield costs.", "int:0:10000"),
         ("shield_days", "Days a shield lasts", "", "int:1:30"),
     ],
     "reward_hint": [
         ("hint_enabled", "Decrypt hints", "Sell today's next Decrypt the Grid hint early, privately. Bought hints "
          "don't lower the buyer's reward.", "bool"),
+        ("hint_ranks", "Who can buy", "Ranks that can buy hints. None ticked means every rank.", "ranks"),
         ("hint_cost", "Hint cost", "Cipher Shards each hint costs.", "int:0:10000"),
     ],
     "reward_gift": [
         ("gift_enabled", "Gifts", "Let members send their Cipher Shards to each other from the shop.", "bool"),
+        ("gift_ranks", "Who can gift", "Ranks that can gift Ciphers. None ticked means every rank. Anyone can "
+         "receive a gift.", "ranks"),
         ("gift_daily_max", "Daily gift limit", "Most Cipher Shards one member can gift in 24 hours.",
          "int:1:10000"),
     ],
@@ -1157,6 +1169,25 @@ def form_round_times(form) -> str:
     return " ".join(rows)
 
 
+def rank_boxes(key: str, value, ranks) -> str:
+    """A checkbox per rank (`ranks` is (number, label) pairs), for limiting a reward to some ranks. A ticked
+    rank that no longer exists stays ticked so saving doesn't drop it."""
+    picked = reward_rules.parse_ranks(value)
+    known = [n for n, _ in ranks]
+    pairs = list(ranks) + [(n, f"Rank {n} (removed)") for n in sorted(picked) if n not in known]
+    if not pairs:
+        return '<span class="muted">No ranks are set up yet.</span>'
+    return ('<span class="days">' + " ".join(checkbox(f"{key}_{n}", n in picked, label) for n, label in pairs)
+            + "</span>")
+
+
+def rank_form(form, key: str) -> str:
+    """The ticked rank boxes from rank_boxes, as a stored rank list."""
+    prefix = f"{key}_"
+    return reward_rules.store_ranks(int(k[len(prefix):]) for k in form.keys()
+                                    if k.startswith(prefix) and k[len(prefix):].isdigit() and form.get(k))
+
+
 def control(guild, key: str, kind: str, value) -> str:
     if kind == "weekday":
         return select(key, WEEKDAY_OPTIONS, value)
@@ -1216,6 +1247,8 @@ def parse_value(guild, kind: str, raw: Optional[str]) -> Any:
         return int(raw)
     if kind == "days":
         return trivia_rules.store_days(trivia_rules.parse_days(raw))
+    if kind == "ranks":
+        return reward_rules.store_ranks(reward_rules.parse_ranks(raw))
     if kind in ("post", "channel", "category", "role"):
         if not raw:
             return None
@@ -1542,7 +1575,9 @@ class WebApp:
                 if kind == "times":
                     rows.append(round_times_card(key, settings[key], settings["decrypt_hint_mode"], help_text))
                     continue
-                ctl = switch(key, settings[key]) if kind == "bool" else control(server, key, kind, settings[key])
+                ctl = (switch(key, settings[key]) if kind == "bool" else
+                       rank_boxes(key, settings[key], settings.get("_ranks", ())) if kind == "ranks" else
+                       control(server, key, kind, settings[key]))
                 rows.append(f'<div class="field"><div class="tipname"><strong>{e(label)}</strong>'
                             f'{qtip(help_text) if help_text else ""}</div><div>{ctl}</div></div>')
             return (f'<form class="settings" method="post" action="/s/{server.id}/save/{section}">'
@@ -1553,7 +1588,8 @@ class WebApp:
                 rows.append(field(label, help_text, f'<span class="muted">{e(self.role_label(server, settings[key]))}'
                                                     ' (only Administrators can change it)</span>'))
                 continue
-            rows.append(field(label, help_text, control(server, key, kind, settings[key])))
+            rows.append(field(label, help_text, rank_boxes(key, settings[key], settings.get("_ranks", ()))
+                              if kind == "ranks" else control(server, key, kind, settings[key])))
         return (f'<form class="settings" method="post" action="/s/{server.id}/save/{section}">'
                 f'<input type="hidden" name="csrf" value="{csrf}">{"".join(rows)}<button>{e(button)}</button></form>')
 
@@ -2280,7 +2316,9 @@ class WebApp:
                  + "".join(f'<a href="/s/{server.id}/rewards?view={key}"'
                            f'{' class="active" aria-current="page"' if key == view else ""}>{label}</a>'
                            for key, label in REWARD_VIEWS) + "</nav>")
-        settings = await self.bot.db.get_settings(server.id)
+        settings = dict(await self.bot.db.get_settings(server.id))
+        settings["_ranks"] = [(r["rank_number"], f"Rank {r['rank_number']} ({rank_role_name(server, r['role_id'], r['rank_number'])})")
+                              for r in await self.bot.db.list_ranks(server.id)]
         body = await getattr(self, f"rewards_{view}")(server, settings, csrf, request)
         return views + body
 
@@ -2289,7 +2327,8 @@ class WebApp:
         where = f"#{channel.name}" if channel is not None else "the shop channel"
         custom = await self.bot.db.custom_rewards(server.id, enabled_only=True)
         buttons = tuple(f"{r.emoji} {r.label}" for r in on_sale(settings, custom))
-        preview = embed_html(shop_embed(settings, custom), server, buttons)
+        roles = {r["rank_number"]: r["role_id"] for r in await self.bot.db.list_ranks(server.id) if r["role_id"]}
+        preview = embed_html(shop_embed(settings, custom, roles), server, buttons)
         posted = server.get_channel(settings["shop_posted_channel_id"]) if settings["shop_posted_channel_id"] else None
         state = (f"The shop is posted in #{e(posted.name)}. Saving a change here updates that post."
                  if posted is not None and settings["shop_message_id"] else "The shop isn't posted yet.")
@@ -2341,10 +2380,10 @@ class WebApp:
                 + "<h2>Recent gifts</h2>" + table("gifts", [("From", None), ("To", None), ("Ciphers", None),
                                                            ("When (Pacific)", None)], rows, "No gifts yet.", search=False))
 
-    def custom_reward_form(self, server, csrf: str, reward=None) -> str:
+    def custom_reward_form(self, server, csrf: str, reward=None, ranks=()) -> str:
         """One custom reward's settings, or an empty form to make a new one."""
         new = reward is None
-        values = {"label": "", "description": "", "cost": 25, "enabled": 0} if new else reward
+        values = {"label": "", "description": "", "cost": 25, "enabled": 0, "ranks": ""} if new else reward
         buttons = ('<button>Add reward</button>' if new else
                    '<button name="action" value="save">Save</button> '
                    '<button class="plain" name="action" value="delete">Delete</button>')
@@ -2360,6 +2399,8 @@ class WebApp:
                         f'style="min-height:90px">{e(values["description"])}</textarea>')
                 + field("Cost", "Cipher Shards. 0 makes it free.",
                         number("cost", values["cost"], 0, reward_rules.COST_MAX))
+                + field("Who can buy", "Ranks that can buy it. None ticked means every rank.",
+                        rank_boxes("ranks", values["ranks"], ranks))
                 + buttons + "</form>")
 
     def custom_fields_html(self, server, csrf: str, reward) -> str:
@@ -2426,9 +2467,9 @@ class WebApp:
                     'admins, with <b>Complete</b> and <b>Cancel</b> buttons. The Cipher Shards are only taken when '
                     f'an admin presses Complete. Up to {reward_rules.MAX_CUSTOM_ON_SALE} can be on at once. Add '
                     'fields on the reward\'s own tab once it\'s made.</p>'
-                    + self.custom_reward_form(server, csrf))
+                    + self.custom_reward_form(server, csrf, ranks=settings["_ranks"]))
         reward = next(r for r in custom if str(r["id"]) == item)
-        return (nav + warn + self.custom_reward_form(server, csrf, reward)
+        return (nav + warn + self.custom_reward_form(server, csrf, reward, settings["_ranks"])
                 + self.custom_fields_html(server, csrf, reward))
 
     async def custom_reward_action(self, request: web.Request) -> web.StreamResponse:
@@ -2481,6 +2522,7 @@ class WebApp:
             raw_cost = str(form.get("cost", "")).strip()
             cost = int(raw_cost) if raw_cost.isdigit() else -1
             enabled = form.get("enabled") == "1"
+            ranks = rank_form(form, "ranks")
             problem = reward_rules.custom_problem(label, description, cost)
             if problem is None and enabled and not (reward and reward["enabled"]):
                 on = len(await db.custom_rewards(server.id, enabled_only=True))
@@ -2490,13 +2532,14 @@ class WebApp:
             if problem:
                 raise self._back(server, page if reward else "rewards?view=custom&item=new", problem, bad=True)
             if reward is None:
-                new_id = await db.add_custom_reward(server.id, label, description, cost, enabled)
+                new_id = await db.add_custom_reward(server.id, label, description, cost, enabled, ranks)
                 msg, page = f"Added {label}. Add any fields it needs below.", f"rewards?view=custom&item={new_id}"
             else:
-                await db.update_custom_reward(reward["id"], label, description, cost, enabled)
+                await db.update_custom_reward(reward["id"], label, description, cost, enabled, ranks)
                 msg = f"Saved {label}."
             await self.log(server, member, "Settings changed: reward_custom",
-                           details=f"{label}: {cost} Cipher Shards, {'on' if enabled else 'off'}")
+                           details=f"{label}: {cost} Cipher Shards, {'on' if enabled else 'off'}"
+                                   + (f", ranks {ranks}" if ranks else ""))
         else:
             raise self._back(server, page, "Nothing changed.", bad=True)
         cog = self.bot.get_cog("Rewards")
@@ -2648,6 +2691,8 @@ class WebApp:
                 raw = form_round_times(form) if raw else current[key]
             if kind == "days":       # one checkbox per weekday, named key_0 (Monday) to key_6
                 raw = ",".join(str(i) for i in range(7) if form.get(f"{key}_{i}"))
+            if kind == "ranks":      # one checkbox per rank, named key_<rank number>
+                raw = rank_form(form, key)
             if kind == "until":      # a date-time box and a Forever tick; no fixed message needs no end
                 if form.get(f"{key}_forever") or not (form.get("status_fixed") or "").strip():
                     raw = "forever"

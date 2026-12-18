@@ -29,7 +29,7 @@ import discord
 from discord.ext import commands, tasks
 
 from .. import rewards
-from ..common import NO_PINGS, BotError, audit, is_admin
+from ..common import NO_PINGS, BotError, audit, check_reward_rank, is_admin, rank_roles
 from .rename import admin_roles
 
 log = logging.getLogger("mcp")
@@ -50,8 +50,8 @@ def ts(at: datetime, style: str = "R") -> str:
     return f"<t:{int(at.timestamp())}:{style}>"
 
 
-def shop_embed(settings, custom=()) -> discord.Embed:
-    title, description, fields, footer = rewards.shop_text(settings, custom)
+def shop_embed(settings, custom=(), rank_roles=None) -> discord.Embed:
+    title, description, fields, footer = rewards.shop_text(settings, custom, rank_roles)
     embed = discord.Embed(title=title, description=description, colour=rewards.SHOP_COLOUR)
     for name, value in fields:
         embed.add_field(name=name, value=value, inline=False)
@@ -377,7 +377,7 @@ class Rewards(commands.Cog):
         if channel is None:
             raise BotError("Pick a shop channel first.")
         custom = await db.custom_rewards(guild.id, enabled_only=True)
-        embed, view = shop_embed(settings, custom), self.shop_view(settings, custom)
+        embed, view = shop_embed(settings, custom, await rank_roles(self.bot, guild.id)), self.shop_view(settings, custom)
         old = await self.find_post(guild, settings)
         if old is not None and old.channel.id == channel.id:
             await old.edit(embed=embed, view=view)
@@ -412,7 +412,8 @@ class Rewards(commands.Cog):
             return None
         custom = await self.bot.db.custom_rewards(guild.id, enabled_only=True)
         try:
-            await message.edit(embed=shop_embed(settings, custom), view=self.shop_view(settings, custom))
+            await message.edit(embed=shop_embed(settings, custom, await rank_roles(self.bot, guild.id)),
+                               view=self.shop_view(settings, custom))
         except discord.HTTPException as exc:
             log.warning("Couldn't update the shop post: %s", exc)
             return None
@@ -428,7 +429,11 @@ class Rewards(commands.Cog):
             row = await self.bot.db.get_member(guild.id, interaction.user.id)
             have = row["cipher_shards"] if row else 0
             custom = await self.bot.db.custom_rewards(guild.id, enabled_only=True)
-            items = [r for r in rewards.on_sale(settings, custom) if r.cost]
+            rank = row["current_rank"] if row else 1
+            limits = {f"{rewards.CUSTOM_KEY}{c['id']}": c["ranks"] for c in custom}
+            limits.update({k: settings[v] for k, v in rewards.RANK_LIMITED.items()})
+            items = [r for r in rewards.on_sale(settings, custom) if r.cost
+                     and rewards.rank_problem(limits.get(r.key, ""), rank) is None]
             can = [f"{r.emoji} {r.title}" for r in items if r.cost <= have]
             more = f" You can afford: {', '.join(can)}." if can else ""
             await reply(interaction, f"💠 You have **{rewards.ciphers(have)}**.{more}")
@@ -437,6 +442,8 @@ class Rewards(commands.Cog):
             await interaction.response.defer(ephemeral=True, thinking=True)
             await reply(interaction, await self.rename_cog().undo(guild, interaction.user))
             return
+        if key in rewards.RANK_LIMITED and settings[f"{key}_enabled"]:
+            await check_reward_rank(self.bot, guild, interaction.user, settings[rewards.RANK_LIMITED[key]])
         if key == "rename":
             if not settings["rename_enabled"]:
                 raise BotError("Renaming is switched off.")
@@ -486,6 +493,7 @@ class Rewards(commands.Cog):
         on_sale = await db.custom_rewards(guild.id, enabled_only=True)
         if reward_id not in [r["id"] for r in on_sale[:rewards.MAX_CUSTOM_ON_SALE]]:
             raise BotError("That reward isn't on sale any more.")
+        await check_reward_rank(self.bot, guild, member, reward["ranks"])
         settings = await db.get_settings(guild.id)
         if not (settings["audit_channel_id"] and guild.get_channel(settings["audit_channel_id"])):
             raise BotError("This reward can't be bought right now: the admins haven't set an audit channel.")
@@ -606,6 +614,7 @@ class Rewards(commands.Cog):
         db = self.bot.db
         settings = await db.get_settings(guild.id)
         await self.shield_checks(guild, member, settings)
+        await check_reward_rank(self.bot, guild, member, settings["shield_ranks"])
         cost = settings["shield_cost"]
         if await db.change_shards(guild.id, member.id, -cost, "shield") < 0:
             row = await db.get_member(guild.id, member.id)
@@ -631,6 +640,7 @@ class Rewards(commands.Cog):
         settings = await db.get_settings(guild.id)
         if not settings["gift_enabled"]:
             raise BotError("Gifts are switched off.")
+        await check_reward_rank(self.bot, guild, giver, settings["gift_ranks"])
         self.gift_target_problem(giver, target)
         row = await db.get_member(guild.id, giver.id)
         have = row["cipher_shards"] if row else 0
@@ -671,6 +681,7 @@ class Rewards(commands.Cog):
     async def mute_checks(self, guild: discord.Guild, buyer, target, settings) -> None:
         if not settings["mute_enabled"]:
             raise BotError("Mutes are switched off.")
+        await check_reward_rank(self.bot, guild, buyer, settings["mute_ranks"])
         problem = self.mute_problem(guild, buyer, target, settings)
         if problem:
             raise BotError(problem)
