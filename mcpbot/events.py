@@ -223,16 +223,33 @@ class Option:
     remembered: bool = False
 
 
+RECENT_WINNERS = 2         # remembered games that always make the poll: the most recent winners
+
+
+def remembered_picks(remembered: Sequence[Mapping], slots: int, min_plays: int, rng=None) -> list[Mapping]:
+    """Which remembered games go on a poll (Thunder, 2026-12-18): the 2 that won most recently, then random ones
+    from the rest, `slots` in all."""
+    import random as _random
+    rng = rng or _random
+    pool = [g for g in remembered if g["plays"] >= max(1, min_plays)]
+    pool.sort(key=lambda g: (g["last_played"] or "", g["plays"], g["name"].casefold()), reverse=True)
+    picked = pool[:min(RECENT_WINNERS, slots)]
+    rest = pool[len(picked):]
+    picked += rng.sample(rest, min(len(rest), max(0, slots - len(picked))))
+    return picked
+
+
 def poll_options(remembered: Sequence[Mapping], suggestions: Sequence[Mapping], limit: int, min_plays: int,
-                 use_remembered: bool = True) -> list[Option]:
-    """The poll's answers. Remembered games (played at least `min_plays` times) go on first, most played first;
-    then the suggestions, most suggested first and earliest first on a tie. At most `limit` (and 10)."""
+                 use_remembered: bool = True, rng=None) -> list[Option]:
+    """The poll's answers, at most `limit` (and 10). Remembered games (played at least `min_plays` times) never take
+    more than half: the 2 most recent winners, then random remembered games. The other answers are the
+    suggestions, most suggested first and earliest first on a tie."""
     limit = max(1, min(int(limit or POLL_MAX), POLL_MAX))
     out: list[Option] = []
     seen: set[str] = set()
     if use_remembered:
-        for g in sorted(remembered, key=lambda g: (-g["plays"], g["name"].casefold())):
-            if g["plays"] >= max(1, min_plays) and g["game_key"] not in seen:
+        for g in remembered_picks(remembered, limit // 2, min_plays, rng):
+            if g["game_key"] not in seen:
                 seen.add(g["game_key"])
                 out.append(Option(g["game_key"], g["name"], 0, True))
     counts: dict[str, list] = {}

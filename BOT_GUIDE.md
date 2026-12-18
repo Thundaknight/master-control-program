@@ -8,6 +8,13 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-18, Events > Games and fewer remembered games per poll:** a new **Games** sub tab under Events
+  lists the remembered games (with rename, merge and forget), and below them the poll winners that aren't
+  remembered yet. It replaces the Game memory table on Events, Settings. With **Use remembered games** on,
+  remembered games now fill at most half of a poll's answers: the 2 that won most recently, then random
+  picks from the other remembered games. The rest of the answers are the most suggested games. The
+  suggestions post's built-in "Already on the poll" heading now reads "Remembered games". No database change.
+
 - **2026-12-18, several Decrypt rounds a day:** the Decrypt the Grid page has a **Round times** list (Pacific,
   **+ Add round**, an on/off switch and **Remove** on each). A round posts at each time and stays open until the
   next one starts, then its posts are deleted as before. One time (12:00, the default) works exactly like
@@ -22,6 +29,7 @@ For a short overview and quick install, see [README.md](README.md); every comman
   skipped. Every setting on the page now has its help in a **?** tooltip, and the On boxes are toggle switches.
   The post text has a new value **{hint_times}** ("2, 4, 6 and 10 hours"); saved texts using {hint_hours} keep
   working. Schema v25.
+
 - **2026-12-18, poll times in hours or minutes, option tooltips:** **Suggestions close** and **Poll ends**
   (on an event's Options tab, and as defaults under Events, Settings, Default Times) now take a number plus
   **hours** or **minutes** before the start, like reminders. Existing events keep their hours. The poll must
@@ -574,10 +582,11 @@ the game channel otherwise. Every number below is a setting on its page under **
   pressing **Sign up** and clicking **Interested** on the Discord event both put a member on it.
 - Reminders post in the planning channel with no ping. A **Final** reminder tags those signed up and has two
   delay buttons (lengths and who may press them in Events, Settings). One delay per date.
-- **Game poll:** members suggest up to 3 games each until suggestions close; then a Discord poll opens with
-  remembered games first (games that won the set number of polls), then the most suggested, up to 10
-  answers. When the poll ends the winner is posted and counted as a play. Events, Settings, **Game memory**
-  can rename, merge or forget games.
+- **Game poll:** members suggest up to 3 games each until suggestions close; then a Discord poll opens. With
+  **Use remembered games** on, up to half its answers are remembered games (games that won the set number of
+  polls): the 2 that won most recently, then random ones. The rest are the most suggested, up to 10 answers in
+  all. When the poll ends the winner is posted and counted as a win. **Events, Games** lists the remembered
+  games and can rename, merge or forget them.
 - **Auto start:** Discord never starts a voice event by itself. MCP starts it when someone signed up is in
   the voice channel inside the window (30 minutes either side by default, from the delayed time). If the
   window passes with nobody, the date is cancelled (or left to finish, with cancel off). Discord ends a live
@@ -591,7 +600,7 @@ At your `WEB_BASE_URL` (for example `https://bot.example.com`), log in with Disc
 the MCP admin role (picked under Settings, General by an Administrator). Top tabs: Dashboard, Stats
 (sub tabs: Overview, Messages, Voice, Media, Emoji, Channels, Members; see below), Members
 (set rank, upkeep hold, shards), Games (sub tabs: Decrypt the Grid, Glitch Hunt, Energy Surge, Data Heist,
-Recognizer Patrol, Grid Trivia), Events (sub tabs: Calendar, Events, Settings; see Event planner below), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Bot status (the daily thought under MCP's name), Rewards with its own
+Recognizer Patrol, Grid Trivia), Events (sub tabs: Calendar, Events, Games, Settings; see Event planner below), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Bot status (the daily thought under MCP's name), Rewards with its own
 Shop, Rename, Mute, Shield, Decrypt hint and Gift tabs (Rename has the filter tester, terms and active renames),
 and General) and Audit log.
 Page addresses didn't change, so old bookmarks still work. Every change is audit-logged with "(via the
