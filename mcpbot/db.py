@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 32
+SCHEMA_VERSION = 33
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1001,13 +1001,23 @@ ALTER TABLE settings ADD COLUMN hint_ranks TEXT NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN gift_ranks TEXT NOT NULL DEFAULT '';
 """
 
+# v33 (Thunder, 2026-12-18): slash commands an admin turned off on Settings > Commands, by full name ("mcp rank
+# set"). Off commands are left out of the server's command list in Discord (slash.filter_payload).
+_SCHEMA_V33 = """
+CREATE TABLE disabled_commands (
+    server_id INTEGER NOT NULL,
+    name      TEXT    NOT NULL,
+    PRIMARY KEY (server_id, name)
+);
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
               18: _SCHEMA_V18, 19: _SCHEMA_V19, 20: _SCHEMA_V20, 21: _SCHEMA_V21,
               22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24, 25: _SCHEMA_V25, 26: _SCHEMA_V26,
               27: _SCHEMA_V27, 28: _SCHEMA_V28, 29: _SCHEMA_V29, 30: _SCHEMA_V30,
-              31: _SCHEMA_V31, 32: _SCHEMA_V32}
+              31: _SCHEMA_V31, 32: _SCHEMA_V32, 33: _SCHEMA_V33}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1253,6 +1263,18 @@ class Database:
         except json.JSONDecodeError:
             stored = {}
         return stored if isinstance(stored, dict) else {}
+
+    # ---- slash commands turned off (Settings > Commands) ---------------------------------
+    async def disabled_commands(self, server_id: int) -> set[str]:
+        rows = await self._all("SELECT name FROM disabled_commands WHERE server_id = ?", (server_id,))
+        return {r["name"] for r in rows}
+
+    async def set_command_enabled(self, server_id: int, name: str, enabled: bool) -> None:
+        if enabled:
+            await self._run("DELETE FROM disabled_commands WHERE server_id = ? AND name = ?", (server_id, name))
+        else:
+            await self._run("INSERT OR IGNORE INTO disabled_commands (server_id, name) VALUES (?, ?)",
+                            (server_id, name))
 
     # ---- ranks ---------------------------------------------------------------------
     async def list_ranks(self, server_id: int) -> list[aiosqlite.Row]:

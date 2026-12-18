@@ -40,7 +40,7 @@ from . import glitch as glitch_rules
 from . import heist as heist_rules
 from . import surge as surge_rules
 from . import trivia as trivia_rules
-from . import auditlog, grid, namefilter, posttext, thoughts, webai, webevents, webstats
+from . import auditlog, grid, namefilter, posttext, slash, thoughts, webai, webevents, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
                      rank_role_name, render_welcome)
 from .cogs.decrypt import round_embed
@@ -91,7 +91,7 @@ TABS = (("dashboard", "Dashboard"), ("stats", "Overview"), ("stats_messages", "M
         ("ranks", "Ranks"), ("members", "Members"), ("activity", "Energy"),
         ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("glitch", "Glitch Hunt"), ("surge", "Energy Surge"),
         ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("welcome", "Welcome"), ("status", "Bot status"), ("rewards", "Rewards"),
-        ("settings", "General"), ("audit", "Logs"), ("audit_ai", "AI Usage"),
+        ("commands", "Commands"), ("settings", "General"), ("audit", "Logs"), ("audit_ai", "AI Usage"),
         ("events_calendar", "Calendar"), ("events", "Events"), ("events_games", "Games"),
         ("events_settings", "Settings"))
 # The top bar: (key, label, pages under it). A group's link opens its first page, which shows a sub tab bar.
@@ -100,7 +100,7 @@ NAV = (("dashboard", "Dashboard", ()),
                            "stats_members")),
        ("members", "Members", ()), ("games", "Games", ("game", "glitch", "surge", "heist", "recognizer", "trivia")),
        ("events", "Events", ("events_calendar", "events", "events_games", "events_settings")),
-       ("config", "Settings", ("ranks", "activity", "telemetry", "welcome", "status", "rewards", "settings")),
+       ("config", "Settings", ("ranks", "activity", "telemetry", "welcome", "status", "rewards", "commands", "settings")),
        ("audit", "Audit", ("audit", "audit_ai")))
 
 
@@ -261,6 +261,7 @@ details.kinds[open] summary,details.kinds summary:focus-visible{border-color:var
 .kmenu{position:absolute;z-index:20;left:0;right:0;top:calc(100% + 4px);padding:6px;border:1px solid var(--edge);border-radius:8px;background:var(--panel2);box-shadow:0 12px 32px rgba(0,0,0,.5)}
 .kmenu label{display:flex;align-items:center;gap:10px;min-height:40px;padding:0 8px;border-radius:6px;cursor:pointer} .kmenu label:hover{background:rgba(255,255,255,.05)}
 table#watches{overflow:visible}
+table.commands th:first-child{width:32%} table.commands th:last-child{width:72px}
 .days{display:flex;flex-wrap:wrap;gap:6px 16px}.days label{display:inline-flex;align-items:center;gap:6px}
 form.settings{padding:4px 24px 22px;margin-bottom:24px}
 .field{display:grid;grid-template-columns:minmax(200px,380px) minmax(0,1fr);gap:12px;align-items:center;padding:14px 0;border-top:1px solid var(--rule)}
@@ -1345,6 +1346,7 @@ class WebApp:
             web.post("/s/{sid}/rename/end", self.end_rename),
             web.post("/s/{sid}/customreward", self.custom_reward_action),
             web.post("/s/{sid}/run", self.run_action),
+            web.post("/s/{sid}/commands", self.save_commands),
             web.post("/s/{sid}/posttext", self.save_posttext),
             web.post("/s/{sid}/posttext/preview", self.preview_posttext),
             web.post("/s/{sid}/events/save", self.events_save),
@@ -2586,6 +2588,76 @@ class WebApp:
                 + table("terms", [("Term", "text"), ("List", "text"), ("", None)], term_rows, "No extra terms.")
                 + "<h2>Recent blocked names</h2>" + table("blocks", [("Member", None), ("Tried", None), ("When (Pacific)", None)],
                                                           block_rows, "None.", search=False))
+
+    def slash_commands(self) -> list:
+        tree = getattr(self.bot, "tree", None)
+        return slash.catalog(tree.get_commands()) if tree is not None else []
+
+    async def tab_commands(self, server, member, csrf, request) -> tuple[str, str]:
+        """Settings > Commands (Thunder, 2026-12-18): every slash command with what it does and an on/off switch,
+        on an Everyone and an Admin sub tab. Off commands are taken out of Discord's / menu for this server."""
+        view = request.query.get("view", slash.EVERYONE)
+        if view not in dict(slash.VIEWS):
+            view = slash.EVERYONE
+        views = ('<nav class="subtabs views" aria-label="Commands">'
+                 + "".join(f'<a href="/s/{server.id}/commands?view={key}"'
+                           f'{' class="active" aria-current="page"' if key == view else ""}>{label}</a>'
+                           for key, label in slash.VIEWS) + "</nav>")
+        off = await self.bot.db.disabled_commands(server.id)
+        shown = [c for c in self.slash_commands() if c.audience == view]
+        tip = ("A command that is off disappears from Discord's / menu on this server for everyone, and MCP refuses "
+               "it if an out-of-date app still sends it. Discord apps can take a minute to catch up. "
+               + ("Admin commands only show for members with the Administrator permission."
+                  if view == slash.ADMIN else "Everyone commands show for every member."))
+        if not shown:
+            return tip, views + '<p class="muted">No commands to show. Is the bot running?</p>'
+        tables = []
+        groups = slash.sections(shown) if view == slash.ADMIN else [("", "", sorted(shown, key=lambda c: c.name))]
+        for section, about, cmds in groups:
+            rows = "".join(
+                f'<tr><td data-l="Command"><code>{e(c.slash)}</code></td><td data-l="What it does">{e(c.description)}</td>'
+                f'<td data-l="On"><input type="hidden" name="cmd" value="{e(c.name)}">'
+                f'<label class="switch"><input type="checkbox" name="on" value="{e(c.name)}"'
+                f'{"" if c.name in off else " checked"} aria-label="{e(c.slash)} on"></label></td></tr>'
+                for c in cmds)
+            heading = ""
+            if section and view == slash.ADMIN:
+                sub = f' <span class="muted">· {e(about)}</span>' if about else ""
+                heading = f"<h2>/{e(section)}{sub}</h2>"
+            tables.append(f'{heading}<table class="stack commands"><thead><tr><th>Command</th><th>What it does</th>'
+                          f'<th>On</th></tr></thead><tbody>{rows}</tbody></table>')
+        count = sum(1 for c in shown if c.name in off)
+        note = f'<p class="muted">{count} of {len(shown)} turned off.</p>' if count else ""
+        return tip, (views + note + f'<form method="post" action="/s/{server.id}/commands">'
+                     + self.hidden(csrf, view=view) + "".join(tables) + "<button>Save commands</button></form>")
+
+    async def save_commands(self, request: web.Request) -> web.StreamResponse:
+        server, member, form = await self._post(request)
+        view = form.get("view") if form.get("view") in dict(slash.VIEWS) else slash.EVERYONE
+        page = f"commands?view={view}"
+        known = {c.name for c in self.slash_commands()}
+        names = [n for n in form.getall("cmd", []) if n in known]
+        before = await self.bot.db.disabled_commands(server.id)
+        off_now, on_now = slash.changes(names, form.getall("on", []), before)
+        if not off_now and not on_now:
+            raise self._back(server, page, "No changes.")
+        for name in off_now:
+            await self.bot.db.set_command_enabled(server.id, name, False)
+        for name in on_now:
+            await self.bot.db.set_command_enabled(server.id, name, True)
+        details = "; ".join(part for part in (
+            "Turned off: " + ", ".join("/" + n for n in off_now) if off_now else "",
+            "Turned on: " + ", ".join("/" + n for n in on_now) if on_now else "") if part)
+        await audit(self.bot, server, member, "Slash commands changed", details=details)
+        sync = getattr(self.bot, "sync_commands", None)
+        if sync is not None:
+            try:
+                await sync(server)
+            except discord.HTTPException as exc:
+                log.warning("Command sync for %s failed: %s", server.id, exc)
+                raise self._back(server, page, "Saved, but Discord refused the new command list. MCP still refuses "
+                                               "the commands that are off; it will try again when it restarts.", bad=True)
+        raise self._back(server, page, f"Saved. {details}.")
 
     async def tab_settings(self, server, member, csrf, request) -> str:
         settings = await self.bot.db.get_settings(server.id)

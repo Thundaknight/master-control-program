@@ -5,6 +5,9 @@ _Last updated: 2026-12-18_
 Admin commands need Discord **Administrator** or the role set with `/mcp config adminrole`. Every
 admin change is written to the audit log (and the audit channel, when one is set). Replies are private.
 
+Any command below can be switched off on the admin web page (Settings, Commands, with Everyone and Admin sub
+tabs). A command that is off disappears from Discord's / menu on that server.
+
 ## Everyone
 
 | Command | What it does |

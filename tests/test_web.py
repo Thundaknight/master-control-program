@@ -424,3 +424,37 @@ def test_login_page_names_the_server_from_discord():
         await client.close()
         await bot.db.close()
     run(go())
+
+
+def test_commands_tab_lists_commands_in_sub_tabs_and_turns_them_off():
+    from tests.test_slash import _tree_commands
+
+    async def go():
+        bot, guild, client, csrf = await client_for()
+        bot.tree = SimpleNamespace(get_commands=_tree_commands)
+        synced = []
+
+        async def sync_commands(server):
+            synced.append(await bot.db.disabled_commands(server.id))
+        bot.sync_commands = sync_commands
+        page = await (await client.get(f"/s/{guild.id}/commands")).text()
+        assert 'aria-label="Commands"' in page and "/status" in page and "/recognizer optout" in page
+        assert "<code>/mcp rank set</code>" not in page and 'value="status" checked' in page
+        admin = await (await client.get(f"/s/{guild.id}/commands?view=admin")).text()
+        assert "/mcp rank set" in admin and "Map a rank" in admin and "<h2>/mcp rank" in admin
+        assert "<code>/status</code>" not in admin
+        resp = await client.post(f"/s/{guild.id}/commands",
+                                 data=[("csrf", csrf), ("view", "admin"), ("cmd", "mcp rank list"),
+                                       ("cmd", "mcp rank set"), ("cmd", "mcp sync"), ("on", "mcp rank list"),
+                                       ("on", "mcp sync"), ("cmd", "not a command")], allow_redirects=False)
+        assert resp.headers["Location"].startswith(f"/s/{guild.id}/commands?view=admin&msg=")
+        assert await bot.db.disabled_commands(guild.id) == {"mcp rank set"} and synced == [{"mcp rank set"}]
+        admin = await (await client.get(f"/s/{guild.id}/commands?view=admin")).text()
+        assert 'value="mcp rank set" aria-label' in admin and "1 of 3 turned off" in admin
+        log = await bot.db._all("SELECT action, details FROM audit_log WHERE action = 'Slash commands changed'")
+        assert log and "/mcp rank set" in log[0]["details"]
+        await client.post(f"/s/{guild.id}/commands", data=[("csrf", csrf), ("view", "admin"), ("cmd", "mcp rank set"),
+                                                           ("on", "mcp rank set")])
+        assert await bot.db.disabled_commands(guild.id) == set()
+        await client.close()
+    run(go())

@@ -8,6 +8,14 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-18, Commands tab:** Settings has a new **Commands** sub tab listing every slash command with what it
+  does and an on/off switch, on two sub tabs: **Everyone** (`/status`, `/ciphers`, `/rename`, `/unrename`,
+  `/recognizer optout|optin`) and **Admin** (every `/mcp` command, grouped by `/mcp rank`, `/mcp game` and so
+  on). Turning one off takes it out of Discord's / menu on the server (an out-of-date Discord app that still
+  shows it gets a private "turned off" reply). Every change is audit-logged (Settings tag). To make this
+  possible MCP now registers its commands **per server** instead of globally: on startup it clears its global
+  commands once and sends each server its own list. Commands may vanish for a few seconds while MCP starts.
+  New table `disabled_commands` (schema v33).
 - **2026-12-18, Rewards limited to ranks:** every custom reward has a **Who can buy** row of rank checkboxes, and
   so do Rename, Mute, Shield, Decrypt hint and Gift on their own tabs. None ticked means every rank (as before).
   A member of another rank who presses the button gets a private "only for ..." reply and nothing is charged;
@@ -716,7 +724,7 @@ the MCP admin role (picked under Settings, General by an Administrator). Top tab
 (set rank, upkeep hold, shards), Games (sub tabs: Decrypt the Grid, Glitch Hunt, Energy Surge, Data Heist,
 Recognizer Patrol, Grid Trivia), Events (sub tabs: Calendar, Events, Games, Settings; see Event planner below), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Bot status (the daily thought under MCP's name), Rewards with its own
 Shop, Rename, Mute, Shield, Decrypt hint and Gift tabs (Rename has the filter tester, terms and active renames),
-and General) and Audit (sub tabs: Logs, the audit log with tags, search and 90/180 day retention; AI Usage, Gemini
+Commands (every slash command with an on/off switch, on Everyone and Admin sub tabs) and General) and Audit (sub tabs: Logs, the audit log with tags, search and 90/180 day retention; AI Usage, Gemini
 tokens by day, hour and feature).
 Page addresses didn't change, so old bookmarks still work. Every change is audit-logged with "(via the
 web page)". Times on the page are Pacific. The Dashboard has three columns: Modules (every module,
@@ -833,6 +841,8 @@ doesn't pick up changes).
 | Mute says it needs Mute Members | Give MCP's role Mute Members in Server Settings, Roles. Admins and members above MCP's role can never be muted. |
 | A member is still server muted after their mute ended | They left voice before it ended. MCP unmutes them when they next join voice, or an admin can unmute them by hand. |
 | Shop buttons say "This interaction failed" | The bot was offline when pressed, or the post is from an old version: press Post shop again. |
+| A slash command is missing from the / menu | Is it switched off on Settings, Commands? A change there can take a minute to reach Discord apps; restarting Discord (Ctrl+R on desktop) refreshes the list. If the page says Discord refused the list, MCP retries when it restarts; the log has `Couldn't sync commands` lines. |
+| Commands show up twice | An old copy of MCP's global commands is cached by the Discord app. Restart Discord; MCP clears the global list every time it starts. |
 | Web page "Login failed" | The redirect in the developer portal must be exactly `WEB_BASE_URL/callback`. |
 | `Conflict. The container name "/master-control-program" is already in use` | A container from another compose project has the name. Run `docker rm -f master-control-program` once, then `docker compose up -d --build`. |
 | Scheduled checks happen at the wrong hour | They run on `America/Vancouver`; the image needs tzdata 2026.2 or newer (in `requirements.txt`). |

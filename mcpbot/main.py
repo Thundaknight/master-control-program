@@ -9,7 +9,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from . import aiusage, decrypt, grid
+from . import aiusage, decrypt, grid, slash
 from .common import BotError
 from .db import Database
 from .engine import RankEngine
@@ -52,6 +52,20 @@ class Config:
 
 
 class Tree(app_commands.CommandTree):
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        """Refuse a command that is off on Settings > Commands. Discord drops it from the / menu, but an app that
+        hasn't refreshed yet can still send it."""
+        name = slash.invoked_name(interaction.data if interaction.guild_id else None)
+        off = getattr(self.client, "disabled_commands", {}).get(interaction.guild_id, ())
+        if not name or name not in off:
+            return True
+        if interaction.type is discord.InteractionType.application_command:
+            try:
+                await interaction.response.send_message(f"`/{name}` is turned off on this server.", ephemeral=True)
+            except discord.HTTPException:
+                pass
+        return False
+
     async def on_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError) -> None:
         original = getattr(error, "original", error)
         if isinstance(original, BotError):
@@ -85,14 +99,20 @@ class MasterControlProgram(commands.Bot):
         )
         self.config = config
         self.engine = RankEngine(self)
+        self.disabled_commands: dict[int, set[str]] = {}    # server id -> commands off (Settings > Commands)
+        self._synced_payload: dict[int, list] = {}           # server id -> the command list Discord last got
 
     async def setup_hook(self) -> None:
         self.db = await Database.open(self.config.db_path)
         aiusage.set_recorder(self.db.add_ai_usage)     # Gemini token counts for Audit > AI Usage
         for ext in EXTENSIONS:
             await self.load_extension(ext)
-        synced = await self.tree.sync()
-        log.info("Synced %d commands", len(synced))
+        # Commands are registered per server (guild commands) so each server can turn some off. Clear the
+        # global list once, so old global copies don't show up beside the server's own.
+        try:
+            await self.http.bulk_upsert_global_commands(self.application_id, payload=[])
+        except discord.HTTPException as exc:
+            log.warning("Couldn't clear global commands: %s", exc)
         web_config = WebConfig.from_env()
         if web_config is not None:
             self.web = WebApp(self, web_config)
@@ -114,6 +134,22 @@ class MasterControlProgram(commands.Bot):
             log.info("Created %d default ranks for %s; map them to roles with /mcp rank set", added, guild.id)
         if not await self.db.list_words(guild.id):
             await self.db.seed_words(guild.id, decrypt.load_words())
+        try:
+            await self.sync_commands(guild)
+        except discord.HTTPException as exc:
+            log.warning("Couldn't sync commands for %s: %s", guild.id, exc)
+
+    async def sync_commands(self, guild: discord.Guild) -> int:
+        """Send Discord the server's slash commands, leaving out the ones turned off on Settings > Commands.
+        Skipped when nothing changed since the last send. Returns how many top-level commands the server has."""
+        off = await self.db.disabled_commands(guild.id)
+        self.disabled_commands[guild.id] = off
+        payload = slash.filter_payload([c.to_dict(self.tree) for c in self.tree.get_commands()], off)
+        if self._synced_payload.get(guild.id) != payload:
+            await self.http.bulk_upsert_guild_commands(self.application_id, guild.id, payload=payload)
+            self._synced_payload[guild.id] = payload
+            log.info("Synced %d commands for %s (%d turned off)", len(payload), guild.id, len(off))
+        return len(payload)
 
     async def close(self) -> None:
         if getattr(self, "web", None) is not None:

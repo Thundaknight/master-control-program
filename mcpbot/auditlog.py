@@ -16,7 +16,7 @@ TAGS: dict[str, tuple[str, int, str]] = {
     "ranks": ("Ranks", 180, "Rank changes, rank setup, upkeep holds and settings, syncs and promotion posts"),
     "energy": ("Energy", 180, "Energy and Cipher Shard adjustments, Energy weights and Energy exclusions"),
     "settings": ("Settings", 90, "Game, Telemetry, Welcome, Bot status and Rewards settings, post texts, word "
-                                 "lists and the name filter"),
+                                 "lists, the name filter and slash commands turned on or off"),
     "games": ("Games", 90, "Rounds and spawns started or reopened by hand"),
     "rewards": ("Rewards", 90, "Renames (and name change requests), mutes, shields, gifts, bought hints, custom reward "
                                "requests and the shop post"),
@@ -39,6 +39,7 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"^custom reward", "rewards"),
     (r"reward$|^rename (prices|immune role|ai check)$|^settings changed: reward", "settings"),
     (r"^rename|^name change|^mute$|^shield$|^gift$|hint bought|shop posted|bought", "rewards"),
+    (r"^slash commands", "settings"),
     (r"^settings changed|^post text|^telemetry|^welcome|^sector watch|^status|^name filter|channel|word (added|removed)"
      r"|gemini|thresholds|^(excluded from|included in)", "settings"),
 )
