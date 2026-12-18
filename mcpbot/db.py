@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 30
+SCHEMA_VERSION = 31
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -985,12 +985,18 @@ ALTER TABLE custom_rewards ADD COLUMN fields TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE reward_requests ADD COLUMN answers TEXT NOT NULL DEFAULT '[]';
 """
 
+# v31 (Thunder, 2026-12-18): Gemini writes a fresh line for each rank upgrade post (rankup.py) unless this is off.
+_SCHEMA_V31 = """
+ALTER TABLE settings ADD COLUMN rankup_ai INTEGER NOT NULL DEFAULT 1;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
               18: _SCHEMA_V18, 19: _SCHEMA_V19, 20: _SCHEMA_V20, 21: _SCHEMA_V21,
               22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24, 25: _SCHEMA_V25, 26: _SCHEMA_V26,
-              27: _SCHEMA_V27, 28: _SCHEMA_V28, 29: _SCHEMA_V29, 30: _SCHEMA_V30}
+              27: _SCHEMA_V27, 28: _SCHEMA_V28, 29: _SCHEMA_V29, 30: _SCHEMA_V30,
+              31: _SCHEMA_V31}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1000,6 +1006,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "welcome_template": None,
     "promo_channel_id": None,
     "announce_demotions": 0,
+    "rankup_ai": 1,
     "demotion_floor": 5,
     "upkeep_warning": "off",
     "xp_weights": "{}",

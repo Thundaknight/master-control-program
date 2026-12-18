@@ -8,6 +8,15 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-18, Fun rank-up posts:** rank upgrade posts no longer all say "Program upgrade complete". Gemini
+  writes a fresh, excited Tron-style line for each one (warmer for low ranks, more epic near the top), and is
+  told the last 8 lines so it doesn't repeat itself. Gemini only gets the old and new rank names, the rank
+  number and the server's name, never who ranked up: it writes `{member}` and `{rank}`, which MCP fills in (the
+  mention still doesn't ping, and the rank stays bold). A line with a mention, a link, a missing placeholder or
+  over 220 characters is thrown away. When Gemini is off, not set up or can't answer, MCP picks one of 10
+  built-in lines instead (also never one of the last 8). Turn Gemini off with **Gemini rank-up lines** on
+  Settings, next to **Rank announcements**. The post now goes up a moment after the promotion, while Gemini
+  writes it. Shows as **Rank-up lines** on Audit, AI Usage. Demotion posts are unchanged. Schema v31.
 - **2026-12-18, Gemini tries again when it's busy:** when Gemini answers "busy" or "down" (HTTP 429, 500, 502,
   503 or 504), the connection drops or a call times out, MCP now waits 3 seconds and tries again, then 10 seconds
   and tries once more, before falling back (word list, built-in clue, built-in quips, and so on; the rename check
@@ -493,6 +502,8 @@ For a short overview and quick install, see [README.md](README.md); every comman
 - **Warnings**: with `/mcp config upkeep warnings:dm`, MCP DMs members on Thursday at 09:00 Pacific
   when they're behind the pace for their upkeep.
 - Each member holds exactly one rank role. Role names and colours are read live from Discord.
+- **Upgrade posts** go to the Rank announcements channel. Gemini writes each line when **Gemini rank-up
+  lines** is on (it gets rank names only, never the member), otherwise a built-in line is picked.
 
 ## Telemetry Report
 
