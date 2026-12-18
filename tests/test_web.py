@@ -458,3 +458,20 @@ def test_commands_tab_lists_commands_in_sub_tabs_and_turns_them_off():
         assert await bot.db.disabled_commands(guild.id) == set()
         await client.close()
     run(go())
+
+
+def test_phone_menu_lists_every_section_and_sub_tab():
+    async def go():
+        bot, guild, client, csrf = await client_for()
+        patch_roles(guild)
+        guild.get_role = guild.roles.get
+        page = await (await client.get(f"/s/{guild.id}/ranks")).text()
+        await client.close()
+        menu = page.split('<nav class="mnav"', 1)[1].split("</nav>", 1)[0]
+        assert 'aria-controls="mnav"' in page and ">MCP<" in page
+        assert "Master Control Program" in menu and "Example Server" in menu
+        for key, label, pages in w.NAV:
+            for p in pages or (key,):
+                assert f'href="/s/{guild.id}/{p}"' in menu, p
+        assert f'<a href="/s/{guild.id}/ranks" class="active" aria-current="page">' in menu
+    run(go())
