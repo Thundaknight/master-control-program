@@ -275,12 +275,26 @@ def poll_hours(now: datetime, ends: datetime) -> int:
     return max(1, min(POLL_MAX_HOURS, hours))
 
 
-def suggestions_close(starts_at: datetime, hours: int) -> datetime:
-    return starts_at - timedelta(hours=hours)
+def suggestions_close(starts_at: datetime, amount: int, unit: str = "hours") -> datetime:
+    """When suggestions close and the poll opens: `amount` hours or minutes before the start."""
+    return starts_at - offset(amount, unit)
 
 
-def poll_ends(starts_at: datetime, hours: int) -> datetime:
-    return starts_at - timedelta(hours=hours)
+def poll_ends(starts_at: datetime, amount: int, unit: str = "hours") -> datetime:
+    return starts_at - offset(amount, unit)
+
+
+def _unit(event, key: str) -> str:
+    """An event's unit column (a dict or a database row), hours when missing."""
+    return (event[key] if key in event.keys() else None) or "hours"
+
+
+def event_suggestions_close(event, starts_at: datetime) -> datetime:
+    return suggestions_close(starts_at, event["suggest_close_hours"], _unit(event, "suggest_close_unit"))
+
+
+def event_poll_ends(event, starts_at: datetime) -> datetime:
+    return poll_ends(starts_at, event["poll_end_hours"], _unit(event, "poll_end_unit"))
 
 
 # ---- the page ------------------------------------------------------------------------------------------------------
@@ -324,8 +338,12 @@ def check_event(fields: Mapping) -> list[str]:
     if not 1 <= int(fields.get("length_minutes") or 0) <= 24 * 60:
         out.append("The length must be between 1 minute and 24 hours.")
     amount = int(fields.get("signup_open_amount") or 0)
-    hours = amount * (24 if fields.get("signup_open_unit", "days") == "days" else 1)
-    if fields.get("poll_enabled") and amount and hours <= int(fields.get("suggest_close_hours") or 0):
+    opens = amount * (24 * 60 if fields.get("signup_open_unit", "days") == "days" else 60)
+    close = offset(int(fields.get("suggest_close_hours") or 0), fields.get("suggest_close_unit") or "hours")
+    ends = offset(int(fields.get("poll_end_hours") or 0), fields.get("poll_end_unit") or "hours")
+    if fields.get("poll_enabled") and amount and opens <= close.total_seconds() / 60:
         out.append("Suggestions would close before the signup opens. Open the signup earlier or close suggestions "
                    "later.")
+    if fields.get("poll_enabled") and close <= ends:
+        out.append("The poll would end before it opens. Close suggestions earlier than the poll ends.")
     return out

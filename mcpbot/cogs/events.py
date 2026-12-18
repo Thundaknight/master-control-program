@@ -82,7 +82,7 @@ def signup_embed(guild, event, date_row, signups, texts) -> discord.Embed:
 
 
 def suggest_embed(guild, event, date_row, suggestions, remembered, texts) -> discord.Embed:
-    closes = rules.suggestions_close(rules.date_start(date_row), event["suggest_close_hours"])
+    closes = rules.event_suggestions_close(event, rules.date_start(date_row))
     lines = rules.suggestion_lines(suggestions)
     values = {**base_values(guild, event, date_row), "closes": ts(closes, "R"),
               "suggestions": "\n".join(lines) or "Nothing yet.",
@@ -279,15 +279,15 @@ class Events(commands.Cog):
         if event["poll_enabled"] and opened:
             row = await db.get_event_date(row["id"])
             if not row["suggest_message_id"] and not row["poll_message_id"] and \
-                    now < rules.suggestions_close(start, event["suggest_close_hours"]):
+                    now < rules.event_suggestions_close(event, start):
                 await self.post_suggestions(guild, event, row, now)
             row = await db.get_event_date(row["id"])
             if not row["poll_message_id"] and not row["poll_closed"] and \
-                    now >= rules.suggestions_close(start, event["suggest_close_hours"]):
+                    now >= rules.event_suggestions_close(event, start):
                 await self.open_poll(guild, event, row, settings, now)
             row = await db.get_event_date(row["id"])
             if row["poll_message_id"] and not row["poll_closed"] and \
-                    now >= rules.poll_ends(start, event["poll_end_hours"]):
+                    now >= rules.event_poll_ends(event, start):
                 await self.close_poll(guild, event, row, now)
         row = await db.get_event_date(row["id"])
         await self.send_reminders(guild, event, row, settings, now)
@@ -490,7 +490,7 @@ class Events(commands.Cog):
             await self.refresh_posts(guild, event, row)
             return
         poll = discord.Poll(question=poll_question(guild, event, row, texts),
-                            duration=timedelta(hours=rules.poll_hours(now, rules.poll_ends(start, event["poll_end_hours"]))))
+                            duration=timedelta(hours=rules.poll_hours(now, rules.event_poll_ends(event, start))))
         for o in options:
             poll.add_answer(text=o.name)
         message = await self.send(channel, poll=poll, allowed_mentions=NO_PINGS)
