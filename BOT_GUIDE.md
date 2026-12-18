@@ -8,6 +8,18 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-18, event planner:** a new top tab **Events** with sub tabs **Calendar**, **Events** and
+  **Settings**. Each event has a planning channel and a voice channel, and each date of it becomes a Discord
+  scheduled event in that voice channel. Per event, under **Options**: a signup post (MCP's **Sign up** button
+  and Discord's **Interested** click both count), any number of reminders (**+ Add reminder**: hours or
+  minutes before; a **Final** reminder tags only those signed up and has **Delay 15 min** and **Delay 30 min**
+  buttons), a game poll (**+ Add poll**: a suggestions post, then a Discord poll, with remembered games added
+  first), auto start when someone signed up is in the voice channel within 30 minutes either side of the
+  start, cancel if nobody shows, and an attendance reward (built for later, off). Events repeat one time,
+  daily, weekly (the default), every 2 weeks, monthly by weekday or monthly by date. Every post has an
+  **Edit text** box. The bot needs **Create Events** (or **Manage Events**) and **Create Polls**, see Setup.
+  No new commands. Schema v22.
+
 - **2026-12-17, random glitch count:** the Glitch Hunt page now has **Fewest glitches a day** (was "Glitches a
   day", and can now be 0) and **Most glitches a day**. Each glitch day gets a random number from the fewest to
   the most, so fewest 0 and most 3 gives 0 to 3 glitches. A most of 0, or any most below the fewest, means
@@ -512,13 +524,36 @@ the game channel otherwise. Every number below is a setting on its page under **
   24 hours.
 - Renames, mutes, shields and gifts are announced in the announcement channel (if set) and audit-logged.
 
+## Event planner
+
+- **Events, Events** lists every event; **New event** opens a blank one that starts from Events, Settings.
+  The event page has an **Event** tab (name, description, planning channel, voice channel, first date and
+  start time in Pacific time, length, repeat, ping role) and an **Options** tab (the switches, the reminders
+  list and the game poll). Beside it, a preview of every post with an **Edit text** box.
+- MCP sets up one date at a time: within a minute of saving it makes the Discord event and posts the signup
+  (and the suggestions post when the event has a poll), pinging the event's role. When a date finishes, the
+  next one is set up. Discord doesn't let bots add people to an event, so MCP keeps its own signup list:
+  pressing **Sign up** and clicking **Interested** on the Discord event both put a member on it.
+- Reminders post in the planning channel with no ping. A **Final** reminder tags those signed up and has two
+  delay buttons (lengths and who may press them in Events, Settings). One delay per date.
+- **Game poll:** members suggest up to 3 games each until suggestions close; then a Discord poll opens with
+  remembered games first (games that won the set number of polls), then the most suggested, up to 10
+  answers. When the poll ends the winner is posted and counted as a play. Events, Settings, **Game memory**
+  can rename, merge or forget games.
+- **Auto start:** Discord never starts a voice event by itself. MCP starts it when someone signed up is in
+  the voice channel inside the window (30 minutes either side by default, from the delayed time). If the
+  window passes with nobody, the date is cancelled (or left to finish, with cancel off). Discord ends a live
+  event a few minutes after the voice channel empties; MCP then marks the date done.
+- The page's **This date** panel shows who signed up, the timeline, and buttons to repost the signup, start
+  now, delay, skip or cancel the date, or end it. The **Calendar** shows each month with a card on hover.
+
 ## Admin web page
 
 At your `WEB_BASE_URL` (for example `https://bot.example.com`), log in with Discord. Members with **Administrator** get in, and so does
 the MCP admin role (picked under Settings, General by an Administrator). Top tabs: Dashboard, Stats
 (sub tabs: Overview, Messages, Voice, Media, Emoji, Channels, Members; see below), Members
 (set rank, upkeep hold, shards), Games (sub tabs: Decrypt the Grid, Glitch Hunt, Energy Surge, Data Heist,
-Recognizer Patrol, Grid Trivia), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Bot status (the daily thought under MCP's name), Rewards with its own
+Recognizer Patrol, Grid Trivia), Events (sub tabs: Calendar, Events, Settings; see Event planner below), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Bot status (the daily thought under MCP's name), Rewards with its own
 Shop, Rename, Mute, Shield, Decrypt hint and Gift tabs (Rename has the filter tester, terms and active renames),
 and General) and Audit log.
 Page addresses didn't change, so old bookmarks still work. Every change is audit-logged with "(via the
@@ -548,7 +583,9 @@ the voice stays the Telemetry report already logs. Export CSV downloads every ta
    Roles**, **Manage Nicknames**, **Mute Members** (for the Mute reward), **View Channels**, **Send
    Messages**, **Embed Links** and **Read Message History**. A bot invited before the Rewards shop needs
    Mute Members added to its role in Server Settings, Roles. For temporary game channels, also give the
-   MCP role **Manage Channels** in the category you pick (on the category's permissions is enough).
+   MCP role **Manage Channels** in the category you pick (on the category's permissions is enough). For the
+   event planner, also **Create Events** (or **Manage Events**) and **Create Polls**, and the MCP role needs
+   **View Channel** and **Connect** on each event's voice channel.
 4. In Server Settings → Roles, drag the MCP role **above every rank role**.
 
 ### Admin web page and Gemini
@@ -612,6 +649,9 @@ doesn't pick up changes).
 | Decrypt words always come from the word list | Is **Gemini words** on (Decrypt the Grid page)? The Plays view's **From** column says where each round's word came from. "Word list" every day means Gemini wasn't reached or its answers didn't pass the checks: check `GEMINI_API_KEY` and the log for `Decrypt word:` and `Decrypt the Grid: no usable word` lines. |
 | Grid Trivia questions always come from the built-in list | The page's Recent rounds table says where each round's questions came from. "Built-in" means Gemini wasn't reached or its answer wasn't usable: check `GEMINI_API_KEY` and the log for `Grid Trivia:` lines. |
 | No Telemetry post | `/mcp report test`. A day with no activity posts nothing. Is the channel set and can MCP post there? |
+| An event's Discord event isn't made | MCP needs **Create Events** or **Manage Events**, and View Channel and Connect on the voice channel. A date less than a minute away gets no Discord event. The log has `Events: couldn't create` lines. |
+| The event poll never appears | MCP needs **Create Polls** in the planning channel. A poll needs at least 2 games; with one, it's posted as the winner straight away. |
+| An event didn't start by itself | Auto start needs someone who signed up (button or Interested) in the event's voice channel inside the window. |
 | Decrypt the Grid button says "closed" or is greyed out | That round ended; the newest post has the live button. |
 | Yesterday's Decrypt post is still there | MCP deletes it when the next round posts. A "Grid decrypted" post from before 2026-12-16 wasn't saved: delete it by hand. Otherwise check the log for `couldn't delete round` lines. |
 | No thought under MCP's name | Settings, Bot status: is Daily thought on? Discord only shows it while MCP is online, and the member list can take a minute to update. A thought from the built-in list every day means Gemini wasn't reached: check `GEMINI_API_KEY` and the log for `Status:` lines. |

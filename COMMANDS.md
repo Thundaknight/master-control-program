@@ -1,6 +1,6 @@
 # Master Control Program commands
 
-_Last updated: 2026-12-16_
+_Last updated: 2026-12-18_
 
 Admin commands need Discord **Administrator** or the role set with `/mcp config adminrole`. Every
 admin change is written to the audit log (and the audit channel, when one is set). Replies are private.
@@ -15,6 +15,9 @@ admin change is written to the audit log (and the audit channel, when one is set
 | `/unrename` | Spend Cipher Shards (default 10) to undo the rename someone gave you. |
 | `/recognizer optout` | Keep your messages out of the Recognizer Patrol quiz. |
 | `/recognizer optin` | Let Recognizer Patrol quote your old messages again. |
+
+Events have no commands either: members press **Sign up** (or Interested on the Discord event),
+**Suggest a game** and the delay buttons on the event's posts, and admins run events from the Events tab.
 
 The games have no commands: press the buttons on their posts. **Transmit guess** for Decrypt the Grid,
 **Capture** for a Glitch Hunt glitch, **Add Ciphers** on the Data Heist vault, and the author menu on a

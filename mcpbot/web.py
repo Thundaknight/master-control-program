@@ -40,7 +40,7 @@ from . import glitch as glitch_rules
 from . import heist as heist_rules
 from . import surge as surge_rules
 from . import trivia as trivia_rules
-from . import grid, namefilter, posttext, thoughts, webstats
+from . import grid, namefilter, posttext, thoughts, webevents, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
                      rank_role_name, render_welcome)
 from .cogs.decrypt import round_embed
@@ -79,12 +79,14 @@ TABS = (("dashboard", "Dashboard"), ("stats", "Overview"), ("stats_messages", "M
         ("ranks", "Ranks"), ("members", "Members"), ("activity", "Energy"),
         ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("glitch", "Glitch Hunt"), ("surge", "Energy Surge"),
         ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("welcome", "Welcome"), ("status", "Bot status"), ("rewards", "Rewards"),
-        ("settings", "General"), ("audit", "Audit log"))
+        ("settings", "General"), ("audit", "Audit log"),
+        ("events_calendar", "Calendar"), ("events", "Events"), ("events_settings", "Settings"))
 # The top bar: (key, label, pages under it). A group's link opens its first page, which shows a sub tab bar.
 NAV = (("dashboard", "Dashboard", ()),
        ("stats", "Stats", ("stats", "stats_messages", "stats_voice", "stats_media", "stats_emoji", "stats_channels",
                            "stats_members")),
        ("members", "Members", ()), ("games", "Games", ("game", "glitch", "surge", "heist", "recognizer", "trivia")),
+       ("events", "Events", ("events_calendar", "events", "events_settings")),
        ("config", "Settings", ("ranks", "activity", "telemetry", "welcome", "status", "rewards", "settings")),
        ("audit", "Audit log", ()))
 
@@ -461,6 +463,8 @@ document.querySelectorAll('table.sortable th[data-type]').forEach(function(th){
   });
 });
 """
+CSS += webevents.CSS    # the Events tab (Calendar, Events, Settings)
+JS += webevents.JS
 
 
 def table(table_id: str, headers: list[tuple], rows: list[list[tuple[str, Any]]],
@@ -1148,6 +1152,13 @@ class WebApp:
             web.post("/s/{sid}/run", self.run_action),
             web.post("/s/{sid}/posttext", self.save_posttext),
             web.post("/s/{sid}/posttext/preview", self.preview_posttext),
+            web.post("/s/{sid}/events/save", self.events_save),
+            web.post("/s/{sid}/events/action", self.events_action),
+            web.post("/s/{sid}/events/delete", self.events_delete),
+            web.post("/s/{sid}/events/settings", self.events_settings_save),
+            web.post("/s/{sid}/events/game", self.events_game),
+            web.post("/s/{sid}/events/posttext", self.events_posttext),
+            web.post("/s/{sid}/events/posttext/preview", self.events_posttext_preview),
         ])
         self.runner: Optional[web.AppRunner] = None
 
@@ -1330,7 +1341,8 @@ class WebApp:
                 since = date.fromisoformat(first[:10])
                 sub = (f'<div class="subrow">{sub}'
                        + qtip(f"Stats counted since {since:%b} {since.day}, {since.year}.", down=True) + "</div>")
-        parts = [] if name == "dashboard" else [sub] if name.startswith("stats") else [sub + "<h1>{title}</h1>"]
+        bare = name.startswith("stats") or name.startswith("events")    # these pages carry their own headings
+        parts = [] if name == "dashboard" else [sub] if bare else [sub + "<h1>{title}</h1>"]
         if request.query.get("msg"):
             parts.append(f'<div class="box">{e(request.query["msg"])}</div>')
         if request.query.get("err"):
@@ -2161,6 +2173,24 @@ class WebApp:
         return (self.settings_form(server, "settings", settings, csrf, member)
                 + '<p class="muted">The bot token, Discord login secret and Gemini key are set in the container\'s '
                   'environment, never here.</p>')
+
+    # ---- Events (webevents.py) ----
+    async def tab_events_calendar(self, server, member, csrf, request) -> str:
+        return await webevents.calendar_page(self, server, request)
+
+    async def tab_events(self, server, member, csrf, request) -> str:
+        return await webevents.events_page(self, server, csrf, request)
+
+    async def tab_events_settings(self, server, member, csrf, request) -> str:
+        return await webevents.settings_page(self, server, csrf, request)
+
+    async def events_save(self, request): return await webevents.save_event(self, request)
+    async def events_action(self, request): return await webevents.event_action(self, request)
+    async def events_delete(self, request): return await webevents.delete_event(self, request)
+    async def events_settings_save(self, request): return await webevents.save_settings(self, request)
+    async def events_game(self, request): return await webevents.game_action(self, request)
+    async def events_posttext(self, request): return await webevents.save_posttext(self, request)
+    async def events_posttext_preview(self, request): return await webevents.preview_posttext(self, request)
 
     async def tab_audit(self, server, member, csrf, request) -> str:
         try:
