@@ -8,6 +8,14 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-18, Gemini tries again when it's busy:** when Gemini answers "busy" or "down" (HTTP 429, 500, 502,
+  503 or 504), the connection drops or a call times out, MCP now waits 3 seconds and tries again, then 10 seconds
+  and tries once more, before falling back (word list, built-in clue, built-in quips, and so on; the rename check
+  still lets a name through that the word filter passed). Before, one busy answer meant the fallback straight away,
+  which is why a Decrypt round could get a word-list word on a day Gemini was overloaded for a moment. Other
+  errors (a bad key, a refused request) aren't retried. Each try counts as its own call on Audit, AI Usage, and
+  the log says which try failed (`Gemini answered HTTP 503 (try 1)`). Also fixed: a round's start time is now
+  the time it was due, not the moment the post went up after Gemini answered.
 - **2026-12-18, Upload security check:** custom reward uploads only accept images, sounds and video. Each file
   must have an allowed extension (PNG, JPG, GIF, WebP; MP3, WAV, OGG, Opus, FLAC, M4A, AAC; MP4, M4V, MOV, WebM,
   MKV, AVI), Discord must report the same kind, and MCP reads the file's first bytes to make sure it really is one
@@ -781,7 +789,7 @@ doesn't pick up changes).
 | Voice time isn't counting | Voice Energy needs two people in the channel, unmuted and undeafened, not in the AFK channel or an excluded channel. |
 | Stats tab is empty or starts recently | Stats are counted from the day the Stats version was installed; nothing earlier exists. |
 | Emoji or reactions don't show up on Stats | Message Content Intent must be on for emoji in messages; reactions need nothing extra. Excluded channels are left out. |
-| Decrypt words always come from the word list | Is **Gemini words** on (Decrypt the Grid page)? The Plays view's **From** column says where each round's word came from. "Word list" every day means Gemini wasn't reached or its answers didn't pass the checks: check `GEMINI_API_KEY` and the log for `Decrypt word:` and `Decrypt the Grid: no usable word` lines. |
+| Decrypt words always come from the word list | Is **Gemini words** on (Decrypt the Grid page)? The Plays view's **From** column says where each round's word came from. "Word list" every day means Gemini wasn't reached or its answers didn't pass the checks: check `GEMINI_API_KEY` and the log for `Decrypt word:` and `Decrypt the Grid: no usable word` lines. `HTTP 503` (or 429) three times in a row means Gemini was overloaded or over its quota for a while; that clears on its own. |
 | Grid Trivia questions always come from the built-in list | The page's Recent rounds table says where each round's questions came from. "Built-in" means Gemini wasn't reached or its answer wasn't usable: check `GEMINI_API_KEY` and the log for `Grid Trivia:` lines. |
 | No Telemetry post | `/mcp report test`. A day with no activity posts nothing. Is the channel set and can MCP post there? |
 | An event's Discord event isn't made | MCP needs **Create Events** or **Manage Events**, and View Channel and Connect on the voice channel. A date less than a minute away gets no Discord event. The log has `Events: couldn't create` lines. |
@@ -790,7 +798,7 @@ doesn't pick up changes).
 | Decrypt the Grid button says "closed" or is greyed out | That round ended; the newest post has the live button. |
 | Yesterday's Decrypt post is still there | MCP deletes it when the next round posts. A "Grid decrypted" post from before 2026-12-16 wasn't saved: delete it by hand. Otherwise check the log for `couldn't delete round` lines. |
 | No thought under MCP's name | Settings, Bot status: is Daily thought on? Discord only shows it while MCP is online, and the member list can take a minute to update. A thought from the built-in list every day means Gemini wasn't reached: check `GEMINI_API_KEY` and the log for `Status:` lines. |
-| Audit, AI Usage is empty | It counts Gemini calls from the day this version was installed. With no `GEMINI_API_KEY` MCP makes no calls (the page says so). Failed calls count as calls with no tokens; the log shows why (`Gemini answered HTTP ...`). |
+| Audit, AI Usage is empty | It counts Gemini calls from the day this version was installed. With no `GEMINI_API_KEY` MCP makes no calls (the page says so). Failed calls count as calls with no tokens; the log shows why (`Gemini answered HTTP ...`). A busy answer is tried up to three times, and each try counts. |
 | Old Decrypt hints didn't disappear | MCP deletes only the hints it saved. If a hint was posted but couldn't be saved (rare), delete it by hand. |
 | No glitch, surge, vault or quiz appears | Is it turned on under **Games**, and is its channel (or the game channel) set? Each page has a button to start it now. Glitch times are drawn at the start of the day, so turning it on mid-day only uses times still left. |
 | Recognizer Patrol says no message was found | It needs channels the member role can see with messages at least 30 days old, and MCP needs Read Message History there. Lower the age on its page if the server is new. |

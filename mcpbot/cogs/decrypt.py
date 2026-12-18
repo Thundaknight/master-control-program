@@ -344,7 +344,8 @@ class Decrypt(commands.Cog):
                 return "The word list is empty."
             word, clue = picked
             round_id = await db.create_round(guild.id, today.isoformat(), word, source, slot=slot, ends_at=iso(ends),
-                                             hint_minutes=hint_minutes, reward_pct=pct)
+                                             hint_minutes=hint_minutes, reward_pct=pct,
+                                             started_at=iso(now))
             if round_id is None:
                 return "That round has already started."
             await db.mark_word_used(guild.id, word, today.isoformat())

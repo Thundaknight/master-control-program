@@ -65,13 +65,17 @@ class FakeResp:
 
 
 class FakeSession:
-    def __init__(self, status, data):
-        self.resp = FakeResp(status, data)
+    """Answers each post with the next (status, data); the last one repeats."""
+    def __init__(self, status, data, *more):
+        self.replies = [(status, data), *more]
         self.headers = None
+        self.posts = 0
 
     def post(self, url, json=None, headers=None):
         self.headers = headers
-        return self.resp
+        status, data = self.replies[min(self.posts, len(self.replies) - 1)]
+        self.posts += 1
+        return FakeResp(status, data)
 
 
 def test_gemini_text_logs_usage_and_failures(monkeypatch):
@@ -89,7 +93,7 @@ def test_gemini_text_logs_usage_and_failures(monkeypatch):
         aiusage.set_recorder(recorder)
         try:
             ok = await telemetry.gemini_text("p", session=FakeSession(200, reply), label="Grid Trivia")
-            bad = await telemetry.gemini_text("p", session=FakeSession(429, {}), label="Rename check")
+            bad = await telemetry.gemini_text("p", session=FakeSession(400, {}), label="Rename check")
         finally:
             aiusage.set_recorder(None)
         return ok, bad
@@ -99,6 +103,34 @@ def test_gemini_text_logs_usage_and_failures(monkeypatch):
     assert seen[0] == {"feature": "Grid Trivia", "model": "gemini-test", "ok": True, "prompt_tokens": 40,
                        "output_tokens": 2, "thoughts_tokens": 0, "total_tokens": 42}
     assert seen[1]["feature"] == "Rename check" and seen[1]["ok"] is False
+
+
+def test_gemini_text_tries_again_when_gemini_is_busy(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    reply = {"candidates": [{"content": {"parts": [{"text": "word"}]}}]}
+    seen = []
+
+    async def recorder(**row):
+        seen.append(row["ok"])
+
+    async def go():
+        aiusage.set_recorder(recorder)
+        try:
+            busy = FakeSession(503, {}, (503, {}), (200, reply))
+            ok = await telemetry.gemini_text("p", session=busy, label="Decrypt word", retry_delays=(0, 0))
+            down = FakeSession(503, {})
+            gone = await telemetry.gemini_text("p", session=down, label="Decrypt word", retry_delays=(0, 0))
+            refused = FakeSession(400, {}, (200, reply))
+            bad = await telemetry.gemini_text("p", session=refused, label="Rename check", retry_delays=(0, 0))
+        finally:
+            aiusage.set_recorder(None)
+        return ok, busy.posts, gone, down.posts, bad, refused.posts
+
+    ok, busy_posts, gone, down_posts, bad, refused_posts = run(go())
+    assert ok == "word" and busy_posts == 3          # two 503s, then the word
+    assert gone is None and down_posts == 3          # three tries, then the word list takes over
+    assert bad is None and refused_posts == 1        # a 400 won't fix itself: no second try
+    assert seen == [False, False, True, False, False, False, False]
 
 
 def test_database_sums_by_pacific_day_hour_and_feature():
