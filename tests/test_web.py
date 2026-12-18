@@ -119,6 +119,9 @@ def test_tabs_render_and_saving_needs_csrf():
         resp = await client.get(f"/s/{guild.id}/trivia")
         page = await resp.text()
         assert "Days: Mon, Fri" in page and 'name="trivia_days_4" value="1" checked' in page
+        # On/off settings are toggle switches; multi-pick boxes like the weekdays stay plain checkboxes.
+        assert '<label class="switch"><input type="checkbox" name="trivia_enabled" value="1" checked> On</label>' in page
+        assert '<label><input type="checkbox" name="trivia_days_4"' in page
         resp = await client.post(f"/s/{guild.id}/save/trivia", data={**trivia, "trivia_days_0": "", "trivia_days_4": ""},
                                  allow_redirects=False)
         assert "No%20days" in resp.headers["Location"]

@@ -234,6 +234,13 @@ select:focus,input:focus,textarea:focus{border-color:var(--accent);outline:none;
 input[type=number]{width:110px} select,input.text{min-width:240px} .field select,.field input.text{min-width:0;width:100%;max-width:420px} input.search{width:100%;max-width:320px;margin:4px 0 8px}
 textarea{width:100%;min-height:220px;padding:12px;line-height:1.5;resize:vertical}
 input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent)}
+.switch{display:inline-flex;align-items:center;gap:8px;font-weight:600;margin-right:12px;cursor:pointer;color:var(--sub)} .switch:has(input:checked){color:var(--ink)}
+.switch input[type=checkbox]{appearance:none;-webkit-appearance:none;position:relative;flex:none;width:42px;height:24px;margin:0;border-radius:12px;background:var(--field);border:1px solid var(--edge);box-shadow:inset 0 2px 4px rgba(0,0,0,.5);cursor:pointer;transition:background .15s,border-color .15s}
+.switch input[type=checkbox]::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#5A616C;box-shadow:0 1px 3px rgba(0,0,0,.5);transition:transform .15s,background .15s}
+.switch input[type=checkbox]:checked{background:var(--metal);border-color:#C9D0D9;box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 0 8px var(--glow)}
+.switch input[type=checkbox]:checked::after{transform:translateX(18px);background:#0B0C0E}
+.switch input[type=checkbox]:focus-visible{outline:none;box-shadow:0 0 0 3px var(--glow)}
+@media (prefers-reduced-motion:reduce){.switch input[type=checkbox],.switch input[type=checkbox]::after{transition:none}}
 details.kinds{position:relative;display:inline-block;margin:0;min-width:240px;max-width:100%;text-align:left}
 details.kinds summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--edge);background:var(--field);color:var(--ink);box-shadow:inset 0 2px 4px rgba(0,0,0,.4)}
 details.kinds summary::-webkit-details-marker{display:none} details.kinds summary::after{content:"▾";color:var(--muted)}
@@ -540,6 +547,12 @@ def select(name: str, options: list[tuple[Any, str]], current: Any, blank: Optio
 
 def checkbox(name: str, value, label: str) -> str:
     return f'<label><input type="checkbox" name="{e(name)}" value="1"{" checked" if value else ""}> {e(label)}</label>'
+
+
+def toggle(name: str, value, label: str = "On") -> str:
+    """An on/off switch: a checkbox drawn as the chrome toggle the Events pages use. Posts 1 when on."""
+    return (f'<label class="switch"><input type="checkbox" name="{e(name)}" value="1"{" checked" if value else ""}> '
+            f'{e(label)}</label>')
 
 
 def number(name: str, value, low: int = 0, high: int = 100000) -> str:
@@ -1028,7 +1041,7 @@ def control(guild, key: str, kind: str, value) -> str:
     if kind == "role":
         return select(key, roles(guild), value, "none")
     if kind == "bool":
-        return checkbox(key, value, "On")
+        return toggle(key, value)
     if kind == "days":
         picked = trivia_rules.parse_days(value)
         return ('<span class="days">' + " ".join(checkbox(f"{key}_{i}", i in picked, name)

@@ -8,6 +8,10 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-18, on/off toggles:** every on/off setting on the admin pages (the "On" boxes on Settings, Games
+  and Rewards tabs) is now the chrome toggle switch the Events pages use, instead of a tick box. Lists where
+  you pick several (weekdays, sector watch counts) and the Bot status "Forever" box stay tick boxes. Saving
+  works the same.
 - **2026-12-18, event planner:** a new top tab **Events** with sub tabs **Calendar**, **Events** and
   **Settings**. Each event has a planning channel and a voice channel, and each date of it becomes a Discord
   scheduled event in that voice channel. Per event, under **Options**: a signup post (MCP's **Sign up** button
