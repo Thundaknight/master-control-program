@@ -16,7 +16,7 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-SCHEMA_VERSION = 24
+SCHEMA_VERSION = 25
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -832,11 +832,60 @@ ALTER TABLE settings ADD COLUMN event_suggest_unit TEXT NOT NULL DEFAULT 'hours'
 ALTER TABLE settings ADD COLUMN event_poll_unit TEXT NOT NULL DEFAULT 'hours';
 """
 
+# v25: Decrypt the Grid can run several rounds a day (Thunder, 2026-12-18). decrypt_times is the day's round times,
+# Pacific "HH:MM" separated by spaces, a "-" in front of one that is switched off. A round is now one per day AND slot
+# (its start time), so the table is rebuilt to swap UNIQUE (server_id, day) for UNIQUE (server_id, day, slot); old
+# rounds get slot 12:00. ends_at is when the next round is due (NULL on old rounds: noon the next day), hint_minutes
+# the round's hint times in minutes after the start (NULL: 2, 4, 6 and 10 hours) and reward_pct the share of a win's
+# Cipher Shards and Energy it pays (decrypt_extra_pct from the day's second round on). streak_needs says whether any
+# round or every round of a day has to be solved for the Cipher Streak.
+_SCHEMA_V25 = """
+CREATE TABLE word_rounds_v25 (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id         INTEGER NOT NULL,
+    day               TEXT    NOT NULL,
+    slot              TEXT    NOT NULL DEFAULT '12:00',
+    word              TEXT    NOT NULL,
+    channel_id        INTEGER,
+    message_id        INTEGER,
+    started_at        TEXT    NOT NULL,
+    ends_at           TEXT,
+    hint_minutes      TEXT,
+    reward_pct        INTEGER NOT NULL DEFAULT 100,
+    hints_revealed    INTEGER NOT NULL DEFAULT 0,
+    clue              TEXT,
+    guesses           INTEGER NOT NULL DEFAULT 0,
+    winner_id         INTEGER,
+    solved_at         TEXT,
+    shards_awarded    INTEGER,
+    closed            INTEGER NOT NULL DEFAULT 0,
+    hint_message_ids  TEXT,
+    winner_guesses    INTEGER,
+    winner_message_id INTEGER,
+    word_source       TEXT,
+    winner_channel_id INTEGER,
+    UNIQUE (server_id, day, slot)
+);
+INSERT INTO word_rounds_v25 (id, server_id, day, slot, word, channel_id, message_id, started_at, hints_revealed, clue,
+                             guesses, winner_id, solved_at, shards_awarded, closed, hint_message_ids, winner_guesses,
+                             winner_message_id, word_source, winner_channel_id)
+    SELECT id, server_id, day, '12:00', word, channel_id, message_id, started_at, hints_revealed, clue, guesses,
+           winner_id, solved_at, shards_awarded, closed, hint_message_ids, winner_guesses, winner_message_id,
+           word_source, winner_channel_id FROM word_rounds;
+DROP TABLE word_rounds;
+ALTER TABLE word_rounds_v25 RENAME TO word_rounds;
+CREATE INDEX idx_word_rounds_server_day ON word_rounds (server_id, day);
+ALTER TABLE settings ADD COLUMN decrypt_times TEXT NOT NULL DEFAULT '12:00';
+ALTER TABLE settings ADD COLUMN decrypt_hint_mode TEXT NOT NULL DEFAULT 'spread';
+ALTER TABLE settings ADD COLUMN decrypt_extra_pct INTEGER NOT NULL DEFAULT 50;
+ALTER TABLE settings ADD COLUMN streak_needs TEXT NOT NULL DEFAULT 'any';
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
               18: _SCHEMA_V18, 19: _SCHEMA_V19, 20: _SCHEMA_V20, 21: _SCHEMA_V21,
-              22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24}
+              22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24, 25: _SCHEMA_V25}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -863,6 +912,9 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "decrypt_late_shards": 1,
     "decrypt_late_energy_pct": 50,
     "decrypt_late_win": 1,
+    "decrypt_times": "12:00",
+    "decrypt_hint_mode": "spread",
+    "decrypt_extra_pct": 50,
     "game_channel_id": None,
     "rename_enabled": 0,
     "rename_channel_id": None,
@@ -916,6 +968,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "recognizer_min_age_days": 30,
     "streak_enabled": 0,
     "streak_reward": 10,
+    "streak_needs": "any",
     "trivia_enabled": 0,
     "trivia_channel_id": None,
     "trivia_category_id": None,
@@ -1376,12 +1429,16 @@ class Database:
     async def mark_word_used(self, server_id: int, word: str, day: str) -> None:
         await self._run("UPDATE word_list SET last_used = ? WHERE server_id = ? AND word = ?", (day, server_id, word))
 
-    async def create_round(self, server_id: int, day: str, word: str, source: Optional[str] = None) -> Optional[int]:
-        """Start today's round. Returns its id, or None when today already has one. `source` is "gemini" or "list"."""
+    async def create_round(self, server_id: int, day: str, word: str, source: Optional[str] = None,
+                           slot: str = "12:00", ends_at: Optional[str] = None, hint_minutes: Optional[str] = None,
+                           reward_pct: int = 100) -> Optional[int]:
+        """Start a round. Returns its id, or None when this day already has a round at this slot (its start time,
+        "HH:MM" Pacific). `source` is "gemini" or "list"; `ends_at` is when the next round is due, `hint_minutes` the
+        hint times after the start, `reward_pct` the share of a win's reward it pays."""
         cur = await self.conn.execute(
-            "INSERT INTO word_rounds (server_id, day, word, started_at, word_source) VALUES (?, ?, ?, ?, ?) "
-            "ON CONFLICT DO NOTHING",
-            (server_id, day, word, now(), source),
+            "INSERT INTO word_rounds (server_id, day, slot, word, started_at, word_source, ends_at, hint_minutes, "
+            "reward_pct) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            (server_id, day, slot, word, now(), source, ends_at, hint_minutes, reward_pct),
         )
         await self.conn.commit()
         return cur.lastrowid if cur.rowcount else None
@@ -1396,21 +1453,34 @@ class Database:
         return await self._one("SELECT * FROM word_rounds WHERE id = ?", (round_id,))
 
     async def round_for_day(self, server_id: int, day: str) -> Optional[aiosqlite.Row]:
-        return await self._one("SELECT * FROM word_rounds WHERE server_id = ? AND day = ?", (server_id, day))
+        """The day's latest round (the only one when there's one round a day)."""
+        return await self._one("SELECT * FROM word_rounds WHERE server_id = ? AND day = ? ORDER BY id DESC LIMIT 1",
+                               (server_id, day))
+
+    async def round_at(self, server_id: int, day: str, slot: str) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM word_rounds WHERE server_id = ? AND day = ? AND slot = ?",
+                               (server_id, day, slot))
+
+    async def latest_round(self, server_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM word_rounds WHERE server_id = ? ORDER BY id DESC LIMIT 1", (server_id,))
+
+    async def rounds_on_day(self, server_id: int, day: str) -> int:
+        row = await self._one("SELECT COUNT(*) AS n FROM word_rounds WHERE server_id = ? AND day = ?", (server_id, day))
+        return row["n"]
 
     async def open_rounds(self) -> list[aiosqlite.Row]:
         return await self._all("SELECT * FROM word_rounds WHERE closed = 0 ORDER BY id")
 
-    async def rounds_with_posts(self, server_id: int, before_day: str) -> list[aiosqlite.Row]:
-        """Rounds before this day whose round post or winner post is still up."""
+    async def rounds_with_posts(self, server_id: int) -> list[aiosqlite.Row]:
+        """Rounds whose round post or winner post is still up (called before the next round is made)."""
         return await self._all(
-            "SELECT * FROM word_rounds WHERE server_id = ? AND day < ? "
-            "AND (message_id IS NOT NULL OR winner_message_id IS NOT NULL) ORDER BY day", (server_id, before_day)
+            "SELECT * FROM word_rounds WHERE server_id = ? "
+            "AND (message_id IS NOT NULL OR winner_message_id IS NOT NULL) ORDER BY id", (server_id,)
         )
 
     async def recent_rounds(self, server_id: int, limit: int = 30) -> list[aiosqlite.Row]:
         return await self._all(
-            "SELECT * FROM word_rounds WHERE server_id = ? ORDER BY day DESC LIMIT ?", (server_id, limit)
+            "SELECT * FROM word_rounds WHERE server_id = ? ORDER BY day DESC, id DESC LIMIT ?", (server_id, limit)
         )
 
     async def update_round(self, round_id: int, **fields: Any) -> None:
@@ -2007,9 +2077,12 @@ class Database:
         return {r["user_id"] for r in rows}
 
     # ---- Cipher Streak --------------------------------------------------------------------------
-    async def solved_days(self, server_id: int, first_day: str, last_day: str) -> set[str]:
+    async def solved_days(self, server_id: int, first_day: str, last_day: str, needs: str = "any") -> set[str]:
+        """Days in [first_day, last_day] with a solved round, or with `needs` "all", whose every round so far is
+        solved."""
+        having = "SUM(winner_id IS NULL) = 0" if needs == "all" else "SUM(winner_id IS NOT NULL) > 0"
         rows = await self._all(
-            "SELECT day FROM word_rounds WHERE server_id = ? AND winner_id IS NOT NULL AND day >= ? AND day <= ?",
+            f"SELECT day FROM word_rounds WHERE server_id = ? AND day >= ? AND day <= ? GROUP BY day HAVING {having}",
             (server_id, first_day, last_day))
         return {r["day"] for r in rows}
 
