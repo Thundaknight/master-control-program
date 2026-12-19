@@ -34,7 +34,7 @@ class Post:
 
 GAMES = ("decrypt", "glitch", "surge", "heist", "recognizer", "trivia", "diskcheck")
 NAMES = {"decrypt": "Decrypt the Grid", "glitch": "Glitch Hunt", "surge": "Energy Surge", "heist": "Data Heist",
-         "recognizer": "Recognizer Patrol", "trivia": "Grid Trivia", "diskcheck": "Disk Check"}
+         "recognizer": "Recognizer Patrol", "trivia": "Grid Trivia", "diskcheck": "Disc Check"}
 
 
 def setting_key(game: str) -> str:
@@ -117,7 +117,7 @@ It's Trivia Night in the Grid! Can you answer the questions in time?
 4. Results post when trivia closes {closes}
 
 **Rewards:** {reward} Cipher Shards for each right answer, and {perfect_bonus} more for a perfect score.""",
-    "diskcheck": """# 💿 Disk Check
+    "diskcheck": """# 💿 Disc Check
 An identity disc surfaced on the Grid, holding a whole film squeezed into one stripe: every moment of it, left to right. Which film is it?
 ### Closes
 {closes}

@@ -1,6 +1,6 @@
-"""Disk Check: the movie barcode game (Thunder, 2026-12-19).
+"""Disc Check: the movie barcode game (Thunder, 2026-12-19).
 
-On each weekday + time the admin page lists, MCP opens a temporary #disk-check channel (or uses the game's channel)
+On each weekday + time the admin page lists, MCP opens a temporary #disc-check channel (or uses the game's channel)
 and posts one film's barcode from the library folder. Members press **Scan disc** and type titles as often as they
 like, once every 15 seconds; every reply is private and nothing public says who is right. Hints post over the round.
 When it closes, MCP ranks everyone who got it by fewest guesses, pays Cipher Shards (times the rank multiplier) and
@@ -135,7 +135,7 @@ class DiskCheck(commands.Cog):
             try:
                 await self.tick(guild)
             except Exception:
-                log.exception("Disk Check: tick failed in %s", guild.id)
+                log.exception("Disc Check: tick failed in %s", guild.id)
 
     @loop.before_loop
     async def _wait_ready(self) -> None:
@@ -159,7 +159,7 @@ class DiskCheck(commands.Cog):
 
     # ---- starting a round -----------------------------------------------------------------------------
     async def run_now(self, guild: discord.Guild) -> str:
-        """For the admin page: start a round now, even with Disk Check off."""
+        """For the admin page: start a round now, even with Disc Check off."""
         now = utcnow()
         return await self.start(guild, now=now, force=True,
                                 slot="now@" + now.astimezone(grid.ZONE).strftime("%H:%M:%S"))
@@ -170,13 +170,13 @@ class DiskCheck(commands.Cog):
         db = self.bot.db
         settings = await db.get_settings(guild.id)
         if not settings["diskcheck_enabled"] and not force:
-            return "Disk Check is off."
+            return "Disc Check is off."
         if gamechannel.category_of(guild, settings, "diskcheck") is None \
                 and gamechannel.game_channel(guild, settings, "diskcheck_channel_id") is None:
-            return "Disk Check has no channel. Pick a category or channel on the admin page, or set the game channel."
+            return "Disc Check has no channel. Pick a category or channel on the admin page, or set the game channel."
         library = self.library()
         if not library:
-            return f"The barcode library is empty. Disk Check reads films from {self.folder}."
+            return f"The barcode library is empty. Disc Check reads films from {self.folder}."
         film = rules.pick_film(library, await db.used_disk_films(guild.id), rules.skip_list(settings["diskcheck_skip"]),
                                rng)
         if film is None:
@@ -188,10 +188,10 @@ class DiskCheck(commands.Cog):
                                               iso(now), iso(closes))
         if round_id is None:
             return "That round has already started."
-        channel, temp = await gamechannel.open_channel(guild, settings, "diskcheck", "disk-check")
+        channel, temp = await gamechannel.open_channel(guild, settings, "diskcheck", "disc-check")
         if channel is None:
             await db.close_disk_round(round_id)
-            return "Disk Check couldn't make its channel and has no other channel to post in."
+            return "Disc Check couldn't make its channel and has no other channel to post in."
         await db.update_disk_round(round_id, channel_id=channel.id, temp_channel=int(temp))
         row = await db.get_disk_round(round_id)
         embed = self.round_embed(guild, row, settings, now)
@@ -200,14 +200,14 @@ class DiskCheck(commands.Cog):
             sent = await channel.send(embed=embed, file=discord.File(str(film.image), filename=IMAGE_NAME),
                                       view=self.view, allowed_mentions=NO_PINGS)
         except (OSError, discord.HTTPException) as exc:
-            log.warning("Disk Check: couldn't post round %s: %s", round_id, exc)
+            log.warning("Disc Check: couldn't post round %s: %s", round_id, exc)
             await db.close_disk_round(round_id)
             if temp:
-                await gamechannel.remove(guild, channel.id, "Disk Check")
-            return "Disk Check couldn't post the round. Check the bot's permissions and the barcode file."
+                await gamechannel.remove(guild, channel.id, "Disc Check")
+            return "Disc Check couldn't post the round. Check the bot's permissions and the barcode file."
         await db.update_disk_round(round_id, message_id=sent.id)
         where = f"its own channel #{channel.name}" if temp else f"#{channel.name}"
-        return f"Disk Check started in {where}."
+        return f"Disc Check started in {where}."
 
     def results_place(self, guild, settings, row) -> str:
         channel = self.results_channel(guild, settings, row)
@@ -238,7 +238,7 @@ class DiskCheck(commands.Cog):
                     await channel.send(f"💡 **Hint {n}** ({rules.HINT_NAMES[n - 1]}): {rules.hint_text(film, n)}",
                                        allowed_mentions=NO_PINGS)
                 except discord.HTTPException as exc:
-                    log.warning("Disk Check: couldn't post a hint for round %s: %s", row["id"], exc)
+                    log.warning("Disc Check: couldn't post a hint for round %s: %s", row["id"], exc)
         await self.refresh(guild, await db.get_disk_round(row["id"]), now)
 
     async def _own_message(self, guild, row):
@@ -264,7 +264,7 @@ class DiskCheck(commands.Cog):
         try:
             await message.edit(embed=embed)
         except discord.HTTPException as exc:
-            log.warning("Disk Check: couldn't edit round %s: %s", row["id"], exc)
+            log.warning("Disc Check: couldn't edit round %s: %s", row["id"], exc)
 
     # ---- guesses --------------------------------------------------------------------------------------
     def cooldown_left(self, guild_id: int, user_id: int) -> float:
@@ -348,7 +348,7 @@ class DiskCheck(commands.Cog):
             gained = rules.place_amount(energy, place)
             await db.set_disk_payout(row["id"], uid, place + 1, paid, gained)
             if paid:
-                await db.change_shards(guild.id, uid, paid, f"Disk Check {row['day']} ({label}), place {place + 1}")
+                await db.change_shards(guild.id, uid, paid, f"Disc Check {row['day']} ({label}), place {place + 1}")
             await db.ensure_member(guild.id, uid)
             if place == 0:
                 await db.add_game_win(guild.id, uid, gained, today, row["channel_id"] or 0)
@@ -359,7 +359,7 @@ class DiskCheck(commands.Cog):
                 try:
                     await self.bot.engine.check_promotion(member)
                 except Exception:
-                    log.exception("Disk Check: promotion check failed for %s", uid)
+                    log.exception("Disc Check: promotion check failed for %s", uid)
             placed.append((uid, guesses, paid, gained))
         await self.post_results(guild, row, settings, placed, shards[3], energy[3], len(players))
 
@@ -368,20 +368,20 @@ class DiskCheck(commands.Cog):
         film = self.film(row["tmdb_id"])
         label = f"{row['title']} ({row['year']})" if row["year"] else row["title"]
         lines = rules.results_lines(placed, rest_shards, rest_energy)
-        embed = discord.Embed(title="💿 Disk Check: disc identified", colour=RESULT_COLOUR,
+        embed = discord.Embed(title="💿 Disc Check: disc identified", colour=RESULT_COLOUR,
                               description=f"The film was **{label}**.\n\n" + "\n".join(lines))
         embed.set_footer(text=f"{players} program{'s' if players != 1 else ''} scanned · "
                               f"{len(placed)} identified it")
         message = await self._own_message(guild, row)
         if message is not None and not row["temp_channel"]:
             closed = self.round_embed(guild, row, settings, utcnow(), players)
-            closed.title = "💿 Disk Check: scan ended"
+            closed.title = "💿 Disc Check: scan ended"
             if message.embeds and message.embeds[0].image and message.embeds[0].image.url:
                 closed.set_image(url=message.embeds[0].image.url)
             try:
                 await message.edit(embed=closed, view=ScanView(self, disabled=True))
             except discord.HTTPException as exc:
-                log.warning("Disk Check: couldn't close round post %s: %s", row["id"], exc)
+                log.warning("Disc Check: couldn't close round post %s: %s", row["id"], exc)
         channel = self.results_channel(guild, settings, row)
         if channel is not None:
             kwargs = {}
@@ -392,9 +392,9 @@ class DiskCheck(commands.Cog):
                 sent = await channel.send(embed=embed, allowed_mentions=NO_PINGS, **kwargs)
                 await self.bot.db.update_disk_round(row["id"], results_message_id=sent.id)
             except discord.HTTPException as exc:
-                log.warning("Disk Check: couldn't post results for round %s: %s", row["id"], exc)
+                log.warning("Disc Check: couldn't post results for round %s: %s", row["id"], exc)
         if row["temp_channel"]:
-            await gamechannel.remove(guild, row["channel_id"], "Disk Check")
+            await gamechannel.remove(guild, row["channel_id"], "Disc Check")
 
 
 async def setup(bot):

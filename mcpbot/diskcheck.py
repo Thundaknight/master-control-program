@@ -1,4 +1,4 @@
-"""Disk Check: the pure rules of the movie barcode game (no Discord calls).
+"""Disc Check: the pure rules of the movie barcode game (no Discord calls).
 
 A round posts one film's barcode (every moment of the film squeezed into one stripe, made by the n8n workflow from
 the server owner's own films) in a temporary channel, on the weekdays and times the admin page lists. Members press

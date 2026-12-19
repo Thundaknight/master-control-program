@@ -1,4 +1,4 @@
-"""Disk Check: library, matching, hints, schedule and payouts (pure rules)."""
+"""Disc Check: library, matching, hints, schedule and payouts (pure rules)."""
 import json
 import random
 from datetime import date, datetime, timedelta
@@ -210,11 +210,11 @@ def test_round_runs_in_its_own_channel_and_pays_by_fewest_guesses(tmp_path):
         await game_cog.tick(guild, now=start)
         await game_cog.tick(guild, now=start + timedelta(minutes=5))         # the same slot never starts twice
         rows = await db.recent_disk_rounds(guild.id)
-        assert len(rows) == 1 and len(made) == 1 and made[0].name == "disk-check"
+        assert len(rows) == 1 and len(made) == 1 and made[0].name == "disc-check"
         row = rows[0]
         assert row["slot"] == "4@19:00" and row["temp_channel"] == 1 and row["title"] == "10 Cloverfield Lane"
         post = made[0].messages[row["message_id"]]
-        assert post.embed.title == "💿 Disk Check" and post.embed.image.url == "attachment://barcode.png"
+        assert post.embed.title == "💿 Disc Check" and post.embed.image.url == "attachment://barcode.png"
         assert "<#80>" in str(post.embed.fields)                             # winners revealed in #announcements
 
         # 1st (2 guesses), 2nd and 3rd (3 guesses each, earlier lock-in first), 4th, and a member who never got it
@@ -269,7 +269,7 @@ def act_text(act):
 def test_wrong_guesses_cooldown_and_closed_round(tmp_path):
     async def go():
         bot, guild, games, news, made, game_cog = await game(tmp_path, temp=False)
-        assert (await game_cog.run_now(guild)).startswith("Disk Check started in #games")
+        assert (await game_cog.run_now(guild)).startswith("Disc Check started in #games")
         row = (await bot.db.recent_disk_rounds(guild.id))[0]
         now = datetime.fromisoformat(row["started_at"]) + timedelta(minutes=1)
         member = guild.add_member(20)
@@ -288,7 +288,7 @@ def test_wrong_guesses_cooldown_and_closed_round(tmp_path):
 
         await game_cog.tick(guild, now=datetime.fromisoformat(row["closes_at"]) + timedelta(minutes=1))
         closed = games.messages[row["message_id"]]
-        assert closed.embed.title == "💿 Disk Check: scan ended"
+        assert closed.embed.title == "💿 Disc Check: scan ended"
         result = [m for m in games.messages.values() if m.id != row["message_id"]][0]
         assert "Nobody identified the film" in result.embed.description
         late = interaction(guild, member, row["message_id"])

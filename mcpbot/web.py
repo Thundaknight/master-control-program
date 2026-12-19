@@ -92,7 +92,7 @@ TABS = (("dashboard", "Dashboard"), ("stats", "Overview"), ("stats_messages", "M
         ("stats_media", "Media"), ("stats_emoji", "Emoji"), ("stats_channels", "Channels"), ("stats_members", "Members"),
         ("ranks", "Ranks"), ("members", "Members"), ("activity", "Energy"),
         ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("glitch", "Glitch Hunt"), ("surge", "Energy Surge"),
-        ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("diskcheck", "Disk Check"), ("welcome", "Welcome"), ("status", "Bot status"), ("rewards", "Rewards"),
+        ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("diskcheck", "Disc Check"), ("welcome", "Welcome"), ("status", "Bot status"), ("rewards", "Rewards"),
         ("commands", "Commands"), ("settings", "General"), ("audit", "Logs"), ("audit_ai", "AI Usage"),
         ("events_calendar", "Calendar"), ("events", "Events"), ("events_games", "Games"),
         ("events_settings", "Settings"))
@@ -936,7 +936,7 @@ def sample_decrypt(settings, now: datetime):
 
 
 def sample_barcode() -> str:
-    """Made-up stripes for the Disk Check preview, as an inline SVG (a real round shows a film's barcode)."""
+    """Made-up stripes for the Disc Check preview, as an inline SVG (a real round shows a film's barcode)."""
     rng = random.Random(1982)
     stripes, x = [], 0
     while x < 400:
@@ -1103,13 +1103,13 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
          "int:1:3650"),
     ],
     "diskcheck": [
-        ("diskcheck_enabled", "Disk Check", "Post a movie barcode round at each time on the list below.", "bool"),
+        ("diskcheck_enabled", "Disc Check", "Post a movie barcode round at each time on the list below.", "bool"),
         ("diskcheck_slots", "Round times", "Pacific. Add a row for each round: a day can have several, and days "
          "with no row have none.", "slots"),
         ("diskcheck_hours", "Hours open", "How long each round runs. The film and winners are revealed after this. "
          "Hints post at 2, 4, 6 and 10 hours of a 12-hour round, scaled to the length.", "int:1:72"),
         ("diskcheck_channel_id", "Channel", "Empty means the game channel.", "post"),
-        ("diskcheck_category_id", "Temporary channel category", "Pick a category and MCP makes a disk-check channel "
+        ("diskcheck_category_id", "Temporary channel category", "Pick a category and MCP makes a disc-check channel "
          "there for each round, with the category's permissions, and deletes it when the round closes. Empty means "
          "the channel above. MCP needs Manage Channels in the category.", "category"),
         ("diskcheck_announce_channel_id", "Announcement channel", "Where the film and winners are revealed when a "
@@ -1260,7 +1260,7 @@ def disk_slot_row(uid: str, day: int, hm: str, on: bool) -> str:
 
 
 def disk_slots_card(key: str, value, tip: str = "") -> str:
-    """Disk Check's Round times: a row per round (day + start time + its own switch), "+ Add round" for more."""
+    """Disc Check's Round times: a row per round (day + start time + its own switch), "+ Add round" for more."""
     rows = disk_rules.parse_slots(value)
     return ('<div class="ocard roundtimes diskslots"><div class="ohead"><h3>Round times' + (qtip(tip) if tip else "")
             + '</h3><button type="button" class="plain sm addrem">+ Add round</button></div>'
@@ -1814,7 +1814,7 @@ class WebApp:
                        ("Data Heist", "heist_enabled", "heist_channel_id", "heist"),
                        ("Recognizer Patrol", "recognizer_enabled", "recognizer_channel_id", "recognizer"),
                        ("Grid Trivia", "trivia_enabled", "trivia_channel_id", "trivia"),
-                       ("Disk Check", "diskcheck_enabled", "diskcheck_channel_id", "diskcheck"))),
+                       ("Disc Check", "diskcheck_enabled", "diskcheck_channel_id", "diskcheck"))),
             ("Rewards", (("Renames", "rename_enabled", "rename_channel_id", "rewards?view=rename"),
                          ("Mute", "mute_enabled", None, "rewards?view=mute"),
                          ("Shield", "shield_enabled", None, "rewards?view=shield"),
@@ -1959,7 +1959,7 @@ class WebApp:
                 nxt = disk_rules.next_start(settings["diskcheck_slots"], datetime.now(timezone.utc), grid.ZONE)
                 lines = [f"Next round {e(disk_rules.slot_label(nxt.weekday(), nxt.strftime('%H:%M')))} Pacific."
                          if nxt else "No round times are on."]
-            cards.append(card("Disk Check", "diskcheck", lines))
+            cards.append(card("Disc Check", "diskcheck", lines))
 
         if not cards:
             cards.append('<p class="muted">No games are on.</p>')
@@ -2437,7 +2437,7 @@ class WebApp:
                         rows, "No rounds yet.", search=False))
 
     def disk_library(self) -> list:
-        """The barcode library, from the Disk Check module's copy when it's loaded."""
+        """The barcode library, from the Disc Check module's copy when it's loaded."""
         cog = self.bot.get_cog("DiskCheck") if hasattr(self.bot, "get_cog") else None
         if cog is not None:
             return cog.library()
@@ -2455,7 +2455,7 @@ class WebApp:
         nxt = disk_rules.next_start(settings["diskcheck_slots"], datetime.now(timezone.utc), grid.ZONE)
         when = (f"Next round: {e(disk_rules.slot_label(nxt.weekday(), nxt.strftime('%H:%M')))} Pacific "
                 f"({e(nxt.date().isoformat())})." if nxt and settings["diskcheck_enabled"] else
-                "Disk Check is off." if not settings["diskcheck_enabled"] else "No round times are on.")
+                "Disc Check is off." if not settings["diskcheck_enabled"] else "No round times are on.")
         rows = []
         for r in await db.recent_disk_rounds(server.id):
             players = await db.disk_guesses(r["id"])
@@ -2471,7 +2471,7 @@ class WebApp:
                   + (f", {skipped} skipped" if skipped else "") + f". <b>{fresh:,}</b> haven't had a round yet; once "
                   "every film has had one, they come round again in a new random order.</p>")
         if not library:
-            status = ("<p class='bad'>The barcode library is empty. Disk Check reads <code>Title (Year) [tmdb-ID].png"
+            status = ("<p class='bad'>The barcode library is empty. Disc Check reads <code>Title (Year) [tmdb-ID].png"
                       "</code> files and the <code>.json</code> beside each from the <code>barcodes</code> folder "
                       "beside the database, or <code>BARCODE_DIR</code>. See BOT_GUIDE.md.</p>")
         return (self.with_preview(
@@ -2481,7 +2481,7 @@ class WebApp:
                                  "How a round looks when it starts. The stripes are a sample; a real round shows one "
                                  "film's barcode, every moment of the film left to right.",
                                  channel_key="diskcheck_channel_id",
-                                 where="#disk-check (temporary)" if settings["diskcheck_category_id"] else None,
+                                 where="#disc-check (temporary)" if settings["diskcheck_category_id"] else None,
                                  settings=settings, game="diskcheck", csrf=csrf))
                 + status
                 + f"<p class='muted'>{when} Members guess as often as they like, once every "
@@ -2990,7 +2990,7 @@ class WebApp:
             raw = form.get(key)
             if kind == "times":      # the Round times card: one row per time, each with its own switch
                 raw = form_round_times(form) if raw else current[key]
-            if kind == "slots":      # Disk Check's Round times: one row per day + time, each with its own switch
+            if kind == "slots":      # Disc Check's Round times: one row per day + time, each with its own switch
                 raw = form_disk_slots(form) if raw else current[key]
             if kind == "places":     # four number boxes: 1st, 2nd, 3rd, everyone else
                 raw = ",".join((form.get(f"{key}_{i}") or "").strip() for i in range(disk_rules.PLACES)) \
@@ -3036,7 +3036,7 @@ class WebApp:
         if section == "game" and after["game_enabled"] and not rules.active_slots(after["decrypt_times"]):
             problems.append("No round times are on, so Decrypt the Grid won't post.")
         if section == "diskcheck" and after["diskcheck_enabled"] and not disk_rules.active_slots(after["diskcheck_slots"]):
-            problems.append("No round times are on, so Disk Check won't post.")
+            problems.append("No round times are on, so Disc Check won't post.")
         if section == "trivia" and after["trivia_enabled"] and not trivia_rules.parse_days(after["trivia_days"]):
             problems.append("No days are picked, so Grid Trivia won't post.")
         if section == "heist" and after["heist_max_chance"] < after["heist_base_chance"]:
@@ -3350,7 +3350,7 @@ class WebApp:
                 "heist_open": ("DataHeist", "heist", "Data Heist vault opened by hand"),
                 "quiz_start": ("RecognizerPatrol", "recognizer", "Recognizer Patrol started by hand"),
                 "trivia_start": ("GridTrivia", "trivia", "Grid Trivia started by hand"),
-                "diskcheck_start": ("DiskCheck", "diskcheck", "Disk Check started by hand")}
+                "diskcheck_start": ("DiskCheck", "diskcheck", "Disc Check started by hand")}
         if action in runs:
             cog_name, tab, what = runs[action]
             cog = self.bot.get_cog(cog_name)

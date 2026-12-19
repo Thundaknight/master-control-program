@@ -486,7 +486,7 @@ def test_disk_check_page_saves_round_times_and_counts_the_library(tmp_path, monk
     async def go():
         bot, guild, client, csrf = await client_for()
         page = await (await client.get(f"/s/{guild.id}/diskcheck")).text()
-        assert "<b>2</b> films in the barcode library" in page and "Disk Check is off." in page
+        assert "<b>2</b> films in the barcode library" in page and "Disc Check is off." in page
         assert 'name="dslot_day_0"' in page and "+ Add round" in page and "💿 Scan disc" in page
         assert 'class="eimg" src="data:image/svg+xml;base64,' in page
         form = {"csrf": csrf, "diskcheck_enabled": "1", "diskcheck_slots": "1", "diskcheck_hours": "12",
