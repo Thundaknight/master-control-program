@@ -8,6 +8,17 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-19, Disk Check:** a new game under **Games**, off by default. Each round posts one film's
+  *barcode* (every moment of the film squeezed into one image, left to right) and members guess the film.
+  Rounds start on the weekday and time rows in **Round times** (several a day are fine; days with no row have
+  none) and stay open 12 hours by default. Members press **Scan disc** and type a title as often as they like,
+  once every 15 seconds; every reply is private and nothing public says who's right until the round closes.
+  Four hints post over the round (decade and genres, runtime and rating, studio or series, the title with
+  letters blanked). At the close the results post in the announcement channel reveals the film and ranks
+  everyone who got it by fewest guesses (a tie goes to whoever locked in first): 5, 4 and 3 Cipher Shards for
+  1st, 2nd and 3rd and 1 for everyone else, times the rank multiplier, plus 20, 15, 15 and 10 Energy (1st also
+  counts as a game win). The films come from a folder of barcode images you make yourself (see Disk Check
+  below and `BARCODE_DIR`). Schema v34.
 - **2026-12-18, phone menu:** on phones (700px wide and under) the admin page header shows just the logo and
   **MCP** and a menu button. The top tab bar is gone on phones; the menu button opens a dropdown with the full
   name and server at the top, then every section, with your name and **Log out** at the bottom. Stats, Games, Events, Settings and Audit
@@ -633,7 +644,26 @@ the game channel otherwise. Every number below is a setting on its page under **
   all. Gemini writes a new set for each round from random categories (it never gets anything about
   members); without a Gemini key, or if its answer isn't usable, the built-in list fills in. Questions
   from the last 60 rounds aren't repeated. **Post today's trivia now** on the page posts one straight away.
-- **Temporary channels (Grid Trivia, Recognizer Patrol):** with a **Temporary channel category** picked on
+- **Disk Check:** on each weekday and time in **Round times** (Friday at 7 PM Pacific by default), MCP posts
+  a film's barcode with a **Scan disc** button, in a temporary #disk-check channel when a category is picked.
+  Members type the film's title as often as they like, once every 15 seconds; replies are private, and a
+  member who gets it is locked in with their guess count. A guess counts when it's close to the title, the
+  original title or an alternate title (no typos under 5 letters, then one per 6 letters; "Ten" is "10";
+  numbers must match, so "Toy Story 3" never wins a "Toy Story 2" round) and no other film in the library is
+  closer. Hints post at 2, 4, 6 and 10 hours of a 12-hour round (scaled for other lengths) and don't lower
+  the prize. At the close MCP pays everyone who identified it by place (Cipher Shards times the rank
+  multiplier, plus Energy; both lists are on the page), posts the film, the top 3 and how many others got it
+  in the announcement channel, and deletes the temporary channel. Films don't repeat until every film in
+  the library has had a round. **Skip these films** keeps titles out; **Start a round now** starts one
+  straight away.
+  The library is a folder of `Title (Year) [tmdb-ID].png` images, each with a `.json` beside it holding
+  `title`, `year` and `tmdbId` (required) and, for matching and hints, `originalTitle`, `alternateTitles`,
+  `genres`, `runtimeMinutes`, `certification`, `studio` and `collection`. MCP reads it from `barcodes` beside
+  the database (`/data/barcodes`) or from `BARCODE_DIR`, and picks up new films as they appear. Any tool can
+  make them; one way is an n8n workflow that runs ffmpeg on each film overnight
+  (`-skip_frame nokey -vf fps=W/T,scale=1:H,tile=Wx1`, with letterbox bars trimmed by `cropdetect`) and
+  writes the `.json` from Radarr's movie list. MCP never changes the folder.
+- **Temporary channels (Grid Trivia, Recognizer Patrol, Disk Check):** with a **Temporary channel category** picked on
   the game's page, each round gets its own channel in that category, synced to the category's permissions.
   When the round ends the result posts in the **Announcement channel** and the round's channel is deleted.
 
@@ -727,7 +757,7 @@ At your `WEB_BASE_URL` (for example `https://bot.example.com`), log in with Disc
 the MCP admin role (picked under Settings, General by an Administrator). Top tabs: Dashboard, Stats
 (sub tabs: Overview, Messages, Voice, Media, Emoji, Channels, Members; see below), Members
 (set rank, upkeep hold, shards), Games (sub tabs: Decrypt the Grid, Glitch Hunt, Energy Surge, Data Heist,
-Recognizer Patrol, Grid Trivia), Events (sub tabs: Calendar, Events, Games, Settings; see Event planner below), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Bot status (the daily thought under MCP's name), Rewards with its own
+Recognizer Patrol, Grid Trivia, Disk Check), Events (sub tabs: Calendar, Events, Games, Settings; see Event planner below), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Bot status (the daily thought under MCP's name), Rewards with its own
 Shop, Rename, Mute, Shield, Decrypt hint and Gift tabs (Rename has the filter tester, terms and active renames),
 Commands (every slash command with an on/off switch, on Everyone and Admin sub tabs) and General) and Audit (sub tabs: Logs, the audit log with tags, search and 90/180 day retention; AI Usage, Gemini
 tokens by day, hour and feature).
@@ -803,6 +833,7 @@ doesn't pick up changes).
 | --- | --- | --- |
 | `DISCORD_TOKEN` | (required) | The bot token. |
 | `DB_PATH` | `/data/mcp.db` | Database file inside the container. |
+| `BARCODE_DIR` | `barcodes` beside the database | Disk Check's film barcode library (`Title (Year) [tmdb-ID].png` plus `.json` per film). |
 | `LOG_LEVEL` | `INFO` | Logging detail. |
 | `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, the daily Decrypt word and clue, clues for list words without one, the rename check, Grid Trivia questions, the daily status thought. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model. Token use per call shows under Audit, AI Usage. |
@@ -837,6 +868,8 @@ doesn't pick up changes).
 | A Data Heist vault didn't open | A vault opens only on its opening day, from the opening hour to the end of that day (Monday from 9 AM by default). If you turn it on later in the week, the first vault opens on the next opening day, or press **Open this week's vault now** on the Data Heist page to open one now. Only one vault is open at a time. |
 | A temporary game channel isn't made, and the round posts in the usual channel | MCP needs View Channel and Manage Channels on the category. Check the log for `couldn't make a channel`. |
 | A temporary game channel is left behind | MCP deletes it when the round closes. If it was offline at that moment, it closes the round and deletes the channel when it's back. A channel MCP couldn't delete (missing Manage Channels) has to be deleted by hand. |
+| Disk Check says the barcode library is empty | Its page shows how many films MCP found. Each film needs both its `.png` and its `.json` in the folder (`/data/barcodes`, or `BARCODE_DIR`), and the `.json` needs `title` and `tmdbId`. |
+| A right Disk Check guess was refused | A title is matched with one typo per 6 letters (none under 5) and numbers must match. If another film in the library is a closer match, the guess counts for that one instead. Add a spelling to the film's `alternateTitles` in its `.json` to accept it. |
 | A game didn't post today | Check the Days boxes on its page (Glitch Hunt, Recognizer Patrol) or the start or opening day (Energy Surge, Data Heist). |
 | `/rename` says it can't change the nickname | MCP needs Manage Nicknames and its role above the member's roles. Set an audit channel and those renames go to the admins instead. |
 | A name change request is in the audit channel | MCP couldn't change that nickname itself. Change it by hand (right-click the member, Edit Server Profile or Change Nickname), then press **Complete**. Complete says the buyer no longer has enough Cipher Shards: press **Cancel**. |
