@@ -475,3 +475,40 @@ def test_phone_menu_lists_every_section_and_sub_tab():
                 assert f'href="/s/{guild.id}/{p}"' in menu, p
         assert f'<a href="/s/{guild.id}/ranks" class="active" aria-current="page">' in menu
     run(go())
+
+
+def test_disk_check_page_saves_round_times_and_counts_the_library(tmp_path, monkeypatch):
+    from tests.test_diskcheck import write_film
+    write_film(tmp_path, 1, "Tron", 1982)
+    write_film(tmp_path, 2, "The Abyss", 1989)
+    monkeypatch.setenv("BARCODE_DIR", str(tmp_path))
+
+    async def go():
+        bot, guild, client, csrf = await client_for()
+        page = await (await client.get(f"/s/{guild.id}/diskcheck")).text()
+        assert "<b>2</b> films in the barcode library" in page and "Disk Check is off." in page
+        assert 'name="dslot_day_0"' in page and "+ Add round" in page and "💿 Scan disc" in page
+        assert 'class="eimg" src="data:image/svg+xml;base64,' in page
+        form = {"csrf": csrf, "diskcheck_enabled": "1", "diskcheck_slots": "1", "diskcheck_hours": "12",
+                "diskcheck_channel_id": "50", "dslot": ["0", "7", "8"],
+                "dslot_on_0": "1", "dslot_day_0": "4", "dslot_time_0": "19:00",
+                "dslot_on_7": "1", "dslot_day_7": "4", "dslot_time_7": "09:30",
+                "dslot_day_8": "6", "dslot_time_8": "15:00",
+                "diskcheck_shards_0": "6", "diskcheck_shards_1": "4", "diskcheck_shards_2": "3", "diskcheck_shards_3": "1",
+                "diskcheck_energy_0": "20", "diskcheck_energy_1": "15", "diskcheck_energy_2": "15",
+                "diskcheck_energy_3": "10", "diskcheck_skip": " Tron \n\n"}
+        data = [(k, v) for k, vals in form.items() for v in (vals if isinstance(vals, list) else [vals])]
+        resp = await client.post(f"/s/{guild.id}/save/diskcheck", data=data, allow_redirects=False)
+        assert "msg=" in resp.headers["Location"], resp.headers["Location"]
+        s = await bot.db.get_settings(guild.id)
+        assert s["diskcheck_slots"] == "4@09:30 4@19:00 -6@15:00"
+        assert s["diskcheck_shards"] == "6,4,3,1" and s["diskcheck_skip"] == "Tron"
+        page = await (await client.get(f"/s/{guild.id}/diskcheck")).text()
+        assert ", 1 skipped" in page and "Next round: Friday " in page
+        bad = [(k, v) for k, v in data if not k.startswith("dslot_on")]
+        resp = await client.post(f"/s/{guild.id}/save/diskcheck", data=bad, allow_redirects=False)
+        assert "No%20round%20times" in resp.headers["Location"]
+        bad = [(k, "x" if k == "diskcheck_energy_1" else v) for k, v in data]
+        resp = await client.post(f"/s/{guild.id}/save/diskcheck", data=bad, allow_redirects=False)
+        assert "err=" in resp.headers["Location"]
+    run(go())

@@ -40,10 +40,12 @@ from . import glitch as glitch_rules
 from . import heist as heist_rules
 from . import surge as surge_rules
 from . import trivia as trivia_rules
+from . import diskcheck as disk_rules
 from . import auditlog, grid, namefilter, posttext, slash, thoughts, webai, webevents, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
                      rank_role_name, render_welcome)
 from .cogs.decrypt import round_embed
+from .cogs.diskcheck import round_post as disk_post
 from .cogs.glitch import glitch_embed
 from .cogs.heist import crack_time as heist_crack_time
 from .cogs.heist import current_open as heist_current_open
@@ -90,7 +92,7 @@ TABS = (("dashboard", "Dashboard"), ("stats", "Overview"), ("stats_messages", "M
         ("stats_media", "Media"), ("stats_emoji", "Emoji"), ("stats_channels", "Channels"), ("stats_members", "Members"),
         ("ranks", "Ranks"), ("members", "Members"), ("activity", "Energy"),
         ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("glitch", "Glitch Hunt"), ("surge", "Energy Surge"),
-        ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("welcome", "Welcome"), ("status", "Bot status"), ("rewards", "Rewards"),
+        ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("diskcheck", "Disk Check"), ("welcome", "Welcome"), ("status", "Bot status"), ("rewards", "Rewards"),
         ("commands", "Commands"), ("settings", "General"), ("audit", "Logs"), ("audit_ai", "AI Usage"),
         ("events_calendar", "Calendar"), ("events", "Events"), ("events_games", "Games"),
         ("events_settings", "Settings"))
@@ -98,7 +100,8 @@ TABS = (("dashboard", "Dashboard"), ("stats", "Overview"), ("stats_messages", "M
 NAV = (("dashboard", "Dashboard", ()),
        ("stats", "Stats", ("stats", "stats_messages", "stats_voice", "stats_media", "stats_emoji", "stats_channels",
                            "stats_members")),
-       ("members", "Members", ()), ("games", "Games", ("game", "glitch", "surge", "heist", "recognizer", "trivia")),
+       ("members", "Members", ()), ("games", "Games", ("game", "glitch", "surge", "heist", "recognizer", "trivia",
+                                                                     "diskcheck")),
        ("events", "Events", ("events_calendar", "events", "events_games", "events_settings")),
        ("config", "Settings", ("ranks", "activity", "telemetry", "welcome", "status", "rewards", "commands", "settings")),
        ("audit", "Audit", ("audit", "audit_ai")))
@@ -353,6 +356,9 @@ button.chip:hover{border-color:var(--accent);filter:none;color:var(--ink)}
 .embed{margin-top:6px;background:#2B2D31;border-left:4px solid;border-radius:4px;padding:12px 16px 14px;font:15px/1.4 system-ui,sans-serif;color:#DBDEE1;max-width:520px}
 .embed .etitle{font-weight:700;color:#F2F3F5;margin-bottom:6px}
 .embed .ef{margin-top:10px;min-width:0} .embed .ef>b{display:block;color:#F2F3F5;font-weight:700;margin-bottom:2px;font-size:14px}
+.places{display:grid;grid-template-columns:repeat(2,auto);gap:8px 16px;justify-content:start}
+.places label{display:flex;align-items:center;gap:8px;white-space:nowrap} .places input{width:84px}
+.embed .eimg{display:block;margin-top:12px;max-width:100%;border-radius:4px}
 .embed .erow{display:flex;flex-wrap:wrap;gap:0 24px} .embed .erow .ef{flex:1 1 140px}
 .embed pre{margin:4px 0 0;padding:8px 10px;background:#1E1F22;border:1px solid #1A1B1E;border-radius:4px;font:14px/1.3 ui-monospace,Consolas,monospace;white-space:pre-wrap;color:#DBDEE1}
 .embed code{background:#1E1F22;color:#DBDEE1;font:13px ui-monospace,Consolas,monospace}
@@ -834,13 +840,15 @@ def embed_html(embed: discord.Embed, guild=None, buttons: tuple = (), now: Optio
     if embed.timestamp:
         foot.append(embed.timestamp.astimezone(grid.ZONE).strftime("%b %-d, %-I:%M %p"))
     footer = f'<div class="efoot">{e(" • ".join(foot))}</div>' if foot else ""
+    image = (f'<img class="eimg" src="{e(embed.image.url)}" alt="">'
+             if embed.image and embed.image.url and embed.image.url.startswith(("data:", "https:")) else "")
     title = f'<div class="etitle">{discord_markdown(embed.title, guild, now)}</div>' if embed.title else ""
     desc = f'<div>{discord_markdown(embed.description, guild, now)}</div>' if embed.description else ""
     # A button is its label, or (label, "danger") for a red one.
     btns = "".join(f'<span class="dbtn danger">{e(b[0])}</span>' if isinstance(b, tuple) else
                    f'<span class="dbtn">{e(b)}</span>' for b in buttons)
     select = f'<div class="dselect"><span>{e(menu)}</span><span aria-hidden="true">⌄</span></div>' if menu else ""
-    return (f'<div class="embed" style="border-left-color:{colour}">{title}{desc}{"".join(fields)}{footer}</div>'
+    return (f'<div class="embed" style="border-left-color:{colour}">{title}{desc}{"".join(fields)}{image}{footer}</div>'
             + (f'<div class="dbtns">{btns}</div>' if btns else "") + select)
 
 
@@ -927,11 +935,35 @@ def sample_decrypt(settings, now: datetime):
             rules.iso_to_dt(rnd["started_at"]))
 
 
+def sample_barcode() -> str:
+    """Made-up stripes for the Disk Check preview, as an inline SVG (a real round shows a film's barcode)."""
+    rng = random.Random(1982)
+    stripes, x = [], 0
+    while x < 400:
+        w = rng.randint(2, 14)
+        hue, light = rng.choice((190, 200, 210, 25, 35, 280)), rng.randint(8, 55)
+        stripes.append(f"<rect x='{x}' width='{w}' height='150' fill='hsl({hue},70%,{light}%)'/>")
+        x += w
+    svg = f"<svg xmlns='http://www.w3.org/2000/svg' width='400' height='150'>{''.join(stripes)}</svg>"
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+
+
+def sample_diskcheck(settings, now: datetime, library: int = 0):
+    nxt = disk_rules.next_start(settings["diskcheck_slots"], now, grid.ZONE)
+    posted = nxt or now.astimezone(grid.ZONE)
+    hours = settings["diskcheck_hours"]
+    results = "the announcement channel" if settings["diskcheck_announce_channel_id"] or \
+        settings["diskcheck_category_id"] else "this channel"
+    embed = disk_post(settings, hours, posted, posted + timedelta(hours=hours), library, None, 0, results)
+    embed.set_image(url=sample_barcode())
+    return embed, {"buttons": ("💿 Scan disc",)}, posted
+
+
 # Each game's preview, by posttext game name, and the admin page tab it lives on.
 SAMPLES = {"decrypt": sample_decrypt, "glitch": sample_glitch, "surge": sample_surge, "heist": sample_heist,
-           "recognizer": sample_quiz, "trivia": sample_trivia}
+           "recognizer": sample_quiz, "trivia": sample_trivia, "diskcheck": sample_diskcheck}
 GAME_TABS = {"decrypt": "game", "glitch": "glitch", "surge": "surge", "heist": "heist", "recognizer": "recognizer",
-             "trivia": "trivia"}
+             "trivia": "trivia", "diskcheck": "diskcheck"}
 
 
 # ---- settings sections: (key, label, help, kind) ------------------------------------------------
@@ -1070,6 +1102,25 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("recognizer_min_age_days", "Oldest-message age (days)", "Only messages at least this old are quoted.",
          "int:1:3650"),
     ],
+    "diskcheck": [
+        ("diskcheck_enabled", "Disk Check", "Post a movie barcode round at each time on the list below.", "bool"),
+        ("diskcheck_slots", "Round times", "Pacific. Add a row for each round: a day can have several, and days "
+         "with no row have none.", "slots"),
+        ("diskcheck_hours", "Hours open", "How long each round runs. The film and winners are revealed after this. "
+         "Hints post at 2, 4, 6 and 10 hours of a 12-hour round, scaled to the length.", "int:1:72"),
+        ("diskcheck_channel_id", "Channel", "Empty means the game channel.", "post"),
+        ("diskcheck_category_id", "Temporary channel category", "Pick a category and MCP makes a disk-check channel "
+         "there for each round, with the category's permissions, and deletes it when the round closes. Empty means "
+         "the channel above. MCP needs Manage Channels in the category.", "category"),
+        ("diskcheck_announce_channel_id", "Announcement channel", "Where the film and winners are revealed when a "
+         "round closes. Empty means the game channel.", "post"),
+        ("diskcheck_shards", "Cipher Shards", "For 1st, 2nd, 3rd and everyone else who identifies the film, fewest "
+         "guesses first. Times each member's rank multiplier.", "places"),
+        ("diskcheck_energy", "Energy", "For 1st, 2nd, 3rd and everyone else who identifies the film. 1st also "
+         "counts as a game win.", "places"),
+        ("diskcheck_skip", "Skip these films", "One per line: a title, Title (Year) or TMDB id. These never come up.",
+         "skiplist"),
+    ],
     "trivia": [
         ("trivia_enabled", "Grid Trivia", "Post a set of trivia questions on the days below.", "bool"),
         ("trivia_channel_id", "Channel", "Empty means the game channel.", "post"),
@@ -1153,6 +1204,7 @@ WEEKDAY_OPTIONS = list(enumerate(surge_rules.DAY_NAMES))
 
 
 MAX_ROUND_TIMES = 12
+SKIP_MAX = 5000
 
 
 def opt_pairs(kind: str) -> list[tuple[str, str]]:
@@ -1198,6 +1250,34 @@ def round_times_card(key: str, value, mode: str = "spread", tip: str = "") -> st
             '<template class="remtpl">' + round_time_row("__N__", "15:00", True) + '</template>'
             '<table class="sched"><thead><tr><th>Round</th><th>Open until</th><th>Hints after</th></tr></thead>'
             f'<tbody>{round_schedule_rows(value, mode)}</tbody></table></div>')
+
+
+def disk_slot_row(uid: str, day: int, hm: str, on: bool) -> str:
+    return (f'<div class="rem"><input type="hidden" name="dslot" value="{e(uid)}">{switch(f"dslot_on_{uid}", on)}'
+            + select(f"dslot_day_{uid}", WEEKDAY_OPTIONS, day).replace("<select ", '<select aria-label="Day" ', 1)
+            + f'<input type="time" name="dslot_time_{e(uid)}" value="{e(hm)}" required aria-label="Start time">'
+            '<button type="button" class="plain sm rm" aria-label="Remove round">Remove</button></div>')
+
+
+def disk_slots_card(key: str, value, tip: str = "") -> str:
+    """Disk Check's Round times: a row per round (day + start time + its own switch), "+ Add round" for more."""
+    rows = disk_rules.parse_slots(value)
+    return ('<div class="ocard roundtimes diskslots"><div class="ohead"><h3>Round times' + (qtip(tip) if tip else "")
+            + '</h3><button type="button" class="plain sm addrem">+ Add round</button></div>'
+            f'<input type="hidden" name="{e(key)}" value="1">'
+            '<div class="rems">' + "".join(disk_slot_row(str(i), d, hm, on) for i, (d, hm, on) in enumerate(rows))
+            + '</div><template class="remtpl">' + disk_slot_row("__N__", 4, "19:00", True) + '</template>'
+            + ('' if rows else '<p class="muted">No rounds yet. Press + Add round.</p>') + '</div>')
+
+
+def form_disk_slots(form) -> str:
+    """The Round times rows as the diskcheck_slots setting ("-" on the ones switched off)."""
+    rows = []
+    for uid in form.getall("dslot", []):
+        day, hm = (form.get(f"dslot_day_{uid}") or "").strip(), (form.get(f"dslot_time_{uid}") or "").strip()
+        if day.isdigit() and hm:
+            rows.append(("" if form.get(f"dslot_on_{uid}") else "-") + f"{day}@{hm}")
+    return " ".join(rows)
 
 
 def form_round_times(form) -> str:
@@ -1261,6 +1341,16 @@ def control(guild, key: str, kind: str, value) -> str:
                 + number(key, value, 0, 100).replace("<input ", '<input style="width:90px" ', 1) + " %</span>")
     if kind == "times":
         return round_times_card(key, value)
+    if kind == "slots":
+        return disk_slots_card(key, value)
+    if kind == "places":
+        amounts = disk_rules.parse_amounts(value, "0,0,0,0")
+        return ('<span class="row places">' + " ".join(
+            f'<label>{name} {number(f"{key}_{i}", amounts[i], 0, 1000)}</label>'
+            for i, name in enumerate(("1st", "2nd", "3rd", "Others"))) + "</span>")
+    if kind == "skiplist":
+        return (f'<textarea name="{key}" rows="4" maxlength="{SKIP_MAX}" placeholder="One film per line">'
+                f'{e(value or "")}</textarea>')
     if kind == "text":
         return f'<textarea name="{key}" maxlength="1800">{e(value or DEFAULT_WELCOME)}</textarea>'
     if kind == "thresholds":
@@ -1341,6 +1431,20 @@ def parse_value(guild, kind: str, raw: Optional[str]) -> Any:
         if len(rows) > MAX_ROUND_TIMES:
             raise ValueError(f"Keep it to {MAX_ROUND_TIMES} round times.")
         return rules.format_times(rows)
+    if kind == "slots":
+        rows = disk_rules.parse_slots(raw)
+        if len(rows) > disk_rules.MAX_SLOTS:
+            raise ValueError(f"Keep it to {disk_rules.MAX_SLOTS} rounds a week.")
+        return disk_rules.format_slots(rows)
+    if kind == "places":
+        parts = raw.split(",")
+        if len(parts) != disk_rules.PLACES or not all(p.strip().isdigit() and int(p) <= 1000 for p in parts):
+            raise ValueError("Enter a whole number from 0 to 1000 for each place.")
+        return ",".join(str(int(p)) for p in parts)
+    if kind == "skiplist":
+        if len(raw) > SKIP_MAX:
+            raise ValueError(f"The list is too long ({SKIP_MAX:,} characters at most).")
+        return "\n".join(disk_rules.skip_list(raw))
     if kind == "text":
         if len(raw) > 1800:
             raise ValueError("The message is too long (1,800 characters at most).")
@@ -1624,6 +1728,9 @@ class WebApp:
                 if kind == "times":
                     rows.append(round_times_card(key, settings[key], settings["decrypt_hint_mode"], help_text))
                     continue
+                if kind == "slots":
+                    rows.append(disk_slots_card(key, settings[key], help_text))
+                    continue
                 ctl = (switch(key, settings[key]) if kind == "bool" else
                        rank_boxes(key, settings[key], settings.get("_ranks", ())) if kind == "ranks" else
                        control(server, key, kind, settings[key]))
@@ -1706,7 +1813,8 @@ class WebApp:
                        ("Energy Surge", "surge_enabled", "surge_channel_id", "surge"),
                        ("Data Heist", "heist_enabled", "heist_channel_id", "heist"),
                        ("Recognizer Patrol", "recognizer_enabled", "recognizer_channel_id", "recognizer"),
-                       ("Grid Trivia", "trivia_enabled", "trivia_channel_id", "trivia"))),
+                       ("Grid Trivia", "trivia_enabled", "trivia_channel_id", "trivia"),
+                       ("Disk Check", "diskcheck_enabled", "diskcheck_channel_id", "diskcheck"))),
             ("Rewards", (("Renames", "rename_enabled", "rename_channel_id", "rewards?view=rename"),
                          ("Mute", "mute_enabled", None, "rewards?view=mute"),
                          ("Shield", "shield_enabled", None, "rewards?view=shield"),
@@ -1721,7 +1829,8 @@ class WebApp:
                 where = (channel_name(server, settings[channel_key]) if channel_key
                          else '<span class="muted">member list</span>' if channel_key == ""
                          else '<span class="muted">shop post</span>')
-                if channel_key in ("surge_channel_id", "heist_channel_id", "recognizer_channel_id", "trivia_channel_id") \
+                if channel_key in ("surge_channel_id", "heist_channel_id", "recognizer_channel_id", "trivia_channel_id",
+                                   "diskcheck_channel_id") \
                         and not settings[channel_key]:
                     where = '<span class="muted">game channel</span>'
                 out.append(f'<div class="module{"" if on else " is-off"}"><span class="light{" on" if on else ""}" '
@@ -1835,6 +1944,22 @@ class WebApp:
                 qa = "".join(f"<li>{e(q.text)}<br>{spoiler(e(q.choices[q.answer]))}</li>" for q in questions)
                 lines.append(f"<details><summary>Questions and answers</summary><ol>{qa}</ol></details>")
             cards.append(card("Grid Trivia", "trivia", lines))
+
+        if settings["diskcheck_enabled"]:
+            open_rounds = await db.open_disk_rounds(sid)
+            if open_rounds:
+                lines = []
+                for r in open_rounds:
+                    players = await db.disk_guesses(r["id"])
+                    solved = sum(1 for p in players if p["solved_at"])
+                    label = f"{r['title']} ({r['year']})" if r["year"] else r["title"]
+                    lines += [f"Film: {spoiler(e(label))}",
+                              f"{solved} of {len(players)} identified it, open until {clock(r['closes_at'])}."]
+            else:
+                nxt = disk_rules.next_start(settings["diskcheck_slots"], datetime.now(timezone.utc), grid.ZONE)
+                lines = [f"Next round {e(disk_rules.slot_label(nxt.weekday(), nxt.strftime('%H:%M')))} Pacific."
+                         if nxt else "No round times are on."]
+            cards.append(card("Disk Check", "diskcheck", lines))
 
         if not cards:
             cards.append('<p class="muted">No games are on.</p>')
@@ -2309,6 +2434,63 @@ class WebApp:
                   "from the next round.</p><h2>Recent rounds</h2>"
                 + table("trivia", [("Day", "text"), ("Questions from", "text"), ("Players", "num"),
                                    ("Perfect", "num"), ("Ciphers paid", "num"), ("", None)],
+                        rows, "No rounds yet.", search=False))
+
+    def disk_library(self) -> list:
+        """The barcode library, from the Disk Check module's copy when it's loaded."""
+        cog = self.bot.get_cog("DiskCheck") if hasattr(self.bot, "get_cog") else None
+        if cog is not None:
+            return cog.library()
+        config = getattr(self.bot, "config", None)
+        return disk_rules.load_library(disk_rules.library_dir(getattr(config, "db_path", None)))
+
+    async def tab_diskcheck(self, server, member, csrf, request) -> str:
+        db = self.bot.db
+        settings = await db.get_settings(server.id)
+        library = self.disk_library()
+        skips = disk_rules.skip_list(settings["diskcheck_skip"])
+        skipped = sum(1 for f in library if disk_rules.skipped(f, skips))
+        used = set(await db.used_disk_films(server.id))
+        fresh = sum(1 for f in library if f.tmdb_id not in used and not disk_rules.skipped(f, skips))
+        nxt = disk_rules.next_start(settings["diskcheck_slots"], datetime.now(timezone.utc), grid.ZONE)
+        when = (f"Next round: {e(disk_rules.slot_label(nxt.weekday(), nxt.strftime('%H:%M')))} Pacific "
+                f"({e(nxt.date().isoformat())})." if nxt and settings["diskcheck_enabled"] else
+                "Disk Check is off." if not settings["diskcheck_enabled"] else "No round times are on.")
+        rows = []
+        for r in await db.recent_disk_rounds(server.id):
+            players = await db.disk_guesses(r["id"])
+            solved = [p for p in players if p["solved_at"]]
+            first = next((p for p in players if p["place"] == 1), None)
+            label = f"{r['title']} ({r['year']})" if r["year"] else r["title"]
+            film = e(label) if r["closed"] else spoiler(e(label))
+            rows.append([(pacific(r["started_at"]), r["started_at"]), (film, r["title"]),
+                         (str(len(players)), len(players)), (str(len(solved)), len(solved)),
+                         (member_name(server, first["user_id"]) if first else "—", first["user_id"] if first else 0),
+                         ("closed" if r["closed"] else f"open until {clock(r['closes_at'])}", r["closed"])])
+        status = (f"<p><b>{len(library):,}</b> film{'s' if len(library) != 1 else ''} in the barcode library"
+                  + (f", {skipped} skipped" if skipped else "") + f". <b>{fresh:,}</b> haven't had a round yet; once "
+                  "every film has had one, they come round again in a new random order.</p>")
+        if not library:
+            status = ("<p class='bad'>The barcode library is empty. Disk Check reads <code>Title (Year) [tmdb-ID].png"
+                      "</code> files and the <code>.json</code> beside each from the <code>barcodes</code> folder "
+                      "beside the database, or <code>BARCODE_DIR</code>. See BOT_GUIDE.md.</p>")
+        return (self.with_preview(
+                    self.settings_form(server, "diskcheck", settings, csrf, tips=True)
+                    + self.run_button(server, csrf, "diskcheck_start", "Start a round now"),
+                    self.preview(server, sample_diskcheck(settings, datetime.now(timezone.utc), len(library)),
+                                 "How a round looks when it starts. The stripes are a sample; a real round shows one "
+                                 "film's barcode, every moment of the film left to right.",
+                                 channel_key="diskcheck_channel_id",
+                                 where="#disk-check (temporary)" if settings["diskcheck_category_id"] else None,
+                                 settings=settings, game="diskcheck", csrf=csrf))
+                + status
+                + f"<p class='muted'>{when} Members guess as often as they like, once every "
+                  f"{disk_rules.GUESS_COOLDOWN} seconds, and only see private replies. A guess counts if it is close "
+                  "to the title, an alternate title or the original title (one typo per 6 letters, numbers must "
+                  "match) and no other film in the library is closer. Changes apply from the next round.</p>"
+                  "<h2>Recent rounds</h2>"
+                + table("diskcheck", [("Started", "text"), ("Film", "text"), ("Players", "num"),
+                                      ("Identified", "num"), ("1st", None), ("", None)],
                         rows, "No rounds yet.", search=False))
 
     async def tab_welcome(self, server, member, csrf, request) -> tuple[str, str]:
@@ -2808,6 +2990,11 @@ class WebApp:
             raw = form.get(key)
             if kind == "times":      # the Round times card: one row per time, each with its own switch
                 raw = form_round_times(form) if raw else current[key]
+            if kind == "slots":      # Disk Check's Round times: one row per day + time, each with its own switch
+                raw = form_disk_slots(form) if raw else current[key]
+            if kind == "places":     # four number boxes: 1st, 2nd, 3rd, everyone else
+                raw = ",".join((form.get(f"{key}_{i}") or "").strip() for i in range(disk_rules.PLACES)) \
+                    if form.get(f"{key}_0") is not None else current[key]
             if kind == "days":       # one checkbox per weekday, named key_0 (Monday) to key_6
                 raw = ",".join(str(i) for i in range(7) if form.get(f"{key}_{i}"))
             if kind == "ranks":      # one checkbox per rank, named key_<rank number>
@@ -2833,6 +3020,7 @@ class WebApp:
                                 ("heist_enabled", "heist_channel_id", "the vault"),
                                 ("recognizer_enabled", "recognizer_channel_id", "the quiz"),
                                 ("trivia_enabled", "trivia_channel_id", "the trivia"),
+                                ("diskcheck_enabled", "diskcheck_channel_id", "the rounds"),
                                 ("glitch_enabled", None, "glitches")):
             category = on.replace("_enabled", "_category_id")
             if after[on] and not (where and after[where]) and not after["game_channel_id"] \
@@ -2847,6 +3035,8 @@ class WebApp:
                 problems.append("The biggest reward is smaller than the smallest, so they're used the other way round.")
         if section == "game" and after["game_enabled"] and not rules.active_slots(after["decrypt_times"]):
             problems.append("No round times are on, so Decrypt the Grid won't post.")
+        if section == "diskcheck" and after["diskcheck_enabled"] and not disk_rules.active_slots(after["diskcheck_slots"]):
+            problems.append("No round times are on, so Disk Check won't post.")
         if section == "trivia" and after["trivia_enabled"] and not trivia_rules.parse_days(after["trivia_days"]):
             problems.append("No days are picked, so Grid Trivia won't post.")
         if section == "heist" and after["heist_max_chance"] < after["heist_base_chance"]:
@@ -3159,7 +3349,8 @@ class WebApp:
                 "surge_start": ("EnergySurge", "surge", "Energy Surge started by hand"),
                 "heist_open": ("DataHeist", "heist", "Data Heist vault opened by hand"),
                 "quiz_start": ("RecognizerPatrol", "recognizer", "Recognizer Patrol started by hand"),
-                "trivia_start": ("GridTrivia", "trivia", "Grid Trivia started by hand")}
+                "trivia_start": ("GridTrivia", "trivia", "Grid Trivia started by hand"),
+                "diskcheck_start": ("DiskCheck", "diskcheck", "Disk Check started by hand")}
         if action in runs:
             cog_name, tab, what = runs[action]
             cog = self.bot.get_cog(cog_name)

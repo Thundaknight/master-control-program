@@ -32,9 +32,9 @@ class Post:
     fields: list[tuple[str, str, bool]] = field(default_factory=list)   # (name, value, side by side)
 
 
-GAMES = ("decrypt", "glitch", "surge", "heist", "recognizer", "trivia")
+GAMES = ("decrypt", "glitch", "surge", "heist", "recognizer", "trivia", "diskcheck")
 NAMES = {"decrypt": "Decrypt the Grid", "glitch": "Glitch Hunt", "surge": "Energy Surge", "heist": "Data Heist",
-         "recognizer": "Recognizer Patrol", "trivia": "Grid Trivia"}
+         "recognizer": "Recognizer Patrol", "trivia": "Grid Trivia", "diskcheck": "Disk Check"}
 
 
 def setting_key(game: str) -> str:
@@ -117,6 +117,19 @@ It's Trivia Night in the Grid! Can you answer the questions in time?
 4. Results post when trivia closes {closes}
 
 **Rewards:** {reward} Cipher Shards for each right answer, and {perfect_bonus} more for a perfect score.""",
+    "diskcheck": """# 💿 Disk Check
+An identity disc surfaced on the Grid, holding a whole film squeezed into one stripe: every moment of it, left to right. Which film is it?
+### Closes
+{closes}
+### Library
+{library} films
+## How to play
+1. Press **Scan disc** and type the film's title. The year isn't needed.
+2. Guess as often as you like, once every {cooldown} seconds. Every guess counts, and only you see the replies.
+3. When the scan ends, the fewest guesses wins: {first} Cipher Shards for 1st, {second} for 2nd, {third} for 3rd and {rest} for everyone else who got it, times your rank multiplier, plus Energy.
+4. Hints post here after {hint_times}. Winners are revealed in {results}.
+## Hints
+{hints}""",
 }
 
 # What each game's {name}s are, in the order the admin page lists them. Times are Discord timestamps, so each
@@ -184,6 +197,19 @@ VARIABLES: dict[str, tuple[tuple[str, str], ...]] = {
         ("reward", "Cipher Shards for each right answer"),
         ("perfect_bonus", "extra Cipher Shards for a perfect score"),
         ("closes", "when trivia closes and results post (relative time)"),
+    ),
+    "diskcheck": (
+        ("closes", "when the round closes and results post (relative time)"),
+        ("hours", "how many hours the round stays open"),
+        ("library", "how many films are in the barcode library"),
+        ("cooldown", "seconds between a member's guesses"),
+        ("first", "Cipher Shards for 1st place, before the rank multiplier"),
+        ("second", "Cipher Shards for 2nd place"),
+        ("third", "Cipher Shards for 3rd place"),
+        ("rest", "Cipher Shards for everyone else who got it"),
+        ("hint_times", "when the hints post, like \"2, 4, 6 and 10 hours\" (follows the round's length)"),
+        ("hints", "the hints posted so far, and when the next one posts"),
+        ("results", "where the results post, like #announcements"),
     ),
 }
 

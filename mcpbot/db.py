@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 33
+SCHEMA_VERSION = 34
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1011,13 +1011,62 @@ CREATE TABLE disabled_commands (
 );
 """
 
+# v34 (Thunder, 2026-12-19): Disk Check, the movie barcode game. Rounds start on admin-listed weekday + time slots
+# (diskcheck_slots, "4@19:00 -6@15:00": Monday 0, "-" = off) and stay open diskcheck_hours. tmdb_id names the film in
+# the barcode library folder; title and year are kept so old rounds still read after the files change. Guesses keep
+# a count per member; solved_at is when they locked in (the tie-break). place/shards/energy are filled at close.
+_SCHEMA_V34 = """
+ALTER TABLE settings ADD COLUMN diskcheck_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN diskcheck_slots TEXT NOT NULL DEFAULT '4@19:00';
+ALTER TABLE settings ADD COLUMN diskcheck_hours INTEGER NOT NULL DEFAULT 12;
+ALTER TABLE settings ADD COLUMN diskcheck_channel_id INTEGER;
+ALTER TABLE settings ADD COLUMN diskcheck_category_id INTEGER;
+ALTER TABLE settings ADD COLUMN diskcheck_announce_channel_id INTEGER;
+ALTER TABLE settings ADD COLUMN diskcheck_shards TEXT NOT NULL DEFAULT '5,4,3,1';
+ALTER TABLE settings ADD COLUMN diskcheck_energy TEXT NOT NULL DEFAULT '20,15,15,10';
+ALTER TABLE settings ADD COLUMN diskcheck_skip TEXT NOT NULL DEFAULT '';
+ALTER TABLE settings ADD COLUMN post_diskcheck TEXT;
+
+CREATE TABLE diskcheck_rounds (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id      INTEGER NOT NULL,
+    day            TEXT    NOT NULL,
+    slot           TEXT    NOT NULL,
+    tmdb_id        INTEGER NOT NULL,
+    title          TEXT    NOT NULL,
+    year           INTEGER,
+    channel_id     INTEGER,
+    message_id     INTEGER,
+    temp_channel   INTEGER NOT NULL DEFAULT 0,
+    hours          INTEGER NOT NULL,
+    hints_revealed INTEGER NOT NULL DEFAULT 0,
+    started_at     TEXT    NOT NULL,
+    closes_at      TEXT    NOT NULL,
+    closed         INTEGER NOT NULL DEFAULT 0,
+    results_message_id INTEGER,
+    UNIQUE (server_id, day, slot)
+);
+
+CREATE TABLE diskcheck_guesses (
+    round_id  INTEGER NOT NULL,
+    user_id   INTEGER NOT NULL,
+    guesses   INTEGER NOT NULL DEFAULT 0,
+    solved_at TEXT,
+    place     INTEGER,
+    shards    INTEGER NOT NULL DEFAULT 0,
+    energy    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (round_id, user_id)
+);
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
               18: _SCHEMA_V18, 19: _SCHEMA_V19, 20: _SCHEMA_V20, 21: _SCHEMA_V21,
               22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24, 25: _SCHEMA_V25, 26: _SCHEMA_V26,
               27: _SCHEMA_V27, 28: _SCHEMA_V28, 29: _SCHEMA_V29, 30: _SCHEMA_V30,
-              31: _SCHEMA_V31, 32: _SCHEMA_V32, 33: _SCHEMA_V33}
+              31: _SCHEMA_V31, 32: _SCHEMA_V32, 33: _SCHEMA_V33,
+              34: _SCHEMA_V34}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1174,6 +1223,16 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "event_signup_unit": "days",
     "event_suggest_unit": "hours",
     "event_poll_unit": "hours",
+    "diskcheck_enabled": 0,
+    "diskcheck_slots": "4@19:00",
+    "diskcheck_hours": 12,
+    "diskcheck_channel_id": None,
+    "diskcheck_category_id": None,
+    "diskcheck_announce_channel_id": None,
+    "diskcheck_shards": "5,4,3,1",
+    "diskcheck_energy": "20,15,15,10",
+    "diskcheck_skip": "",
+    "post_diskcheck": None,
 }
 SETTINGS_EDITABLE = set(SETTINGS_DEFAULTS)
 
@@ -2411,6 +2470,78 @@ class Database:
     async def optouts(self, server_id: int) -> set[int]:
         rows = await self._all("SELECT user_id FROM recognizer_optout WHERE server_id = ?", (server_id,))
         return {r["user_id"] for r in rows}
+
+    # ---- Disk Check -----------------------------------------------------------------------------
+    async def create_disk_round(self, server_id: int, day: str, slot: str, tmdb_id: int, title: str,
+                                year: Optional[int], hours: int, started_at: str, closes_at: str) -> Optional[int]:
+        """A new round, or None when that day's slot already had one."""
+        cur = await self.conn.execute(
+            "INSERT INTO diskcheck_rounds (server_id, day, slot, tmdb_id, title, year, hours, started_at, closes_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            (server_id, day, slot, tmdb_id, title, year, hours, started_at, closes_at))
+        await self.conn.commit()
+        return cur.lastrowid if cur.rowcount else None
+
+    async def get_disk_round(self, round_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM diskcheck_rounds WHERE id = ?", (round_id,))
+
+    async def disk_round_by_message(self, message_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM diskcheck_rounds WHERE message_id = ?", (message_id,))
+
+    async def open_disk_rounds(self, server_id: Optional[int] = None) -> list[aiosqlite.Row]:
+        if server_id is None:
+            return await self._all("SELECT * FROM diskcheck_rounds WHERE closed = 0 ORDER BY id")
+        return await self._all("SELECT * FROM diskcheck_rounds WHERE closed = 0 AND server_id = ? ORDER BY id",
+                               (server_id,))
+
+    async def recent_disk_rounds(self, server_id: int, limit: int = 14) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM diskcheck_rounds WHERE server_id = ? ORDER BY id DESC LIMIT ?",
+                               (server_id, limit))
+
+    async def used_disk_films(self, server_id: int) -> list[int]:
+        """Films already played, newest first."""
+        rows = await self._all("SELECT tmdb_id FROM diskcheck_rounds WHERE server_id = ? ORDER BY id DESC", (server_id,))
+        return [r["tmdb_id"] for r in rows]
+
+    async def update_disk_round(self, round_id: int, **fields: Any) -> None:
+        allowed = {"channel_id", "message_id", "temp_channel", "hints_revealed", "results_message_id"}
+        bad = set(fields) - allowed
+        if bad:
+            raise ValueError(f"unknown Disk Check round fields {bad}")
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        await self._run(f"UPDATE diskcheck_rounds SET {sets} WHERE id = ?", (*fields.values(), round_id))
+
+    async def close_disk_round(self, round_id: int) -> bool:
+        cur = await self.conn.execute("UPDATE diskcheck_rounds SET closed = 1 WHERE id = ? AND closed = 0", (round_id,))
+        await self.conn.commit()
+        return cur.rowcount == 1
+
+    async def disk_guess(self, round_id: int, user_id: int, solved: bool,
+                         at: Optional[str] = None) -> tuple[int, Optional[str]]:
+        """Count one guess. Returns (guesses so far, solved at). Once solved, nothing more is counted. `at` is when
+        (UTC ISO, to the microsecond, since it breaks ties)."""
+        row = await self._one("SELECT guesses, solved_at FROM diskcheck_guesses WHERE round_id = ? AND user_id = ?",
+                              (round_id, user_id))
+        if row and row["solved_at"]:
+            return row["guesses"], row["solved_at"]
+        stamp = (at or datetime.now(timezone.utc).isoformat(timespec="microseconds")) if solved else None
+        await self._run(
+            "INSERT INTO diskcheck_guesses (round_id, user_id, guesses, solved_at) VALUES (?, ?, 1, ?) "
+            "ON CONFLICT(round_id, user_id) DO UPDATE SET guesses = guesses + 1, solved_at = excluded.solved_at",
+            (round_id, user_id, stamp))
+        row = await self._one("SELECT guesses, solved_at FROM diskcheck_guesses WHERE round_id = ? AND user_id = ?",
+                              (round_id, user_id))
+        return row["guesses"], row["solved_at"]
+
+    async def disk_player(self, round_id: int, user_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM diskcheck_guesses WHERE round_id = ? AND user_id = ?", (round_id, user_id))
+
+    async def disk_guesses(self, round_id: int) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM diskcheck_guesses WHERE round_id = ? ORDER BY user_id", (round_id,))
+
+    async def set_disk_payout(self, round_id: int, user_id: int, place: int, shards: int, energy: int) -> None:
+        await self._run("UPDATE diskcheck_guesses SET place = ?, shards = ?, energy = ? WHERE round_id = ? AND user_id = ?",
+                        (place, shards, energy, round_id, user_id))
 
     # ---- Cipher Streak --------------------------------------------------------------------------
     async def solved_days(self, server_id: int, first_day: str, last_day: str, needs: str = "any") -> set[str]:
