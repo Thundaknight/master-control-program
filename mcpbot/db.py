@@ -1011,7 +1011,7 @@ CREATE TABLE disabled_commands (
 );
 """
 
-# v34 (Thunder, 2026-12-19): Disk Check, the movie barcode game. Rounds start on admin-listed weekday + time slots
+# v34 (Thunder, 2026-12-19): Disc Check, the movie barcode game. Rounds start on admin-listed weekday + time slots
 # (diskcheck_slots, "4@19:00 -6@15:00": Monday 0, "-" = off) and stay open diskcheck_hours. tmdb_id names the film in
 # the barcode library folder; title and year are kept so old rounds still read after the files change. Guesses keep
 # a count per member; solved_at is when they locked in (the tie-break). place/shards/energy are filled at close.
@@ -2471,7 +2471,7 @@ class Database:
         rows = await self._all("SELECT user_id FROM recognizer_optout WHERE server_id = ?", (server_id,))
         return {r["user_id"] for r in rows}
 
-    # ---- Disk Check -----------------------------------------------------------------------------
+    # ---- Disc Check -----------------------------------------------------------------------------
     async def create_disk_round(self, server_id: int, day: str, slot: str, tmdb_id: int, title: str,
                                 year: Optional[int], hours: int, started_at: str, closes_at: str) -> Optional[int]:
         """A new round, or None when that day's slot already had one."""
@@ -2507,7 +2507,7 @@ class Database:
         allowed = {"channel_id", "message_id", "temp_channel", "hints_revealed", "results_message_id"}
         bad = set(fields) - allowed
         if bad:
-            raise ValueError(f"unknown Disk Check round fields {bad}")
+            raise ValueError(f"unknown Disc Check round fields {bad}")
         sets = ", ".join(f"{k} = ?" for k in fields)
         await self._run(f"UPDATE diskcheck_rounds SET {sets} WHERE id = ?", (*fields.values(), round_id))
 
