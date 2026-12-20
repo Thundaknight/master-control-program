@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 34
+SCHEMA_VERSION = 35
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1059,6 +1059,15 @@ CREATE TABLE diskcheck_guesses (
 );
 """
 
+# v35 (Thunder, 2026-12-20): Disc Check hint timing is a spread over the round or the admin's own times
+# (diskcheck_hint_mode "spread"/"fixed"; diskcheck_hint_times = minutes after the start, comma separated). Each round
+# keeps the plan it started with in hint_minutes (NULL on older rounds = the spread from its hours).
+_SCHEMA_V35 = """
+ALTER TABLE settings ADD COLUMN diskcheck_hint_mode TEXT NOT NULL DEFAULT 'spread';
+ALTER TABLE settings ADD COLUMN diskcheck_hint_times TEXT NOT NULL DEFAULT '120,240,360,600';
+ALTER TABLE diskcheck_rounds ADD COLUMN hint_minutes TEXT;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
@@ -1066,7 +1075,7 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24, 25: _SCHEMA_V25, 26: _SCHEMA_V26,
               27: _SCHEMA_V27, 28: _SCHEMA_V28, 29: _SCHEMA_V29, 30: _SCHEMA_V30,
               31: _SCHEMA_V31, 32: _SCHEMA_V32, 33: _SCHEMA_V33,
-              34: _SCHEMA_V34}
+              34: _SCHEMA_V34, 35: _SCHEMA_V35}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1233,6 +1242,8 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "diskcheck_energy": "20,15,15,10",
     "diskcheck_skip": "",
     "post_diskcheck": None,
+    "diskcheck_hint_mode": "spread",
+    "diskcheck_hint_times": "120,240,360,600",
 }
 SETTINGS_EDITABLE = set(SETTINGS_DEFAULTS)
 
@@ -2473,12 +2484,13 @@ class Database:
 
     # ---- Disc Check -----------------------------------------------------------------------------
     async def create_disk_round(self, server_id: int, day: str, slot: str, tmdb_id: int, title: str,
-                                year: Optional[int], hours: int, started_at: str, closes_at: str) -> Optional[int]:
-        """A new round, or None when that day's slot already had one."""
+                                year: Optional[int], hours: int, started_at: str, closes_at: str,
+                                hint_minutes: Optional[str] = None) -> Optional[int]:
+        """A new round, or None when that day's slot already had one. `hint_minutes` is its hint plan."""
         cur = await self.conn.execute(
-            "INSERT INTO diskcheck_rounds (server_id, day, slot, tmdb_id, title, year, hours, started_at, closes_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-            (server_id, day, slot, tmdb_id, title, year, hours, started_at, closes_at))
+            "INSERT INTO diskcheck_rounds (server_id, day, slot, tmdb_id, title, year, hours, started_at, closes_at, "
+            "hint_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            (server_id, day, slot, tmdb_id, title, year, hours, started_at, closes_at, hint_minutes))
         await self.conn.commit()
         return cur.lastrowid if cur.rowcount else None
 

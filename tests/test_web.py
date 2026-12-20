@@ -496,13 +496,16 @@ def test_disk_check_page_saves_round_times_and_counts_the_library(tmp_path, monk
                 "dslot_day_8": "6", "dslot_time_8": "15:00",
                 "diskcheck_shards_0": "6", "diskcheck_shards_1": "4", "diskcheck_shards_2": "3", "diskcheck_shards_3": "1",
                 "diskcheck_energy_0": "20", "diskcheck_energy_1": "15", "diskcheck_energy_2": "15",
-                "diskcheck_energy_3": "10", "diskcheck_skip": " Tron \n\n"}
+                "diskcheck_energy_3": "10", "diskcheck_skip": " Tron \n\n",
+                "diskcheck_hint_mode": "fixed", "diskcheck_hint_times_0": "4", "diskcheck_hint_times_1": "1:30",
+                "diskcheck_hint_times_2": "6:00", "diskcheck_hint_times_3": "11:45"}
         data = [(k, v) for k, vals in form.items() for v in (vals if isinstance(vals, list) else [vals])]
         resp = await client.post(f"/s/{guild.id}/save/diskcheck", data=data, allow_redirects=False)
         assert "msg=" in resp.headers["Location"], resp.headers["Location"]
         s = await bot.db.get_settings(guild.id)
         assert s["diskcheck_slots"] == "4@09:30 4@19:00 -6@15:00"
         assert s["diskcheck_shards"] == "6,4,3,1" and s["diskcheck_skip"] == "Tron"
+        assert s["diskcheck_hint_mode"] == "fixed" and s["diskcheck_hint_times"] == "90,240,360,705"
         page = await (await client.get(f"/s/{guild.id}/diskcheck")).text()
         assert ", 1 skipped" in page and "Next round: Friday " in page
         bad = [(k, v) for k, v in data if not k.startswith("dslot_on")]
@@ -511,4 +514,13 @@ def test_disk_check_page_saves_round_times_and_counts_the_library(tmp_path, monk
         bad = [(k, "x" if k == "diskcheck_energy_1" else v) for k, v in data]
         resp = await client.post(f"/s/{guild.id}/save/diskcheck", data=bad, allow_redirects=False)
         assert "err=" in resp.headers["Location"]
+        late = [(k, "12" if k == "diskcheck_hours" else v) for k, v in data]
+        resp = await client.post(f"/s/{guild.id}/save/diskcheck", data=late, allow_redirects=False)
+        assert "won't%20post" not in resp.headers["Location"]
+        late = [(k, "6" if k == "diskcheck_hours" else v) for k, v in data]
+        resp = await client.post(f"/s/{guild.id}/save/diskcheck", data=late, allow_redirects=False)
+        assert "2%20hint%20times%20are%20at%20or%20after" in resp.headers["Location"]
+        bad = [(k, "2:75" if k == "diskcheck_hint_times_1" else v) for k, v in data]
+        resp = await client.post(f"/s/{guild.id}/save/diskcheck", data=bad, allow_redirects=False)
+        assert "Hint%202" in resp.headers["Location"]
     run(go())

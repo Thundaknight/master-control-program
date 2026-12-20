@@ -27,7 +27,9 @@ DAY_FULL = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", 
 DEFAULT_SLOTS = "4@19:00"               # Fridays at 7 PM Pacific
 DEFAULT_HOURS = 12
 HINT_SHARES = (2, 4, 6, 10)            # hours into a 12-hour round, like Decrypt; scaled to the round's length
-HINT_NAMES = ("decade and genres", "runtime and rating", "studio or series", "the title with letters blanked")
+HINT_NAMES = ("runtime and rating", "a main actor", "studio or series", "the title with letters blanked")
+HINT_MODES = ("spread", "fixed")       # spread over the round, or the admin's own times (Thunder, 2026-12-20)
+DEFAULT_HINT_TIMES = "120,240,360,600"  # minutes after the start, for the "fixed" mode
 GUESS_COOLDOWN = 15                    # seconds between one member's guesses
 SLOT_GRACE = timedelta(minutes=30)     # a start time missed by more than this (bot down) waits for the next one
 MAX_SLOTS = 14
@@ -56,6 +58,7 @@ class Film:
     certification: Optional[str] = None
     collection: Optional[str] = None
     runtime: Optional[int] = None
+    cast: list[str] = field(default_factory=list)       # top-billed first (n8n adds it from Radarr's credits)
 
     @property
     def label(self) -> str:
@@ -97,7 +100,8 @@ def film_from(meta: dict, image: Path) -> Optional[Film]:
                 alternate_titles=[str(t) for t in (meta.get("alternateTitles") or []) if t][:15],
                 genres=[str(g) for g in (meta.get("genres") or []) if g],
                 studio=text("studio"), certification=text("certification"), collection=text("collection"),
-                runtime=int(runtime) if isinstance(runtime, int) and runtime > 0 else None)
+                runtime=int(runtime) if isinstance(runtime, int) and runtime > 0 else None,
+                cast=[str(c).strip() for c in (meta.get("cast") or []) if c and str(c).strip()][:10])
 
 
 def load_library(folder: str | os.PathLike) -> list[Film]:
@@ -224,13 +228,64 @@ def is_match(text: str, answer: Film, library: Sequence[Film] = ()) -> bool:
 
 # ---- hints ----------------------------------------------------------------------------------------------------------
 def hint_minutes(hours: int) -> list[int]:
-    """When the four hints post, in minutes after the start: 2, 4, 6 and 10 hours of a 12-hour round, scaled."""
+    """The spread: the four hints at 2, 4, 6 and 10 hours of a 12-hour round, scaled to the round's length."""
     return [max(1, round(h * 60 * hours / 12)) for h in HINT_SHARES]
 
 
-def hints_due(started: datetime, now: datetime, hours: int) -> int:
+def parse_hint_times(text: Optional[str]) -> list[int]:
+    """ "120,240,360,600" -> [120, 240, 360, 600]: minutes after the start, sorted. Bad text gives the default."""
+    try:
+        mins = sorted(int(x) for x in (text or "").replace(" ", "").split(",") if x != "")
+    except ValueError:
+        mins = []
+    if len(mins) != len(HINT_SHARES) or any(m < 1 for m in mins):
+        mins = [int(x) for x in DEFAULT_HINT_TIMES.split(",")]
+    return mins
+
+
+def hint_plan(hours: int, mode: str = "spread", times: Optional[str] = None) -> list[int]:
+    """When each hint posts, in minutes after the start. Set times at or after the close are dropped."""
+    if mode == "fixed":
+        return [m for m in parse_hint_times(times) if m < hours * 60]
+    return hint_minutes(hours)
+
+
+def store_plan(minutes: Sequence[int]) -> str:
+    return ",".join(str(m) for m in minutes)
+
+
+def load_plan(text: Optional[str], hours: int) -> list[int]:
+    """A round's saved plan (empty text: a round from before plans were saved, so the spread)."""
+    if text is None:
+        return hint_minutes(hours)
+    return [int(x) for x in text.split(",") if x.strip().isdigit()]
+
+
+def hints_due(started: datetime, now: datetime, plan: Sequence[int]) -> int:
     minutes = (now - started).total_seconds() / 60
-    return sum(1 for m in hint_minutes(hours) if minutes >= m)
+    return sum(1 for m in plan if minutes >= m)
+
+
+def duration_text(minutes: int) -> str:
+    """90 -> "1 h 30 min", 120 -> "2 h", 45 -> "45 min"."""
+    h, m = divmod(int(minutes), 60)
+    if h and m:
+        return f"{h} h {m} min"
+    return f"{h} h" if h else f"{m} min"
+
+
+def clock_text(minutes: int) -> str:
+    """Minutes as the admin page's H:MM box: 150 -> "2:30"."""
+    return f"{minutes // 60}:{minutes % 60:02d}"
+
+
+def parse_clock(text: str) -> int:
+    """ "2:30" or "2" (hours) -> minutes. Raises ValueError."""
+    text = text.strip()
+    m = re.fullmatch(r"(\d{1,2})(?::([0-5]\d))?", text)
+    if not m:
+        raise ValueError(text)
+    return int(m.group(1)) * 60 + int(m.group(2) or 0)
 
 
 def title_pattern(title: str) -> str:
@@ -249,31 +304,44 @@ def title_pattern(title: str) -> str:
 
 
 def hint_text(film: Film, n: int) -> str:
-    """Hint n (1 to 4)."""
+    """Hint n (1 to 4). The year and genres are on the round post itself (Thunder, 2026-12-20)."""
     if n == 1:
-        decade = f"{film.year // 10 * 10}s" if film.year else "Unknown decade"
-        genres = ", ".join(film.genres[:3])
-        return f"{decade} · {genres}" if genres else decade
-    if n == 2:
         parts = [f"{film.runtime} min" if film.runtime else None, film.certification]
         return " · ".join(p for p in parts if p) or "No runtime or rating on file"
+    if n == 2:
+        return f"Starring {film.cast[0]}" if film.cast else "No cast on file"
     if n == 3:
         if film.collection:
             return f"Part of {film.collection}"
         if film.studio:
             return f"Studio: {film.studio}"
-        return f"Released in {film.year}" if film.year else "No studio on file"
+        return "No studio on file"
     return f"`{title_pattern(film.title)}`"
 
 
-def hours_phrase(hours: int) -> str:
-    """When the hints post, for the round's rules: "2, 4, 6 and 10 hours" or "30, 60, 90 and 150 minutes"."""
-    mins = hint_minutes(hours)
+def year_text(film: Optional[Film]) -> str:
+    return str(film.year) if film is not None and film.year else "Unknown"
+
+
+def genres_text(film: Optional[Film]) -> str:
+    return ", ".join(film.genres[:3]) if film is not None and film.genres else "Unknown"
+
+
+def hours_phrase(plan: Sequence[int]) -> str:
+    """When the hints post, for the round's rules: "2, 4, 6 and 10 hours", "30, 60, 90 and 150 minutes" or, for
+    mixed set times, "1 h 30 min, 3 h and 5 h"."""
+    mins = list(plan)
+    if not mins:
+        return "never (no hints this round)"
     if all(m % 60 == 0 for m in mins):
-        nums, unit = [str(m // 60) for m in mins], "hours"
+        nums, unit = [str(m // 60) for m in mins], " hours" if mins[-1] != 60 or len(mins) > 1 else " hour"
+    elif all(m < 60 for m in mins):
+        nums, unit = [str(m) for m in mins], " minutes"
     else:
-        nums, unit = [str(m) for m in mins], "minutes"
-    return ", ".join(nums[:-1]) + f" and {nums[-1]} {unit}"
+        nums, unit = [duration_text(m) for m in mins], ""
+    if len(nums) == 1:
+        return nums[0] + unit
+    return ", ".join(nums[:-1]) + f" and {nums[-1]}{unit}"
 
 
 # ---- the schedule ---------------------------------------------------------------------------------------------------
@@ -383,13 +451,3 @@ def results_lines(placed: Sequence[tuple[int, int, int, int]], rest_shards: int,
                      f"({rest_shards} Cipher Shard{'s' if rest_shards != 1 else ''} × rank multiplier and "
                      f"{rest_energy} Energy each).")
     return lines
-
-
-def how_to_play(shards: Sequence[int], hours: int, cooldown: int = GUESS_COOLDOWN) -> str:
-    return (f"1. Press **Scan disc** and type the film's title. The year isn't needed.\n"
-            f"2. Guess as often as you like, once every {cooldown} seconds. Every guess counts, and only you see the "
-            "replies.\n"
-            f"3. When the round closes, the fewest guesses wins: {shards[0]}, {shards[1]} and {shards[2]} Cipher "
-            f"Shards for 1st, 2nd and 3rd and {shards[3]} for everyone else who got it, times your rank multiplier, "
-            "plus Energy.\n"
-            f"4. Hints post here after {hours_phrase(hours)}.")

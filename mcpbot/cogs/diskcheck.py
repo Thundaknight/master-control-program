@@ -45,10 +45,14 @@ def when(row, key: str) -> datetime:
     return datetime.fromisoformat(row[key])
 
 
-def hints_text(film: Optional[rules.Film], shown: int, hours: int, started: datetime) -> str:
+def plan_of(row) -> list[int]:
+    return rules.load_plan(row["hint_minutes"], row["hours"])
+
+
+def hints_text(film: Optional[rules.Film], shown: int, plan: list[int], started: datetime) -> str:
     """The post's Hints section: the hints out so far and when the next one posts."""
     lines = [f"**{i}.** {rules.hint_text(film, i)}" for i in range(1, shown + 1)] if film else []
-    minutes = rules.hint_minutes(hours)
+    minutes = plan
     if shown < len(minutes):
         at = started + timedelta(minutes=minutes[shown])
         lines.append(f"Hint {shown + 1} ({rules.HINT_NAMES[shown]}) {grid.discord_ts(at, 'R')}.")
@@ -56,14 +60,17 @@ def hints_text(film: Optional[rules.Film], shown: int, hours: int, started: date
 
 
 def round_post(settings, hours: int, started: datetime, closes: datetime, library: int,
-               film: Optional[rules.Film], shown: int, results: str, players: int = 0) -> discord.Embed:
+               film: Optional[rules.Film], shown: int, results: str, players: int = 0,
+               plan: Optional[list[int]] = None) -> discord.Embed:
     """The round post (without its image), from the admin's text (posttext) or the built-in."""
     shards = rules.parse_amounts(settings["diskcheck_shards"], rules.DEFAULT_SHARDS)
+    plan = rules.hint_minutes(hours) if plan is None else plan
     embed = post_embed("diskcheck", settings["post_diskcheck"], {
         "closes": grid.discord_ts(closes, "R"), "hours": hours, "library": library,
         "cooldown": rules.GUESS_COOLDOWN, "first": shards[0], "second": shards[1], "third": shards[2],
-        "rest": shards[3], "hint_times": rules.hours_phrase(hours),
-        "hints": hints_text(film, shown, hours, started), "results": results}, COLOUR)
+        "rest": shards[3], "hint_times": rules.hours_phrase(plan),
+        "hints": hints_text(film, shown, plan, started), "results": results,
+        "year": rules.year_text(film), "genres": rules.genres_text(film)}, COLOUR)
     embed.set_footer(text=f"{players} program{'s' if players != 1 else ''} scanning")
     return embed
 
@@ -147,7 +154,7 @@ class DiskCheck(commands.Cog):
         for row in await db.open_disk_rounds(guild.id):
             if now >= when(row, "closes_at"):
                 await self.close(guild, row)
-            elif rules.hints_due(when(row, "started_at"), now, row["hours"]) > row["hints_revealed"]:
+            elif rules.hints_due(when(row, "started_at"), now, plan_of(row)) > row["hints_revealed"]:
                 await self.post_hints(guild, row, now)
         settings = await db.get_settings(guild.id)
         if not settings["diskcheck_enabled"]:
@@ -184,8 +191,9 @@ class DiskCheck(commands.Cog):
         hours = max(1, int(settings["diskcheck_hours"] or rules.DEFAULT_HOURS))
         closes = now + timedelta(hours=hours)
         day = day or grid.local_day(now).isoformat()
+        plan = rules.hint_plan(hours, settings["diskcheck_hint_mode"], settings["diskcheck_hint_times"])
         round_id = await db.create_disk_round(guild.id, day, slot, film.tmdb_id, film.title, film.year, hours,
-                                              iso(now), iso(closes))
+                                              iso(now), iso(closes), rules.store_plan(plan))
         if round_id is None:
             return "That round has already started."
         channel, temp = await gamechannel.open_channel(guild, settings, "diskcheck", "disc-check")
@@ -223,12 +231,12 @@ class DiskCheck(commands.Cog):
     def round_embed(self, guild, row, settings, now: datetime, players: int = 0) -> discord.Embed:
         return round_post(settings, row["hours"], when(row, "started_at"), when(row, "closes_at"),
                           len(self.library()), self.film(row["tmdb_id"]), row["hints_revealed"],
-                          self.results_place(guild, settings, row), players)
+                          self.results_place(guild, settings, row), players, plan_of(row))
 
     # ---- hints ----------------------------------------------------------------------------------------
     async def post_hints(self, guild, row, now: datetime) -> None:
         db = self.bot.db
-        due = min(len(rules.HINT_SHARES), rules.hints_due(when(row, "started_at"), now, row["hours"]))
+        due = rules.hints_due(when(row, "started_at"), now, plan_of(row))
         film = self.film(row["tmdb_id"])
         await db.update_disk_round(row["id"], hints_revealed=due)
         channel = guild.get_channel(row["channel_id"]) if row["channel_id"] else None

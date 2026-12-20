@@ -119,10 +119,12 @@ It's Trivia Night in the Grid! Can you answer the questions in time?
 **Rewards:** {reward} Cipher Shards for each right answer, and {perfect_bonus} more for a perfect score.""",
     "diskcheck": """# 💿 Disc Check
 An identity disc surfaced on the Grid, holding a whole film squeezed into one stripe: every moment of it, left to right. Which film is it?
+### Year
+{year}
+### Genre
+{genres}
 ### Closes
 {closes}
-### Library
-{library} films
 ## How to play
 1. Press **Scan disc** and type the film's title. The year isn't needed.
 2. Guess as often as you like, once every {cooldown} seconds. Every guess counts, and only you see the replies.
@@ -199,6 +201,8 @@ VARIABLES: dict[str, tuple[tuple[str, str], ...]] = {
         ("closes", "when trivia closes and results post (relative time)"),
     ),
     "diskcheck": (
+        ("year", "the film's release year"),
+        ("genres", "the film's genres (up to three)"),
         ("closes", "when the round closes and results post (relative time)"),
         ("hours", "how many hours the round stays open"),
         ("library", "how many films are in the barcode library"),

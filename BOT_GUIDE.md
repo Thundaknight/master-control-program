@@ -8,6 +8,14 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-20, Disc Check made easier:** the round post now shows the film's **year** and **genre** from the
+  start (new `{year}` and `{genres}` values for Edit text). The hints are now runtime and rating, then a main
+  actor ("Starring ..."), then studio or series, then the title with letters blanked. **Hint timing** on the
+  page is either **Spread over the round** (2, 4, 6 and 10 hours of a 12-hour round, scaled, as before) or
+  **Set times**, four hours:minutes boxes after the start; a time at or after the close is skipped. Each round
+  keeps the timing it started with. The actor hint needs a `cast` list (top-billed first) in each film's
+  `.json`; films without one say "No cast on file". Schema v35. A post text edited before this keeps its own
+  wording: press **Reset to built-in** to get the year and genre boxes.
 - **2026-12-19, Disc Check name:** the movie barcode game is now called **Disc Check** (it was spelled Disk
   Check). Its temporary channel is #disc-check. Settings and rounds are unchanged.
 - **2026-12-19, Disc Check:** a new game under **Games**, off by default. Each round posts one film's
@@ -652,7 +660,9 @@ the game channel otherwise. Every number below is a setting on its page under **
   member who gets it is locked in with their guess count. A guess counts when it's close to the title, the
   original title or an alternate title (no typos under 5 letters, then one per 6 letters; "Ten" is "10";
   numbers must match, so "Toy Story 3" never wins a "Toy Story 2" round) and no other film in the library is
-  closer. Hints post at 2, 4, 6 and 10 hours of a 12-hour round (scaled for other lengths) and don't lower
+  closer. The post shows the film's year and genre. Four hints follow: runtime and rating, a main actor,
+  studio or series, and the title with letters blanked. **Hint timing** spreads them over the round (2, 4, 6
+  and 10 hours of a 12-hour round, scaled for other lengths) or uses your own **Hint times**. Hints don't lower
   the prize. At the close MCP pays everyone who identified it by place (Cipher Shards times the rank
   multiplier, plus Energy; both lists are on the page), posts the film, the top 3 and how many others got it
   in the announcement channel, and deletes the temporary channel. Films don't repeat until every film in
@@ -660,11 +670,12 @@ the game channel otherwise. Every number below is a setting on its page under **
   straight away.
   The library is a folder of `Title (Year) [tmdb-ID].png` images, each with a `.json` beside it holding
   `title`, `year` and `tmdbId` (required) and, for matching and hints, `originalTitle`, `alternateTitles`,
-  `genres`, `runtimeMinutes`, `certification`, `studio` and `collection`. MCP reads it from `barcodes` beside
+  `genres`, `runtimeMinutes`, `certification`, `cast` (a list of names, top-billed first), `studio` and
+  `collection`. MCP reads it from `barcodes` beside
   the database (`/data/barcodes`) or from `BARCODE_DIR`, and picks up new films as they appear. Any tool can
   make them; one way is an n8n workflow that runs ffmpeg on each film overnight
   (`-skip_frame nokey -vf fps=W/T,scale=1:H,tile=Wx1`, with letterbox bars trimmed by `cropdetect`) and
-  writes the `.json` from Radarr's movie list. MCP never changes the folder.
+  writes the `.json` from Radarr's movie list, with the cast from Radarr's credits (`/api/v3/credit`). MCP never changes the folder.
 - **Temporary channels (Grid Trivia, Recognizer Patrol, Disc Check):** with a **Temporary channel category** picked on
   the game's page, each round gets its own channel in that category, synced to the category's permissions.
   When the round ends the result posts in the **Announcement channel** and the round's channel is deleted.
