@@ -28,6 +28,7 @@ import time
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from datetime import time as clock_time
+from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import quote, urlencode
 
@@ -954,7 +955,10 @@ def sample_diskcheck(settings, now: datetime, library: int = 0):
     hours = settings["diskcheck_hours"]
     results = "the announcement channel" if settings["diskcheck_announce_channel_id"] or \
         settings["diskcheck_category_id"] else "this channel"
-    embed = disk_post(settings, hours, posted, posted + timedelta(hours=hours), library, None, 0, results)
+    plan = disk_rules.hint_plan(hours, settings["diskcheck_hint_mode"], settings["diskcheck_hint_times"])
+    sample = disk_rules.Film(tmdb_id=0, title="Sample", year=1982, image=Path(), genres=["Science Fiction", "Action"])
+    embed = disk_post(settings, hours, posted, posted + timedelta(hours=hours), library, sample, 0, results,
+                      plan=plan)
     embed.set_image(url=sample_barcode())
     return embed, {"buttons": ("💿 Scan disc",)}, posted
 
@@ -1106,8 +1110,13 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("diskcheck_enabled", "Disc Check", "Post a movie barcode round at each time on the list below.", "bool"),
         ("diskcheck_slots", "Round times", "Pacific. Add a row for each round: a day can have several, and days "
          "with no row have none.", "slots"),
-        ("diskcheck_hours", "Hours open", "How long each round runs. The film and winners are revealed after this. "
-         "Hints post at 2, 4, 6 and 10 hours of a 12-hour round, scaled to the length.", "int:1:72"),
+        ("diskcheck_hours", "Hours open", "How long each round runs. The film and winners are revealed after this.",
+         "int:1:72"),
+        ("diskcheck_hint_mode", "Hint timing", "Spread: the four hints post at 2, 4, 6 and 10 hours of a 12-hour "
+         "round, scaled to its length. Set times: they post at the times below.",
+         "opts:spread=Spread over the round|fixed=Set times"),
+        ("diskcheck_hint_times", "Hint times", "For Set times: hours:minutes after the round starts (2:30 is two and "
+         "a half hours in). A time at or after the close is skipped. Changes apply from the next round.", "hinttimes"),
         ("diskcheck_channel_id", "Channel", "Empty means the game channel.", "post"),
         ("diskcheck_category_id", "Temporary channel category", "Pick a category and MCP makes a disc-check channel "
          "there for each round, with the category's permissions, and deletes it when the round closes. Empty means "
@@ -1348,6 +1357,12 @@ def control(guild, key: str, kind: str, value) -> str:
         return ('<span class="row places">' + " ".join(
             f'<label>{name} {number(f"{key}_{i}", amounts[i], 0, 1000)}</label>'
             for i, name in enumerate(("1st", "2nd", "3rd", "Others"))) + "</span>")
+    if kind == "hinttimes":
+        mins = disk_rules.parse_hint_times(value)
+        return ('<span class="row places">' + " ".join(
+            f'<label>Hint {i + 1} <input class="text" name="{key}_{i}" value="{disk_rules.clock_text(m)}" '
+            f'size="5" maxlength="5" pattern="\\d{{1,2}}(:[0-5]\\d)?" aria-label="Hint {i + 1} time"></label>'
+            for i, m in enumerate(mins)) + "</span>")
     if kind == "skiplist":
         return (f'<textarea name="{key}" rows="4" maxlength="{SKIP_MAX}" placeholder="One film per line">'
                 f'{e(value or "")}</textarea>')
@@ -1441,6 +1456,19 @@ def parse_value(guild, kind: str, raw: Optional[str]) -> Any:
         if len(parts) != disk_rules.PLACES or not all(p.strip().isdigit() and int(p) <= 1000 for p in parts):
             raise ValueError("Enter a whole number from 0 to 1000 for each place.")
         return ",".join(str(int(p)) for p in parts)
+    if kind == "hinttimes":
+        mins = []
+        for n, part in enumerate(raw.split(","), 1):
+            try:
+                m = disk_rules.parse_clock(part)
+            except ValueError:
+                raise ValueError(f"Hint {n}: enter hours:minutes, like 2:30.") from None
+            if not 1 <= m <= 72 * 60:
+                raise ValueError(f"Hint {n}: pick a time from 0:01 to 72:00.")
+            mins.append(m)
+        if len(mins) != len(disk_rules.HINT_SHARES):
+            raise ValueError("Enter a time for each hint.")
+        return disk_rules.store_plan(sorted(mins))
     if kind == "skiplist":
         if len(raw) > SKIP_MAX:
             raise ValueError(f"The list is too long ({SKIP_MAX:,} characters at most).")
@@ -2992,6 +3020,10 @@ class WebApp:
                 raw = form_round_times(form) if raw else current[key]
             if kind == "slots":      # Disc Check's Round times: one row per day + time, each with its own switch
                 raw = form_disk_slots(form) if raw else current[key]
+            if kind == "hinttimes":  # four H:MM boxes, one per hint
+                raw = ",".join((form.get(f"{key}_{i}") or "").strip() for i in range(len(disk_rules.HINT_SHARES))) \
+                    if form.get(f"{key}_0") is not None else \
+                    ",".join(disk_rules.clock_text(m) for m in disk_rules.parse_hint_times(current[key]))
             if kind == "places":     # four number boxes: 1st, 2nd, 3rd, everyone else
                 raw = ",".join((form.get(f"{key}_{i}") or "").strip() for i in range(disk_rules.PLACES)) \
                     if form.get(f"{key}_0") is not None else current[key]
@@ -3037,6 +3069,12 @@ class WebApp:
             problems.append("No round times are on, so Decrypt the Grid won't post.")
         if section == "diskcheck" and after["diskcheck_enabled"] and not disk_rules.active_slots(after["diskcheck_slots"]):
             problems.append("No round times are on, so Disc Check won't post.")
+        if section == "diskcheck" and after["diskcheck_hint_mode"] == "fixed":
+            late = len(disk_rules.parse_hint_times(after["diskcheck_hint_times"])) - len(disk_rules.hint_plan(
+                after["diskcheck_hours"], "fixed", after["diskcheck_hint_times"]))
+            if late:
+                problems.append(f"{late} hint time{'s are' if late != 1 else ' is'} at or after the round closes "
+                                f"({after['diskcheck_hours']} hours), so {'they' if late != 1 else 'it'} won't post.")
         if section == "trivia" and after["trivia_enabled"] and not trivia_rules.parse_days(after["trivia_days"]):
             problems.append("No days are picked, so Grid Trivia won't post.")
         if section == "heist" and after["heist_max_chance"] < after["heist_base_chance"]:

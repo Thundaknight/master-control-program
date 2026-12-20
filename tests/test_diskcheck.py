@@ -80,28 +80,45 @@ def test_closer_film_in_library_wins():
 
 def test_hints():
     f = film(1, "10 Things I Hate About You", 1999, genres=["Comedy", "Romance", "Drama", "Teen"], runtime=97,
-             certification="PG-13", studio="Touchstone")
-    assert dc.hint_text(f, 1) == "1990s · Comedy, Romance, Drama"
-    assert dc.hint_text(f, 2) == "97 min · PG-13"
+             certification="PG-13", studio="Touchstone", cast=["Heath Ledger", "Julia Stiles"])
+    assert dc.hint_text(f, 1) == "97 min · PG-13"
+    assert dc.hint_text(f, 2) == "Starring Heath Ledger"
     assert dc.hint_text(f, 3) == "Studio: Touchstone"
     assert dc.hint_text(f, 4) == "`1_ T_____ I H___ A____ Y__`"
+    assert dc.year_text(f) == "1999" and dc.genres_text(f) == "Comedy, Romance, Drama"
     f.collection = "Teen Classics Collection"
     assert dc.hint_text(f, 3) == "Part of Teen Classics Collection"
     bare = film(2, "Mystery", None)
-    assert dc.hint_text(bare, 1) == "Unknown decade"
-    assert "No runtime" in dc.hint_text(bare, 2)
+    assert "No runtime" in dc.hint_text(bare, 1) and dc.hint_text(bare, 2) == "No cast on file"
+    assert dc.year_text(bare) == "Unknown" and dc.genres_text(None) == "Unknown"
     assert dc.title_pattern("Spider-Man: No Way Home") == "S_____-___: N_ W__ H___"
 
 
-def test_hint_times_scale_with_round_length():
+def test_cast_loads_from_json(tmp_path):
+    write_film(tmp_path, 1, "Tron", 1982, cast=["Jeff Bridges", " ", "Bruce Boxleitner"])
+    assert dc.load_library(tmp_path)[0].cast == ["Jeff Bridges", "Bruce Boxleitner"]
+
+
+def test_hint_plans():
     assert dc.hint_minutes(12) == [120, 240, 360, 600]
     assert dc.hint_minutes(3) == [30, 60, 90, 150]
-    assert dc.hours_phrase(12) == "2, 4, 6 and 10 hours"
-    assert dc.hours_phrase(3) == "30, 60, 90 and 150 minutes"
+    assert dc.hint_plan(12) == [120, 240, 360, 600]
+    assert dc.hint_plan(6, "fixed", "30,90,300,400") == [30, 90, 300]          # 400 min is after a 6 h close
+    assert dc.hint_plan(12, "fixed", "junk") == [120, 240, 360, 600]
+    assert dc.parse_hint_times("600,120,240,360") == [120, 240, 360, 600]
+    assert dc.load_plan(None, 3) == [30, 60, 90, 150] and dc.load_plan("", 3) == []
+    assert dc.load_plan(dc.store_plan([90, 200]), 12) == [90, 200]
+    assert dc.hours_phrase([120, 240, 360, 600]) == "2, 4, 6 and 10 hours"
+    assert dc.hours_phrase([30, 60, 90, 150]) == "30 min, 1 h, 1 h 30 min and 2 h 30 min"
+    assert dc.hours_phrase([15, 30, 45, 50]) == "15, 30, 45 and 50 minutes"
+    assert dc.hours_phrase([90, 180]) == "1 h 30 min and 3 h"
+    assert dc.hours_phrase([]).startswith("never")
+    assert dc.parse_clock("2:30") == 150 and dc.parse_clock("4") == 240 and dc.clock_text(705) == "11:45"
     start = datetime(2026, 12, 18, 19, 0, tzinfo=ZONE)
-    assert dc.hints_due(start, start + timedelta(minutes=119), 12) == 0
-    assert dc.hints_due(start, start + timedelta(hours=6), 12) == 3
-    assert dc.hints_due(start, start + timedelta(hours=11), 12) == 4
+    plan = dc.hint_minutes(12)
+    assert dc.hints_due(start, start + timedelta(minutes=119), plan) == 0
+    assert dc.hints_due(start, start + timedelta(hours=6), plan) == 3
+    assert dc.hints_due(start, start + timedelta(hours=11), plan) == 4
 
 
 def test_slots_parse_and_format():
@@ -216,6 +233,9 @@ def test_round_runs_in_its_own_channel_and_pays_by_fewest_guesses(tmp_path):
         post = made[0].messages[row["message_id"]]
         assert post.embed.title == "💿 Disc Check" and post.embed.image.url == "attachment://barcode.png"
         assert "<#80>" in str(post.embed.fields)                             # winners revealed in #announcements
+        fields = {f.name: f.value for f in post.embed.fields}
+        assert fields["Year"] == "2016" and fields["Genre"] == "Thriller"     # on the post from the start
+        assert row["hint_minutes"] == "120,240,360,600"
 
         # 1st (2 guesses), 2nd and 3rd (3 guesses each, earlier lock-in first), 4th, and a member who never got it
         a, b, c, d, e = (guild.add_member(i) for i in (11, 12, 13, 14, 15))
@@ -235,7 +255,8 @@ def test_round_runs_in_its_own_channel_and_pays_by_fewest_guesses(tmp_path):
 
         await game_cog.tick(guild, now=start + timedelta(hours=2, minutes=1))
         assert (await db.get_disk_round(row["id"]))["hints_revealed"] == 1
-        assert any(isinstance(s, str) and s.startswith("💡 **Hint 1**") and "2010s" in s for s in made[0].sent)
+        assert any(isinstance(s, str) and s.startswith("💡 **Hint 1**") and "103 min · PG-13" in s
+                   for s in made[0].sent)
         await game_cog.tick(guild, now=start + timedelta(hours=10, minutes=1))
         assert (await db.get_disk_round(row["id"]))["hints_revealed"] == 4
 
@@ -294,4 +315,23 @@ def test_wrong_guesses_cooldown_and_closed_round(tmp_path):
         late = interaction(guild, member, row["message_id"])
         await game_cog.open_guess(late)
         assert act_text(late) == "This scan has ended."
+    run(go())
+
+
+def test_set_hint_times_are_kept_by_the_round(tmp_path):
+    async def go():
+        bot, guild, games, news, made, game_cog = await game(tmp_path, temp=False)
+        await bot.db.set_setting(guild.id, "diskcheck_hint_mode", "fixed")
+        await bot.db.set_setting(guild.id, "diskcheck_hint_times", "30,60,90,800")       # 800 min is after the close
+        await game_cog.run_now(guild)
+        row = (await bot.db.recent_disk_rounds(guild.id))[0]
+        assert row["hint_minutes"] == "30,60,90"
+        post = games.messages[row["message_id"]]
+        assert "Hints post here after 30 min, 1 h and 1 h 30 min." in str(post.embed.fields)
+        await bot.db.set_setting(guild.id, "diskcheck_hint_mode", "spread")             # a running round keeps its plan
+        start = datetime.fromisoformat(row["started_at"])
+        await game_cog.tick(guild, now=start + timedelta(minutes=61))
+        assert (await bot.db.get_disk_round(row["id"]))["hints_revealed"] == 2
+        await game_cog.tick(guild, now=start + timedelta(hours=11))
+        assert (await bot.db.get_disk_round(row["id"]))["hints_revealed"] == 3
     run(go())
