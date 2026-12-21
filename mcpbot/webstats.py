@@ -1,7 +1,7 @@
 """The Stats tab of the admin page: messages, voice, media, emoji, channels and members, with charts.
 
 The numbers come from `stats_hourly` and `stats_emoji` (see stats.py and cogs/stats.py) and, for voice sessions,
-from `voice_sessions`. Charts are drawn in the browser from JSON in data attributes, by the small script below
+from `voice_sessions`. The Games view reads the games' own tables and the shard ledger (gamestats.py). Charts are drawn in the browser from JSON in data attributes, by the small script below
 (plain SVG, no chart library). Tables use the page's own sortable, searchable table.
 """
 from __future__ import annotations
@@ -14,11 +14,12 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 from urllib.parse import urlencode
 
+from . import gamestats as gs
 from . import grid, stats
 
 e = html.escape
 VIEWS = {"overview": "stats", "messages": "stats_messages", "voice": "stats_voice", "media": "stats_media",
-         "emoji": "stats_emoji", "channels": "stats_channels", "members": "stats_members"}
+         "emoji": "stats_emoji", "channels": "stats_channels", "members": "stats_members", "games": "stats_games"}
 BAR = "var(--bar)"
 SERIES = ("var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)", "var(--s5)", "var(--s6)")
 OTHER = "var(--other)"
@@ -51,6 +52,7 @@ CSS = """
 .chart .grid{stroke:var(--rule)} .chart .base{stroke:var(--edge)}
 .chart .hit{fill:transparent} .chart .hit:hover{fill:rgba(255,255,255,.04)}
 .cols2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:20px;margin:20px 0}
+.cols4{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:20px;margin:20px 0}
 .cols3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:20px;margin:20px 0}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 2px}
 .chip{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:0 12px;border:1px solid var(--edge);border-radius:18px;color:var(--sub);font:600 13px var(--bfont);text-decoration:none}
@@ -737,9 +739,19 @@ async def member_profile(p: Page, uid: int) -> str:
                    "Favourite channel", "", True),
                   (p.emoji_cell(fav_emoji, with_name=False)[0] if fav_emoji else "–", "Favourite emoji", "", True),
                   (stats.hour_label(peak) if peak is not None else "–", "Busiest hour", "", True)])
+    mine = [x for x in gs.plays_from(await db.game_rows(gid, p.a, p.b)) if x["user_id"] == uid]
+    game_tiles = ""
+    if mine:
+        gt = gs.summary(mine)
+        played = gs.by_game(mine)
+        fav = max(played, key=lambda k: played[k]["plays"])
+        game_tiles = kpis([(n1(gt["rounds"]), "Game rounds", ""), (n1(gt["guesses"]), "Guesses", ""),
+                           (n1(gt["right"]), "Right", ""), (n1(gt["wins"]), "Game wins", ""),
+                           (num(gt["guesses_per_solve"])[0], "Guesses per solve", ""),
+                           (e(gs.LABELS[fav]), "Most played game", "", True)])
     close = f'<a class="btn plain" href="{e(p.url("members"))}">Close</a>'
     return (f'<div class="card" style="margin:20px 0"><div class="phead"><div class="who2">{p.avatar(uid, 56)}<div><h2>{e(name)}</h2>'
-            f'<span class="muted">{rank}{p.range_text}</span></div></div>{close}</div>{tiles}'
+            f'<span class="muted">{rank}{p.range_text}</span></div></div>{close}</div>{tiles}{game_tiles}'
             '<div class="legend"><span><i style="background:var(--bar)"></i>Messages</span>'
             '<span><i style="background:var(--s1)"></i>Voice hours</span></div><div class="cols2" style="margin:0">'
             + chart(p.labels, [{"name": "Messages", "color": BAR, "data": stats.series(by_day, p.start, p.end, "messages")}],
@@ -750,6 +762,235 @@ async def member_profile(p: Page, uid: int) -> str:
             + "</div></div>")
 
 
+def pct(x: Optional[float]) -> tuple[str, float]:
+    return (f"{round(x * 100)}%", round(x, 4)) if x is not None else ("–", -1)
+
+
+def num(x: Optional[float], digits: int = 1) -> tuple[str, float]:
+    return (f"{round(x, digits):,}".removesuffix(".0"), round(x, 3)) if x is not None else ("–", -1)
+
+
+async def games(p: Page, w) -> str:
+    db, gid = p.db, p.guild.id
+    g = p.query.get("g", "")
+    g = g if g in gs.LABELS else ""
+    raw = await db.game_rows(gid, p.a, p.b)
+    held = await db.game_rounds_held(gid, p.a, p.b)
+    every = gs.plays_from(raw)
+    prev = gs.plays_from(await db.game_rows(gid, p.pstart.isoformat(), p.pend.isoformat()))
+    if g:
+        every_g = [x for x in every if x["game"] == g]
+        prev = [x for x in prev if x["game"] == g]
+    else:
+        every_g = every
+    plays = every_g
+    start_utc, end_utc = p.utc_bounds()
+    earned, spent, by_member_src = gs.shard_flows(await db.shard_ledger_between(gid, start_utc, end_utc))
+    t, pt = gs.summary(plays), gs.summary(prev)
+    label = gs.LABELS.get(g)
+
+    def from_games(uid: int) -> int:
+        src = by_member_src.get(uid, {})
+        return src.get(label, 0) if g else sum(src.values())
+    ciphers = earned.get(label, 0) if g else sum(earned.values())
+    chips = "".join(
+        f'<a class="chip{" on" if key == g else ""}" href="{e(p.url(g=key or None))}">'
+        + (f'<i style="background:{SERIES[i - 1]}"></i>' if key else "") + f"{e(name)}</a>"
+        for i, (key, name) in enumerate((("", "All games"),) + gs.GAMES))
+    tiles = [(n1(t["rounds"]), "Rounds played", delta(t["rounds"], pt["rounds"], p.days)),
+             (n1(t["players"]), "Players", delta(t["players"], pt["players"], p.days))]
+    if g == "glitch":
+        caught = [x["seconds"] for x in plays if x["seconds"] is not None]
+        tiles += [(n1(t["wins"]), "Glitches caught", ""),
+                  (f'{round(t["wins"] / held["glitch"] * 100)}%' if held.get("glitch") else "–", "Caught before fading", ""),
+                  (gs.duration(sorted(caught)[len(caught) // 2]) if caught else "–", "Typical catch time", "")]
+    elif g == "heist":
+        staked = sum(r["amount"] for r in raw["heist"])
+        tiles += [(n1(staked), "Cipher Shards staked", ""), (n1(t["wins"]), "Stakes paid out", "")]
+    elif g == "trivia":
+        tiles += [(n1(t["guesses"]), "Answers", delta(t["guesses"], pt["guesses"], p.days)),
+                  (pct(t["accuracy"])[0], "Right answers", ""), (n1(t["wins"]), "Perfect rounds", "")]
+    else:
+        tiles += [(n1(t["guesses"]), "Guesses", delta(t["guesses"], pt["guesses"], p.days)),
+                  (pct(t["solve_rate"])[0], "Solve rate", ""),
+                  (num(t["guesses_per_solve"])[0], "Guesses per solve", "")]
+    tiles = kpis(tiles + [(n1(ciphers), "Cipher Shards earned", "")])
+    # plays per day, stacked by game
+    daily = gs.per_day(plays, p.dates)
+    colors = {key: SERIES[i] for i, (key, _) in enumerate(gs.GAMES)}
+    series = [{"name": gs.LABELS[k], "color": colors[k], "data": v} for k, v in daily.items()]
+    legend = '<div class="legend">' + "".join(
+        f'<span><i style="background:{x["color"]}"></i>{e(x["name"])}</span>' for x in series) + "</div>"
+    day_chart = card("Players per day", (legend if len(series) > 1 else "")
+                     + chart(p.labels, series or [{"name": "Plays", "color": BAR, "data": [0] * len(p.dates)}],
+                             p.tips, label="Players per day"),
+                     "Members taking part each day, one count per member per round. Weekly Data Heists count on "
+                     "their Monday.")
+    # per member: guesses and the rest
+    members = gs.by_member(plays)
+    top_guesses = max((m["guesses"] for m in members.values()), default=0)
+    rows = []
+    for uid, m in members.items():
+        rows.append([p.member_cell(uid), (str(m["rounds"]), m["rounds"]),
+                     (bar_cell(m["guesses"], top_guesses, str(m["guesses"])), m["guesses"]),
+                     (str(m["right"]), m["right"]), pct(m["solve_rate"]), num(m["guesses_per_solve"]),
+                     (str(m["wins"]), m["wins"]), (str(from_games(uid)), from_games(uid))])
+    rows.sort(key=lambda r: (-r[2][1], -r[1][1]))
+    member_table = card(
+        "Guesses per member", '<div class="tw tscroll">' + w.table(
+            "sgmembers", [("Member", "text"), ("Rounds", "num", "n"), ("Guesses", "num", "n"), ("Right", "num", "n opt"),
+                          ("Solved", "num", "n opt"), ("Per solve", "num", "n"), ("Wins", "num", "n opt"),
+                          ("Ciphers", "num", "n opt")],
+            rows, "Nobody has played yet.", cls="keep", placeholder="Search members…") + "</div>",
+        "Guesses: every Decrypt and Disc Check guess, one per Recognizer pick, each Trivia question answered. "
+        "Right: solves and right answers. Solved: share of Decrypt, Disc Check and Recognizer rounds they got. "
+        "Per solve: average guesses in the rounds they solved. Wins: first solver, first right pick, perfect Trivia "
+        "round, glitch caught or Heist payout. Ciphers: Cipher Shards earned from games.")
+    # per game
+    per_game = gs.by_game(every)
+    grow = []
+    for key, name in gs.GAMES:
+        s_ = per_game.get(key)
+        if s_ is None and not held.get(key):
+            continue
+        s_ = s_ or gs.summary([])
+        guesses = (str(s_["guesses"]), s_["guesses"]) if key not in ("glitch", "heist") else ("–", -1)
+        solves = pct(s_["solve_rate"]) if key in gs.SOLVE_GAMES else ("–", -1)
+        grow.append([(f'<a href="{e(p.url(g=key))}" style="color:inherit;text-decoration:none">{e(name)}</a>', name),
+                     (str(held.get(key, 0)), held.get(key, 0)), (str(s_["rounds"]), s_["rounds"]),
+                     (str(s_["players"]), s_["players"]), guesses, solves,
+                     num(s_["guesses_per_solve"]) if key in gs.SOLVE_GAMES else ("–", -1),
+                     (str(earned.get(name, 0)), earned.get(name, 0))])
+    for name in ("Energy Surge", "Cipher Streak"):
+        if earned.get(name):
+            grow.append([(e(name), name), ("–", -1), ("–", -1), ("–", -1), ("–", -1), ("–", -1), ("–", -1),
+                         (str(earned[name]), earned[name])])
+    game_table = card("Games at a glance", '<div class="tw">' + w.table(
+        "sggames", [("Game", "text"), ("Held", "num", "n opt"), ("Played", "num", "n"), ("Players", "num", "n opt"),
+                    ("Guesses", "num", "n opt"), ("Solved", "num", "n"), ("Per solve", "num", "n opt"),
+                    ("Ciphers", "num", "n")], grow, "No game has run yet.", search=False, cls="keep") + "</div>",
+        "Held: rounds posted. Played: rounds at least one member took part in. Solved: share of plays that "
+        "solved the round. Ciphers: Cipher Shards paid out.")
+
+    def board(ranked: list[tuple[int, str, float]], empty: str) -> str:
+        if not ranked:
+            return f'<p class="muted">{e(empty)}</p>'
+        body = "".join(f'<tr><td class="muted" style="width:28px">{i + 1}</td><td>{p.member_cell(uid, rank=False)[0]}</td>'
+                       f'<td class="n" style="white-space:nowrap">{text}</td></tr>' for i, (uid, text, _) in enumerate(ranked))
+        return f'<table class="keep"><tbody>{body}</tbody></table>'
+    boards = []
+    if g in ("", "decrypt", "diskcheck"):
+        guessy = gs.by_member([x for x in every_g if x["game"] in ("decrypt", "diskcheck")])
+        sharp = sorted(((uid, num(m["guesses_per_solve"])[0], m["guesses_per_solve"]) for uid, m in guessy.items()
+                        if m["guesses_per_solve"] is not None and m["right"] >= 3), key=lambda r: r[2])[:5]
+        boards.append(card("Sharpest solvers", board(sharp, "Nobody has solved 3 rounds yet."),
+                           "Fewest guesses per solve in Decrypt the Grid and Disc Check, at least 3 solves"))
+    if g in ("", "decrypt"):
+        runs = gs.streaks(gs.solve_days(every, "decrypt"), p.today)
+        ranked = sorted(((uid, f"{best} days" + (f" <small class='muted'>(now {cur})</small>" if cur else ""), best)
+                         for uid, (best, cur) in runs.items() if best > 1), key=lambda r: -r[2])[:5]
+        boards.append(card("Longest Decrypt streaks", board(ranked, "No one has solved two days in a row yet."),
+                           "Most days in a row with a Decrypt the Grid solve, in this range. “now” is a run still going."))
+    if g in ("", "recognizer", "trivia"):
+        sel = [x for x in every_g if x["game"] in ("recognizer", "trivia")]
+        acc = gs.by_member(sel)
+        ranked = sorted(((uid, f"{pct(m['accuracy'])[0]} <small class='muted'>of {m['guesses']}</small>",
+                          m["accuracy"]) for uid, m in acc.items() if m["accuracy"] is not None and m["guesses"] >= 5),
+                        key=lambda r: -r[2])[:5]
+        boards.append(card("Best guessers", board(ranked, "Nobody has 5 Recognizer picks or Trivia answers yet."),
+                           "Share of Recognizer Patrol picks and Grid Trivia answers that were right, at least 5"))
+    if g in ("", "glitch"):
+        catches = sorted(((x["user_id"], gs.duration(x["seconds"]), x["seconds"]) for x in every_g
+                          if x["game"] == "glitch" and x["seconds"] is not None), key=lambda r: r[2])[:5]
+        boards.append(card("Fastest glitch catches", board(catches, "No glitch caught yet."),
+                           "Time from the glitch appearing to its capture"))
+    if g == "trivia":
+        speed = sorted(((uid, gs.duration(m), m) for uid, m in _avg_seconds(every_g, "trivia").items()),
+                       key=lambda r: r[2])[:5]
+        boards.append(card("Quickest Trivia answers", board(speed, "No answers yet."), "Average time to answer a question"))
+    board_html = f'<div class="cols4">{"".join(boards)}</div>' if boards else ""
+    # shards
+    donuts = ""
+    if not g:
+        donuts = ('<div class="cols2">'
+                  + card("Where Cipher Shards come from",
+                         donut(sorted(earned.items(), key=lambda kv: -kv[1])[:7], "shards") if earned
+                         else '<p class="muted">No Cipher Shards earned yet.</p>',
+                         "Cipher Shards earned from each game, Energy Surge and Cipher Streak (gifts and admin changes left out)")
+                  + card("What Cipher Shards are spent on",
+                         donut(sorted(spent.items(), key=lambda kv: -kv[1])[:7], "shards") if spent
+                         else '<p class="muted">No Cipher Shards spent yet.</p>',
+                         "The shop, renames, Decrypt hints and Data Heist stakes, less refunds")
+                  + "</div>")
+    # every round of the solve games
+    meta = {}
+    for r in raw["decrypt"]:
+        meta[("decrypt", r["round_id"])] = (r["word"] if r["closed"] else "", r["slot"])
+    for r in raw["diskcheck"]:
+        meta[("diskcheck", r["round_id"])] = ((f'{r["title"]} ({r["year"]})' if r["year"] else r["title"])
+                                              if r["closed"] else "", r["slot"])
+    rrows = []
+    for r in gs.rounds_table(every_g):
+        answer, slot = meta.get((r["game"], r["round"]), ("", ""))
+        day = date.fromisoformat(r["day"])
+        when = day.strftime("%b %-d") + (f", {slot}" if slot and slot != "12:00" else "")
+        rrows.append([(e(gs.LABELS[r["game"]]), gs.LABELS[r["game"]]), (e(when), f'{r["day"]} {slot}'),
+                      (e(answer) if answer else '<span class="muted">hidden until it closes</span>'
+                       if r["game"] != "recognizer" else "–", answer),
+                      (str(r["players"]), r["players"]), (str(r["guesses"]), r["guesses"]),
+                      (str(r["solvers"]), r["solvers"]),
+                      (gs.duration(r["first_solve"]), r["first_solve"] if r["first_solve"] is not None else 10 ** 9)])
+    rrows.sort(key=lambda r: (r[5][1] / max(1, r[3][1]), -r[4][1]))
+    rounds_card = card("Rounds, toughest first", '<div class="tw tscroll">' + w.table(
+        "sgrounds", [("Game", "text", "opt"), ("Round", "text"), ("Answer", "text"), ("Players", "num", "n opt"),
+                     ("Guesses", "num", "n"), ("Solvers", "num", "n"), ("First solve", "num", "n opt")],
+        rrows, "No rounds played yet.", cls="keep", placeholder="Search rounds…") + "</div>",
+        "Decrypt the Grid, Disc Check and Recognizer Patrol rounds, fewest solvers per player first. "
+        "First solve: time from the round starting to its first solve.") if g in ("", "decrypt", "diskcheck", "recognizer") else ""
+    # weekly games
+    weekly = ""
+    if g in ("", "heist"):
+        wk_from = (p.start - timedelta(days=6)).isoformat()
+        wrows = []
+        for r in await db.weekly_games(gid, wk_from, p.b):
+            if g == "heist" and r["game"] != "heist":
+                continue
+            wk = date.fromisoformat(r["week"])
+            if r["game"] == "heist":
+                result = {"cracked": "Cracked", "failed": "Failed", "empty": "Nobody staked", "open": "Open"}.get(
+                    r["status"], r["status"])
+                if r["status"] in ("cracked", "failed") and r["chance"] is not None:
+                    result += f' ({r["chance"]}% chance)'
+                who = f'{r["people"]} crew, {r["staked"] or 0} staked'
+            else:
+                result = {"hit": "Goal hit", "missed": "Missed", "open": "Running"}[r["status"]]
+                who = f'{r["people"]} paid' if r["people"] else "–"
+            name = "Data Heist" if r["game"] == "heist" else "Energy Surge"
+            wrows.append([(e(wk.strftime("%b %-d")), r["week"]), (e(name), name), (e(result), result),
+                          (e(who), r["people"] or 0), (str(r["paid"] or 0), r["paid"] or 0)])
+        if wrows:
+            weekly = card("Weekly games", '<div class="tw">' + w.table(
+                "sgweekly", [("Week of", "text"), ("Game", "text"), ("Result", "text"), ("Members", "num", "opt"),
+                             ("Ciphers paid", "num", "n")], wrows, "", search=False, cls="keep") + "</div>",
+                "Data Heist vaults and Energy Surges that started in this range")
+    title = f"{label}" if g else "Games"
+    head = (f"{n1(t['rounds'])} rounds played by {n1(t['players'])} members, {p.range_text}" if plays
+            else f"No game rounds played, {p.range_text}")
+    return (f'{p.tools({"g": g or None})}<h1>{e(title)}'
+            + w.qtip("Read from what the games already record: rounds, guesses, answers, catches, stakes and the "
+                     "Cipher Shard ledger. Nothing new is tracked.") + "</h1>"
+            + f'<p class="sub" style="margin:0">{e(head)}.</p><div class="chips">{chips}</div>{tiles}{day_chart}'
+            + f'<div style="margin:20px 0">{member_table}</div>{game_table}{board_html}{donuts}{rounds_card}{weekly}')
+
+
+def _avg_seconds(plays: list[dict], game: str) -> dict[int, float]:
+    sums: dict[int, list[float]] = defaultdict(list)
+    for x in plays:
+        if x["game"] == game and x["seconds"] is not None:
+            sums[x["user_id"]].append(x["seconds"])
+    return {uid: sum(v) / len(v) for uid, v in sums.items()}
+
+
 async def render(bot, guild, view: str, request) -> str:
     from . import web as w
     p = Page(bot, guild, view, request)
@@ -758,7 +999,7 @@ async def render(bot, guild, view: str, request) -> str:
         body = await overview(p)
     else:
         body = await {"messages": messages, "voice": voice, "media": media, "emoji": emoji, "channels": channels,
-                      "members": members}[view](p, w)
+                      "members": members, "games": games}[view](p, w)
     if p.first is None:
         note = ('<div class="box">Stats start counting from the day this version of MCP was installed, so these '
                 "pages fill in as people chat and join voice.</div>")

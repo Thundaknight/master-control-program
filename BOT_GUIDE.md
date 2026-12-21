@@ -15,6 +15,22 @@ For a short overview and quick install, see [README.md](README.md); every comman
   for newly downloaded films and queue them, so the next night's run makes them before the backlog. MCP still
   only reads the folder; the new files it reads are `.library-status.json` and `.queued-<tmdbId>` (see Disc
   Check). Each scan press is audit-logged under Games. No schema change.
+- **2026-12-21, game stats:** a new **Games** sub tab under Stats. It shows rounds played, players, guesses,
+  solve rate, guesses per solve and Cipher Shards earned; players per day by game; **Guesses per member**
+  (rounds, guesses, right, solved %, guesses per solve, wins, Ciphers); **Games at a glance** per game;
+  leaderboards (Sharpest solvers, Longest Decrypt streaks, Best guessers, Fastest glitch catches); where Cipher
+  Shards come from and what they're spent on; every Decrypt, Disc Check and Recognizer round, toughest first;
+  and the weekly Data Heists and Energy Surges. Chips narrow it to one game. Member profiles gain a row of game
+  numbers. No new tracking and no schema change.
+- **2026-12-21, Decrypt round results post:** when a Decrypt the Grid round ends (the next round starts, or one is
+  started by hand), MCP can post its results to the **Announcement channel** (the game channel when none is set):
+  the key word, the five members who decrypted it in the fewest guesses (ties go to whoever solved it first), each
+  with their guess count and how many hints they had out when they solved it (the public hints by then, or the
+  ones they'd bought, whichever is more), and a **First to decrypt** line for the first solver when they aren't in
+  that five. Mentions in it never ping. Turn it on with **Round results post** on the Decrypt the Grid page (off
+  by default). Its wording is editable with the second preview's **Edit text** box, with values `{top}`,
+  `{first}`, `{word}`, `{started}`, `{solvers}` and `{players}`. The results post stays up; the "Grid decrypted"
+  post is still deleted when the next round starts. Schema v38.
 - **2026-12-21, Disc Check guess multipliers:** waiting for the hints no longer wins. Each guess adds 1 to a
   member's score before any hint, then 2 after hint 1, 3 after hint 2, 4 after hint 3 and 8 after hint 4, and
   the lowest score wins (a tie still goes to whoever locked in first). Change them under **Guess multipliers** on
@@ -637,6 +653,9 @@ Dec 18):
   Energy and counts toward Rank 8's three wins.
 - A round stays open until the next round starts, solved or not. When the next round posts, MCP closes it
   and deletes its post and its "Grid decrypted" post, so the channel only shows today's round.
+- With **Round results post** on, a round that ends also posts its results to the announcement channel: the key,
+  the five fewest-guess solvers with the hints each had out, and the first solver if they aren't among them (no
+  pings). The text is editable under the page's second preview. Off by default.
 
 ## More games
 
@@ -817,7 +836,7 @@ the game channel otherwise. Every number below is a setting on its page under **
 
 At your `WEB_BASE_URL` (for example `https://bot.example.com`), log in with Discord. Members with **Administrator** get in, and so does
 the MCP admin role (picked under Settings, General by an Administrator). Top tabs: Dashboard, Stats
-(sub tabs: Overview, Messages, Voice, Media, Emoji, Channels, Members; see below), Members
+(sub tabs: Overview, Messages, Voice, Media, Emoji, Channels, Members, Games; see below), Members
 (set rank, upkeep hold, shards), Games (sub tabs: Decrypt the Grid, Glitch Hunt, Energy Surge, Data Heist,
 Recognizer Patrol, Grid Trivia, Disc Check), Events (sub tabs: Calendar, Events, Games, Settings; see Event planner below), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Bot status (the daily thought under MCP's name), Rewards with its own
 Shop, Rename, Mute, Shield, Decrypt hint and Gift tabs (Rename has the filter tester, terms and active renames),
@@ -838,6 +857,14 @@ are counted by a post's first attachment. Emoji are counted when typed in a mess
 reaction; server emoji show their live name and picture. Channels and categories left out of the
 Telemetry report are left out of the stats too. Sessions and Longest sessions on the Voice tab come from
 the voice stays the Telemetry report already logs. Export CSV downloads every table on the current tab.
+
+**Stats > Games** reads only what the games already record (rounds, guesses, Trivia answers, glitch catches,
+Heist stakes and the Cipher Shard ledger), so nothing new is tracked and older rounds show up too. Guesses are
+every Decrypt the Grid and Disc Check guess, one per Recognizer Patrol pick and each Grid Trivia question
+answered; Decrypt rounds from before per-member guess counts (schema v13) show the winner only. The chips
+under the heading narrow the page to one game. Answers in the Rounds table stay hidden until the round closes.
+Gifts, admin changes and event rewards are left out of the Cipher Shard donuts. A member's profile (Members,
+click a name) also shows their game rounds, guesses, wins and most played game.
 
 ## Setup
 

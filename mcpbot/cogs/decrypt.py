@@ -9,7 +9,8 @@ open until the next round starts (Thunder, 2026-12-17): anyone who decrypts it a
 once, and the word stays hidden until the round closes. When the next round posts, the last round's post and its
 winner embed are deleted, so the channel holds only the current round. With several round times a day (Thunder,
 2026-12-18), each round runs until the next time and its hints fit inside it; a check every minute starts a round once
-its time comes.
+its time comes. With the Round results post on (Thunder, 2026-12-21), a round that ends posts the five fewest-guess
+solvers, with the hints each had out, to the announcement channel.
 
 The button's custom_id is fixed, so it keeps working after a restart. Rules live in ../decrypt.py.
 """
@@ -40,6 +41,7 @@ SOLVED_COLOUR = 0x00FF88
 CLOSED_COLOUR = 0x3A3F55
 HINT_COLOUR = 0xFFB000
 WIN_COLOUR = 0xFFD700
+RESULTS_COLOUR = 0x00F0FF
 EDIT_DELAY = 3          # seconds: guesses close together share one embed edit
 
 
@@ -162,6 +164,11 @@ def winner_embed(member_mention: str, total_wins: int, guesses: Optional[int] = 
     if jump_url:
         lines.append(f"[Go to the transmission]({jump_url})")
     return discord.Embed(title="🏆 Grid decrypted", description="\n".join(lines), colour=WIN_COLOUR)
+
+
+def results_embed(values: dict, template: Optional[str] = None) -> discord.Embed:
+    """The round's results post, from its editable text (posttext "decrypt_results")."""
+    return post_embed("decrypt_results", template, values, RESULTS_COLOUR)
 
 
 def locked_view(label: str) -> discord.ui.View:
@@ -327,6 +334,7 @@ class Decrypt(commands.Cog):
             for old in await db.open_rounds():
                 if old["server_id"] == guild.id:
                     await db.update_round(old["id"], closed=1)
+                    await self.post_results(guild, old["id"], settings)
                     await self.refresh(guild, old["id"])        # reveals the word if the post can't be deleted
                     await self.clear_hints(guild, old["id"])
             await self.clear_old_posts(guild)
@@ -404,6 +412,44 @@ class Decrypt(commands.Cog):
             await self.announce_winner(guild, SimpleMention(rnd["winner_id"]), await db.get_round(rnd["id"]), win)
             return f"The current round is open again in #{channel.name}, with the winner announced again (no word)."
         return f"The current round is reposted in #{channel.name}."
+
+    async def results_values(self, rnd) -> dict[str, str]:
+        """The results post's values for a round: who decrypted it, their guesses and the hints they had out."""
+        db = self.bot.db
+        started = rules.iso_to_dt(rnd["started_at"])
+        bought: dict[int, list[tuple[int, datetime]]] = {}
+        for row in await db.round_hint_buys(rnd["id"]):
+            bought.setdefault(row["user_id"], []).append((row["hint"], rules.iso_to_dt(row["created_at"])))
+        solvers = []
+        for solver in await db.round_solvers(rnd["id"]):
+            solved = rules.iso_to_dt(solver["solved_at"])
+            solver["hints"] = rules.hints_out(started, solved, offsets(rnd), bought.get(solver["user_id"], ()))
+            solvers.append(solver)
+        return rules.results_values(solvers, rnd["word"], started, await db.round_guessers(rnd["id"]))
+
+    async def post_results(self, guild: discord.Guild, round_id: int, settings) -> None:
+        """When a round ends, post its results to the announcement channel (else the game channel) if that's on
+        (Thunder, 2026-12-21): the five fewest-guess solvers with their hints, and the first solver if they're not
+        among them. No pings. The post stays up."""
+        if not settings["decrypt_results"]:
+            return
+        rnd = await self.bot.db.get_round(round_id)
+        if rnd is None:
+            return
+        channel = None
+        if settings["decrypt_announce_channel_id"]:
+            channel = guild.get_channel(settings["decrypt_announce_channel_id"])
+        if channel is None and (rnd["channel_id"] or settings["game_channel_id"]):
+            channel = guild.get_channel(rnd["channel_id"] or settings["game_channel_id"])
+        if channel is None:
+            return
+        try:
+            embed = results_embed(await self.results_values(rnd), settings["post_decrypt_results"])
+            await channel.send(embed=embed, allowed_mentions=NO_PINGS)
+        except discord.HTTPException as exc:
+            log.warning("Decrypt the Grid: couldn't post the results for round %s: %s", round_id, exc)
+        except Exception:
+            log.exception("Decrypt the Grid: results post failed for round %s", round_id)
 
     async def gemini_word(self, guild_id: int, today: date) -> Optional[tuple[str, str]]:
         """Gemini's word and clue for today, or None (no key, an error, or two unusable answers) so the list is used.
