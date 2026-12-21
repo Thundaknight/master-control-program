@@ -53,7 +53,7 @@ def quiz_embed(text: str, sent_at: datetime, reward: int, first_bonus: int, clos
                template: Optional[str] = None, hours: Optional[int] = None) -> discord.Embed:
     """The quiz post. `template` is the admin's text (posttext), None for the built-in."""
     embed = post_embed("recognizer", template, {
-        "quote": rules.quote_block(text), "sent": f"<t:{int(sent_at.timestamp())}:D>", "reward": reward,
+        "quote": rules.quote_block(text), "sent": rules.sent_month(sent_at), "reward": reward,
         "first_bonus": first_bonus, "reveal": f"<t:{int(closes.timestamp())}:R>",
         "hours": hours if hours is not None else ""}, COLOUR)
     embed.set_footer(text="0 guesses")
