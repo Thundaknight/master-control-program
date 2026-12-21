@@ -12,7 +12,9 @@ For a short overview and quick install, see [README.md](README.md); every comman
   **Allow multiple selections** (off by default, so polls still take one pick each). When it's on, new game
   polls let each member pick as many games as they like. The game with the most votes still wins (a tie goes
   to the one higher on the poll), and the winner post reads "Picked by 4 of 9 voters." counting each person
-  once. A poll that is already open keeps the setting it was posted with. Database version 36.
+  once. A poll that is already open keeps the setting it was posted with. Database version 36. (Also: a
+  new event date now records the tick's time as when it was set up, which fixed a test that broke once its
+  fixed date passed; no change in how the bot behaves.)
 - **2026-12-20, Disc Check made easier:** the round post now shows the film's **year** and **genre** from the
   start (new `{year}` and `{genres}` values for Edit text). The hints are now runtime and rating, then a main
   actor ("Starring ..."), then studio or series, then the title with letters blanked. **Hint timing** on the

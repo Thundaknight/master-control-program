@@ -246,7 +246,7 @@ class Events(commands.Cog):
         start = rules.next_start(first, event["repeat"], event["start_time"], after)
         if start is None:
             return None
-        date_id = await db.add_event_date(event["id"], guild.id, iso(start))
+        date_id = await db.add_event_date(event["id"], guild.id, iso(start), iso(now))
         await db.update_event_date(date_id, channel_id=event["planning_channel_id"])
         row = await db.get_event_date(date_id)
         await self.setup_date(guild, event, row, now)

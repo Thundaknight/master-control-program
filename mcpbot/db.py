@@ -2741,9 +2741,10 @@ class Database:
             await self._run("INSERT INTO event_posts (event_id, kind, text) VALUES (?, ?, ?) "
                             "ON CONFLICT(event_id, kind) DO UPDATE SET text = excluded.text", (event_id, kind, text))
 
-    async def add_event_date(self, event_id: int, server_id: int, starts_at: str) -> int:
+    async def add_event_date(self, event_id: int, server_id: int, starts_at: str,
+                             created_at: Optional[str] = None) -> int:
         return await self._run("INSERT INTO event_dates (event_id, server_id, starts_at, created_at) VALUES (?, ?, ?, ?)",
-                               (event_id, server_id, starts_at, now()))
+                               (event_id, server_id, starts_at, created_at or now()))
 
     async def get_event_date(self, date_id: int) -> Optional[aiosqlite.Row]:
         return await self._one("SELECT * FROM event_dates WHERE id = ?", (date_id,))
