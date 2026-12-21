@@ -15,6 +15,12 @@ For a short overview and quick install, see [README.md](README.md); every comman
   once. A poll that is already open keeps the setting it was posted with. Database version 36. (Also: a
   new event date now records the tick's time as when it was set up, which fixed a test that broke once its
   fixed date passed; no change in how the bot behaves.)
+- **2026-12-20, Recognizer Patrol shows the month only:** the quiz post now says when the quote was sent as a
+  month and year, like "October 2026", instead of the full date, so the message is harder to look up with
+  Discord search. The month is in Pacific time. The `{sent}` value in an edited post text gives the same
+  month and year, so saved texts need no change. No schema change. (This change was written on 2026-12-17
+  but never reached main.)
+
 - **2026-12-20, Disc Check made easier:** the round post now shows the film's **year** and **genre** from the
   start (new `{year}` and `{genres}` values for Edit text). The hints are now runtime and rating, then a main
   actor ("Starring ..."), then studio or series, then the title with letters blanked. **Hint timing** on the

@@ -290,6 +290,16 @@ def test_failed_heist_loses_the_vault_by_default():
 
 
 # ---- Recognizer Patrol ----------------------------------------------------------------------------------------
+def test_recognizer_sent_shows_month_only():
+    # Midnight UTC on Nov 1 is still October 31 in Pacific time.
+    assert recognizer.sent_month(datetime(2026, 11, 1, 3, tzinfo=timezone.utc)) == "October 2026"
+    closes = datetime(2026, 12, 17, 6, tzinfo=timezone.utc)
+    embed = recognizer_cog.quiz_embed("that boss fight was absolutely wild", datetime(2026, 10, 1, 20, tzinfo=timezone.utc),
+                                      3, 2, closes)
+    text = embed.description + "".join(f.value for f in embed.fields)
+    assert "October 2026" in text and ":D>" not in text and "October 1" not in text
+
+
 def test_recognizer_rules():
     now = datetime(2026, 12, 15, tzinfo=timezone.utc)
     old = now - timedelta(days=40)
