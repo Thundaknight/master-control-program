@@ -10,6 +10,10 @@ week count too.
 
 The admin picks the day the surge week starts and the hour it posts (Monday at 9 AM Pacific by default). The week
 counts that day and the six after it, and closes (and pays) at the end of the seventh day.
+
+With Random length on, each surge instead runs a random whole number of days, 1 to 7, and its goals are that share of
+a full week's goal (2 days = 2/7), rounded to whole messages or whole voice hours. A surge keeps its "weekly" goal
+(the full-week size it was scaled from) so auto-adjust raises and drops the weekly size, not the scaled one.
 """
 from __future__ import annotations
 
@@ -19,6 +23,7 @@ from typing import Optional
 
 DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 RANDOM_DAY = 7               # the start day setting for "a random day each time"
+FULL_DAYS = 7                # a surge's length when Random length is off, and the most it can draw
 KINDS = ("messages", "voice")
 SETTING_KINDS = ("alternate", "messages", "voice", "both")   # both: the week needs both goals
 BAR_CELLS = 20
@@ -29,9 +34,9 @@ def posts_at(start: date, hour: int, zone: tzinfo) -> datetime:
     return datetime.combine(start, time(hour), tzinfo=zone)
 
 
-def ends_at(start: date, zone: tzinfo) -> datetime:
-    """When the surge that started on `start` ends and pays: midnight at the end of its seventh day."""
-    return datetime.combine(last_day(start) + timedelta(days=1), time(0), tzinfo=zone)
+def ends_at(start: date, zone: tzinfo, days: int = FULL_DAYS) -> datetime:
+    """When the surge that started on `start` ends and pays: midnight at the end of its last day."""
+    return datetime.combine(last_day(start, days) + timedelta(days=1), time(0), tzinfo=zone)
 
 
 def current_start(now: datetime, start_day: int, hour: int, zone: tzinfo) -> date:
@@ -45,15 +50,15 @@ def current_start(now: datetime, start_day: int, hour: int, zone: tzinfo) -> dat
 
 
 def random_next_start(now: datetime, hour: int, zone: tzinfo, previous: Optional[date] = None,
-                      rng: Optional[random.Random] = None) -> date:
+                      rng: Optional[random.Random] = None, previous_days: int = FULL_DAYS) -> date:
     """With a Random start day: the day the next surge starts. It's a random one of the seven days from the
     earliest it can start: the day the last surge closes (so two can run back to back), or with no recent surge
     the first day whose post hour is still to come."""
     rng = rng or random.Random()
     today = now.astimezone(zone).date()
     earliest = today if now < posts_at(today, hour, zone) else today + timedelta(days=1)
-    if previous is not None and last_day(previous) + timedelta(days=1) >= today:
-        earliest = last_day(previous) + timedelta(days=1)
+    if previous is not None and last_day(previous, previous_days) + timedelta(days=1) >= today:
+        earliest = last_day(previous, previous_days) + timedelta(days=1)
     return earliest + timedelta(days=rng.randint(0, 6))
 
 
@@ -65,8 +70,26 @@ def next_kind(setting: str, start: date, previous_kind: Optional[str] = None) ->
     return kind_for_week(setting, start)
 
 
-def last_day(start: date) -> date:
-    return start + timedelta(days=6)
+def last_day(start: date, days: int = FULL_DAYS) -> date:
+    return start + timedelta(days=max(1, days) - 1)
+
+
+def random_days(rng: Optional[random.Random] = None) -> int:
+    """A Random length surge's run: 1 to 7 full days."""
+    return (rng or random.Random()).randint(1, FULL_DAYS)
+
+
+def scale(unit: str, weekly: int, days: int) -> int:
+    """A full week's goal cut to a `days` long surge, rounded to the nearest whole message or whole voice hour
+    (voice goals are kept in minutes): 120 messages over 2 days -> 34, over 1 day -> 17."""
+    days = min(max(1, days), FULL_DAYS)
+    if unit == "voice":
+        return max(1, (2 * weekly * days + 60 * FULL_DAYS) // (120 * FULL_DAYS)) * 60
+    return max(1, (2 * weekly * days + FULL_DAYS) // (2 * FULL_DAYS))
+
+
+def length_text(days: int) -> str:
+    return f"{days} day{'s' if days != 1 else ''}"
 
 
 def hour_text(hour: int) -> str:
@@ -160,10 +183,11 @@ def counts_text(kind: str) -> str:
         kind, "messages and minutes in voice that earn Energy")
 
 
-def how_it_works(kind: str, payout: int, min_energy: int, start: Optional[date] = None) -> str:
+def how_it_works(kind: str, payout: int, min_energy: int, start: Optional[date] = None,
+                 days: int = FULL_DAYS) -> str:
     what = counts_text(kind)
     goal = "both goals" if kind == "both" else "the goal"
-    end = f"by the end of {DAY_NAMES[last_day(start).weekday()]}" if start else "by the end of the week"
+    end = f"by the end of {DAY_NAMES[last_day(start, days).weekday()]}" if start else "by the end of the week"
     return (
         f"1. Working together, we need to generate Energy to collect. Every one of your {what} this week counts.\n"
         f"2. If the Grid hits {goal} {end}, everyone who earned at least **{min_energy}** Energy this "
@@ -172,8 +196,11 @@ def how_it_works(kind: str, payout: int, min_energy: int, start: Optional[date] 
     )
 
 
-def week_label(monday: date) -> str:
-    sunday = date.fromordinal(monday.toordinal() + 6)
+def week_label(monday: date, days: int = FULL_DAYS) -> str:
+    """"Dec 14 to 20"; a one-day surge is just "Dec 14"."""
+    sunday = last_day(monday, days)
+    if sunday == monday:
+        return f"{monday:%b} {monday.day}"
     if monday.month == sunday.month:
         return f"{monday:%b} {monday.day} to {sunday.day}"
     return f"{monday:%b} {monday.day} to {sunday:%b} {sunday.day}"
@@ -248,7 +275,9 @@ def overcharge_text(payout: int, bonus: int, progress: dict[str, int], goals: di
 # With auto-adjust on, each goal type follows its own last surge instead of the fixed goal settings: messages goals
 # follow the last surge that had a messages goal, voice goals the last one with a voice goal, so alternating weeks
 # don't mix them up. The first auto-adjusted surge raises the last goal by 20%. After that the goal is raised 20%
-# when the last surge met it and stays the same when it fell short. Overcharge steps by the goal before it.
+# when the last surge met its goal, and drops back to the size it was raised from (undoing one raise) when it fell
+# short: 100 met -> 120 met -> 144 missed -> 120. Overcharge steps by the goal before it. All of this works on the
+# weekly (full-week) size; a Random length surge then scales it to its days.
 
 RAISE_PERCENT = 20
 
@@ -258,12 +287,19 @@ def raise_goal(goal: int) -> int:
     return max(1, (goal * (100 + RAISE_PERCENT) + 50) // 100)
 
 
+def lower_goal(goal: int) -> int:
+    """The goal one raise lower, rounded to the nearest whole unit: 144 -> 120 -> 100. It undoes raise_goal exactly,
+    so a miss after a met run lands back on the earlier goal."""
+    return max(1, (goal * 100 + (100 + RAISE_PERCENT) // 2) // (100 + RAISE_PERCENT))
+
+
 def auto_goal(base: int, last_goal: Optional[int], last_auto: bool, met: bool) -> tuple[int, int]:
-    """(goal, overcharge step) for one goal type of the next surge. `base` is the goal setting, used when no earlier
-    surge had this type. `last_auto` says the last surge of this type was auto-adjusted itself; when it wasn't, this
-    is the first auto-adjusted run, which raises the goal whatever happened."""
+    """(weekly goal, overcharge step) for one goal type of the next surge. `base` is the goal setting, used when no
+    earlier surge had this type. `last_goal` is the last surge's weekly goal. `last_auto` says the last surge of this
+    type was auto-adjusted itself; when it wasn't, this is the first auto-adjusted run, which raises the goal whatever
+    happened. The step is always the last weekly goal."""
     if last_goal is None:
         return base, base
     if met or not last_auto:
         return raise_goal(last_goal), last_goal
-    return last_goal, last_goal
+    return lower_goal(last_goal), last_goal
