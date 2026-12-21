@@ -4,7 +4,9 @@ On the admin's chosen day and hour (Monday at 9 AM Pacific by default) the week'
 or the game channel) with the goal and a progress bar. It ends at midnight after its seventh day: if it hit its goal,
 everyone who earned enough Energy that week is paid right then. The
 post updates every 10 minutes while progress changes, and the channel hears about it the moment the goal is hit.
-Rules live in ../surge.py.
+With a temporary channel category set (Thunder, 2026-12-21), each surge gets its own #energy-surge channel for its
+seven days: the goal posts go there, and when the surge ends the final tally posts in the announcement channel and the
+channel is deleted. Rules live in ../surge.py.
 """
 from __future__ import annotations
 
@@ -142,6 +144,8 @@ class EnergySurge(commands.Cog):
         now = now or utcnow()
         db = self.bot.db
         settings = await db.get_settings(guild.id)
+        from . import gamechannel
+        await gamechannel.sweep(guild, db, "surges", "Energy Surge")    # a channel a closed surge left behind
         if settings["surge_start_day"] == rules.RANDOM_DAY:
             await self.tick_random(guild, settings, now, rng)
             return
@@ -201,10 +205,13 @@ class EnergySurge(commands.Cog):
         return await self.start(guild, settings, start)
 
     async def start(self, guild: discord.Guild, settings, monday: date) -> str:
+        from . import gamechannel              # gamechannel imports game_channel from here
         db = self.bot.db
-        channel = game_channel(guild, settings, "surge_channel_id")
-        if channel is None:
+        if gamechannel.category_of(guild, settings, "surge") is None \
+                and game_channel(guild, settings, "surge_channel_id") is None:
             return "Energy Surge has no channel. Pick one on the admin page, or set the game channel."
+        if await db.surge_for_week(guild.id, monday.isoformat()) is not None:
+            return "This week's surge has already started."
         last = next(iter(r for r in await db.recent_surges(guild.id, 2) if r["week"] < monday.isoformat()), None)
         kind = rules.next_kind(settings["surge_kind"], monday, last["kind"] if last else None)
         if kind == "both":
@@ -214,17 +221,24 @@ class EnergySurge(commands.Cog):
             target = rules.target_for(kind, settings["surge_messages"], settings["surge_voice_hours"])
             voice_target = None
         bonus = settings["surge_overcharge_bonus"] if settings["surge_overcharge"] else 0
+        channel, temp = await gamechannel.open_channel(guild, settings, "surge", "energy-surge")
+        if channel is None:
+            return "Energy Surge couldn't make its channel and has no other channel to post in."
         surge_id = await db.create_surge(guild.id, monday.isoformat(), kind, target, settings["surge_payout"],
                                          settings["surge_min_energy"], voice_target, bonus)
         if surge_id is None:
+            if temp:
+                await gamechannel.remove(guild, channel.id, "Energy Surge")
             return "This week's surge has already started."
+        await db.update_surge(surge_id, channel_id=channel.id, temp_channel=int(temp))
         row = await db.get_surge(surge_id)
         progress = await self.progress(guild.id, row)
         message = await channel.send(embed=surge_embed(row, progress, settings["surge_hour"], settings["post_surge"]),
                                      allowed_mentions=NO_PINGS)
-        await db.update_surge(surge_id, channel_id=channel.id, message_id=message.id)
+        await db.update_surge(surge_id, message_id=message.id)
         self.shown[surge_id] = progress
-        return f"Energy Surge started in #{channel.name}: {rules.goals_text(goals_of(row))}."
+        where = f"its own channel #{channel.name}" if temp else f"#{channel.name}"
+        return f"Energy Surge started in {where}: {rules.goals_text(goals_of(row))}."
 
     async def update(self, guild: discord.Guild, row, hour: int = OPEN_HOUR) -> None:
         db = self.bot.db
@@ -300,6 +314,20 @@ class EnergySurge(commands.Cog):
                 paid += 1
         await db.update_surge(row["id"], paid_count=paid, paid_reward=reward,
                               overcharge_level=rules.overcharge_level(progress, goals_of(row)))
+        if row["temp_channel"]:
+            # The surge's channel goes now, so the final tally goes to the announcement channel.
+            from . import gamechannel
+            settings = await db.get_settings(guild.id)
+            channel = gamechannel.announce_channel(guild, settings, "surge")
+            if channel is not None:
+                try:
+                    await channel.send(embed=surge_embed(await db.get_surge(row["id"]), progress, hour,
+                                                         settings["post_surge"]), allowed_mentions=NO_PINGS)
+                except discord.HTTPException as exc:
+                    log.warning("Energy Surge: couldn't post the result of surge %s: %s", row["id"], exc)
+            await gamechannel.remove(guild, row["channel_id"], "Energy Surge")
+            self.shown.pop(row["id"], None)
+            return paid
         await self.refresh(guild, row["id"], progress, hour)
         return paid
 

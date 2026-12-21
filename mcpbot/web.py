@@ -1033,8 +1033,12 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
          "Gemini can't answer.", "bool"),
         ("game_channel_id", "Game channel", "Also where the other games post unless they have their own channel.",
          "post"),
+        ("decrypt_category_id", "Temporary channel category", "Pick a category and MCP makes a decrypt-the-grid "
+         "channel there for each round, with the category's permissions, and deletes it when the next round starts. "
+         "Empty means the game channel. MCP needs Manage Channels in the category.", "category"),
         ("decrypt_announce_channel_id", "Announcement channel", "Where the \"Grid decrypted\" post goes when someone "
-         "wins: who won and how many guesses it took, never the word. Empty means the game channel.", "post"),
+         "wins: who won and how many guesses it took, never the word. With a temporary channel, also the results and "
+         "Cipher Streak posts. Empty means the game channel.", "post"),
         ("decrypt_results", "Round results post", "When a round ends, post the five members who decrypted it in the "
          "fewest guesses, with the hints each had out, plus the first solver if they aren't among them. Goes to the "
          "announcement channel. Nobody is pinged.", "bool"),
@@ -1062,6 +1066,12 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("glitch_end_hour", "Latest hour", "Pacific, 1 to 24. 22 means none after 10 PM.", "int:1:24"),
         ("glitch_min_reward", "Smallest reward", "Cipher Shards.", "int:0:1000"),
         ("glitch_max_reward", "Biggest reward", "Each glitch is worth a random amount between the two.", "int:0:1000"),
+        ("glitch_category_id", "Temporary channel category", "Pick a category and MCP makes a glitch-hunt channel "
+         "there for each glitch, with the category's permissions, instead of using the channels below. It's deleted "
+         "a minute after the glitch is captured or fades. Empty means the channels below. MCP needs Manage Channels "
+         "in the category.", "category"),
+        ("glitch_announce_channel_id", "Announcement channel", "With a temporary channel: where a capture is "
+         "announced. A glitch that fades isn't. Empty means the game channel.", "post"),
         ("glitch_minutes", "Minutes before it fades", "", "int:1:120"),
         ("glitch_delete_minutes", "Remove the post after (minutes)", "Counted from when it's captured or fades. "
          "0 keeps it.", "int:0:1440"),
@@ -1069,6 +1079,11 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
     "surge": [
         ("surge_enabled", "Energy Surge", "Post a server goal every week, on the day and hour below.", "bool"),
         ("surge_channel_id", "Channel", "Empty means the game channel.", "post"),
+        ("surge_category_id", "Temporary channel category", "Pick a category and MCP makes an energy-surge channel "
+         "there for each surge, with the category's permissions. It lasts the surge's seven days and is deleted when "
+         "the surge ends. Empty means the channel above. MCP needs Manage Channels in the category.", "category"),
+        ("surge_announce_channel_id", "Announcement channel", "Where the final tally posts when the temporary channel "
+         "is deleted. Empty means the game channel.", "post"),
         ("surge_start_day", "Start day", "The surge week runs from this day to the day before it next week. Random: "
          "each surge still runs seven days, and the next one starts on a random day in the week after.",
          "weekday_random"),
@@ -1095,6 +1110,11 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("heist_open_hour", "Opening hour", "Pacific, 0 to 23. 9 means 9 AM.", "int:0:23"),
         ("heist_crack_day", "Crack day", "The crack roll happens on the next one of these days.", "weekday"),
         ("heist_channel_id", "Channel", "Empty means the game channel.", "post"),
+        ("heist_category_id", "Temporary channel category", "Pick a category and MCP makes a data-heist channel there "
+         "when the vault opens, with the category's permissions, and deletes it after the crack roll. Empty means the "
+         "channel above. MCP needs Manage Channels in the category.", "category"),
+        ("heist_announce_channel_id", "Announcement channel", "Where the crack result posts when the temporary "
+         "channel is deleted. Empty means the game channel.", "post"),
         ("heist_seed", "Starting vault", "Cipher Shards MCP puts in each week.", "int:0:10000"),
         ("heist_max_stake", "Most a member can stake", "Per week.", "int:1:100000"),
         ("heist_base_chance", "Base chance (%)", "", "int:0:100"),
@@ -2260,6 +2280,7 @@ class WebApp:
                     '<div>' + self.preview(server, sample, f"How the {rules.slot_label(sample_round(now, settings)['slot'])} round "
                                  "looks when it posts. Hint and next-round times follow each round's length. The word "
                                  "is a sample.",
+                                 where="#decrypt-the-grid (temporary)" if settings["decrypt_category_id"] else None,
                                  settings=settings, game="decrypt", csrf=csrf)
                     + self.preview(server, sample_decrypt_results(settings, now),
                                    "The results post when a round ends"
@@ -2337,7 +2358,8 @@ class WebApp:
             who = member_name(server, g["winner_id"]) if g["winner_id"] else ("faded" if g["ended"] else "up now")
             rows.append([(pacific(g["posted_at"]), g["posted_at"]), (channel_name(server, g["channel_id"]), g["channel_id"] or 0),
                          (str(g["reward"]), g["reward"]), (who, "")])
-        where = "a random glitch channel" if flagged else None
+        where = "#glitch-hunt (temporary)" if settings["glitch_category_id"] else \
+            "a random glitch channel" if flagged else None
         return (self.with_preview(
                     self.settings_form(server, "glitch", settings, csrf)
                     + self.run_button(server, csrf, "glitch_now", "Spawn a glitch now"),
@@ -2398,6 +2420,7 @@ class WebApp:
                     self.preview(server, sample_surge(settings, datetime.now(timezone.utc)),
                                  "How a new surge looks when it posts, with today's goal settings. The bars fill as "
                                  "the week goes on.", channel_key="surge_channel_id", settings=settings, game="surge",
+                                 where="#energy-surge (temporary)" if settings["surge_category_id"] else None,
                                  csrf=csrf))
                 + now_text + avg
                 + "<p class='muted'>Goal changes apply from the next surge. Payouts are made the moment a surge "
@@ -2434,6 +2457,7 @@ class WebApp:
                     self.preview(server, sample_heist(settings, datetime.now(timezone.utc)),
                                  "How a new vault looks when it opens. The crew list and chance update as members "
                                  "stake.", channel_key="heist_channel_id", settings=settings, game="heist",
+                                 where="#data-heist (temporary)" if settings["heist_category_id"] else None,
                                  csrf=csrf))
                 + now_text
                 + "<p class='muted'>Chance = base + extra per crew member, capped at the highest chance. Members "
@@ -3099,7 +3123,8 @@ class WebApp:
         for on, where, what in (("welcome_enabled", "welcome_channel_id", "welcomes"),
                                 ("report_enabled", "report_channel_id", "the report"),
                                 ("game_enabled", "game_channel_id", "the game")):
-            if on in after and after[on] and not after[where] and any(k == on for k, *_ in SECTIONS[section]):
+            if on in after and after[on] and not after[where] and any(k == on for k, *_ in SECTIONS[section]) \
+                    and not (on == "game_enabled" and after["decrypt_category_id"]):
                 problems.append(f"Pick a channel, or {what} have nowhere to go.")
         for on, where, what in (("surge_enabled", "surge_channel_id", "the surge"),
                                 ("heist_enabled", "heist_channel_id", "the vault"),

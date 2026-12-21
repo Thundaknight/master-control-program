@@ -10,7 +10,9 @@ once, and the word stays hidden until the round closes. When the next round post
 winner embed are deleted, so the channel holds only the current round. With several round times a day (Thunder,
 2026-12-18), each round runs until the next time and its hints fit inside it; a check every minute starts a round once
 its time comes. With the Round results post on (Thunder, 2026-12-21), a round that ends posts the five fewest-guess
-solvers, with the hints each had out, to the announcement channel.
+solvers, with the hints each had out, to the announcement channel. With a temporary channel category set (Thunder,
+2026-12-21), each round gets its own #decrypt-the-grid channel, which is deleted when the round ends; the results and
+Cipher Streak posts then go to the announcement channel (else the game channel).
 
 The button's custom_id is fixed, so it keeps working after a restart. Rules live in ../decrypt.py.
 """
@@ -32,6 +34,7 @@ from .. import decrypt as rules
 from .. import grid
 from ..common import NO_PINGS, BotError, post_embed
 from ..telemetry import gemini_text
+from . import gamechannel
 
 log = logging.getLogger("mcp")
 
@@ -264,6 +267,7 @@ class Decrypt(commands.Cog):
     async def schedule(self) -> None:
         for guild in list(self.bot.guilds):
             try:
+                await gamechannel.sweep(guild, self.bot.db, "word_rounds", "Decrypt the Grid")
                 await self.start_due_round(guild)
             except Exception:
                 log.exception("Decrypt the Grid: couldn't start a round in %s", guild.id)
@@ -315,8 +319,8 @@ class Decrypt(commands.Cog):
         settings = await db.get_settings(guild.id)
         if not settings["game_enabled"] and not force:
             return "Decrypt the Grid is off."
-        channel = guild.get_channel(settings["game_channel_id"]) if settings["game_channel_id"] else None
-        if channel is None:
+        usual = guild.get_channel(settings["game_channel_id"]) if settings["game_channel_id"] else None
+        if usual is None and gamechannel.category_of(guild, settings, "decrypt") is None:
             return "Decrypt the Grid has no channel. Set one with `/mcp game channel`."
         now = (now or utcnow()).astimezone(grid.ZONE)
         today = today or now.date()
@@ -335,6 +339,15 @@ class Decrypt(commands.Cog):
                 if old["server_id"] == guild.id:
                     await db.update_round(old["id"], closed=1)
                     await self.post_results(guild, old["id"], settings)
+                    if old["temp_channel"]:
+                        # Its own channel goes, and every post in it (round, hints, a winner post made there).
+                        if await gamechannel.remove(guild, old["channel_id"], "Decrypt the Grid"):
+                            gone = {"message_id": None, "hint_message_ids": None}
+                            if old["winner_message_id"] and (old["winner_channel_id"] or old["channel_id"]) \
+                                    == old["channel_id"]:
+                                gone["winner_message_id"] = None
+                            await db.update_round(old["id"], **gone)
+                        continue
                     await self.refresh(guild, old["id"])        # reveals the word if the post can't be deleted
                     await self.clear_hints(guild, old["id"])
             await self.clear_old_posts(guild)
@@ -351,11 +364,18 @@ class Decrypt(commands.Cog):
             if picked is None:
                 return "The word list is empty."
             word, clue = picked
+            channel, temp = await gamechannel.open_channel(guild, settings, "decrypt", "decrypt-the-grid",
+                                                           fallback=usual)
+            if channel is None:
+                return "Decrypt the Grid couldn't make its channel and has no game channel to post in."
             round_id = await db.create_round(guild.id, today.isoformat(), word, source, slot=slot, ends_at=iso(ends),
                                              hint_minutes=hint_minutes, reward_pct=pct,
                                              started_at=iso(now))
             if round_id is None:
+                if temp:
+                    await gamechannel.remove(guild, channel.id, "Decrypt the Grid")
                 return "That round has already started."
+            await db.update_round(round_id, channel_id=channel.id, temp_channel=int(temp))
             await db.mark_word_used(guild.id, word, today.isoformat())
             if clue:
                 await db.update_round(round_id, clue=clue)
@@ -364,8 +384,9 @@ class Decrypt(commands.Cog):
                                                            template=settings["post_decrypt"],
                                                            late_shards=settings["decrypt_late_shards"]),
                                          view=self.view, allowed_mentions=NO_PINGS)
-            await db.update_round(round_id, channel_id=channel.id, message_id=message.id)
-        return f"Round started in #{channel.name}" + (" with Gemini's word." if source == "gemini" else
+            await db.update_round(round_id, message_id=message.id)
+        where = f"its own channel #{channel.name}" if temp else f"#{channel.name}"
+        return f"Round started in {where}" + (" with Gemini's word." if source == "gemini" else
                                                        " with a word from the list.")
 
     async def reopen_round(self, guild: discord.Guild, today=None) -> str:
@@ -380,6 +401,11 @@ class Decrypt(commands.Cog):
                 return "There's no round yet. Start one with `/mcp game start`."
             settings = await db.get_settings(guild.id)
             channel = guild.get_channel(rnd["channel_id"] or settings["game_channel_id"] or 0)
+            temp = bool(rnd["temp_channel"]) and channel is not None
+            if channel is None or (rnd["temp_channel"] and channel.id != rnd["channel_id"]):
+                # Its temporary channel is gone: a fresh one (or the game channel when that's off).
+                channel, temp = await gamechannel.open_channel(guild, settings, "decrypt", "decrypt-the-grid",
+                                                               fallback=guild.get_channel(settings["game_channel_id"] or 0))
             if channel is None:
                 return "Decrypt the Grid has no channel. Set one with `/mcp game channel`."
             await self.clear_hints(guild, rnd["id"])
@@ -402,7 +428,7 @@ class Decrypt(commands.Cog):
                                                            template=settings["post_decrypt"], later=later,
                                                            late_shards=settings["decrypt_late_shards"]),
                                          view=self.view, allowed_mentions=NO_PINGS)
-            await db.update_round(rnd["id"], channel_id=channel.id, message_id=message.id)
+            await db.update_round(rnd["id"], channel_id=channel.id, message_id=message.id, temp_channel=int(temp))
             rnd = await db.get_round(rnd["id"])
         await self.reveal_hints(guild, rnd)                  # the hints due so far, as fresh posts
         if rnd["winner_id"]:
@@ -436,11 +462,7 @@ class Decrypt(commands.Cog):
         rnd = await self.bot.db.get_round(round_id)
         if rnd is None:
             return
-        channel = None
-        if settings["decrypt_announce_channel_id"]:
-            channel = guild.get_channel(settings["decrypt_announce_channel_id"])
-        if channel is None and (rnd["channel_id"] or settings["game_channel_id"]):
-            channel = guild.get_channel(rnd["channel_id"] or settings["game_channel_id"])
+        channel = self.lasting_channel(guild, settings, rnd)
         if channel is None:
             return
         try:
@@ -450,6 +472,18 @@ class Decrypt(commands.Cog):
             log.warning("Decrypt the Grid: couldn't post the results for round %s: %s", round_id, exc)
         except Exception:
             log.exception("Decrypt the Grid: results post failed for round %s", round_id)
+
+    @staticmethod
+    def lasting_channel(guild: discord.Guild, settings, rnd):
+        """Where a post that outlives the round goes: the announcement channel, else the round's channel, or the
+        game channel for a round in a temporary channel (that channel is deleted when the round ends)."""
+        channel = None
+        if settings["decrypt_announce_channel_id"]:
+            channel = guild.get_channel(settings["decrypt_announce_channel_id"])
+        if channel is None:
+            cid = settings["game_channel_id"] if rnd["temp_channel"] else (rnd["channel_id"] or settings["game_channel_id"])
+            channel = guild.get_channel(cid) if cid else None
+        return channel
 
     async def gemini_word(self, guild_id: int, today: date) -> Optional[tuple[str, str]]:
         """Gemini's word and clue for today, or None (no key, an error, or two unusable answers) so the list is used.
@@ -633,7 +667,10 @@ class Decrypt(commands.Cog):
             await db.change_shards(guild.id, uid, reward, f"Cipher Streak week of {monday.isoformat()}")
             paid += 1
         await db.set_streak_paid(guild.id, monday.isoformat(), paid)
-        channel = guild.get_channel(rnd["channel_id"]) if rnd["channel_id"] else None
+        if rnd["temp_channel"]:
+            channel = self.lasting_channel(guild, settings, rnd)     # the round's channel won't last
+        else:
+            channel = guild.get_channel(rnd["channel_id"]) if rnd["channel_id"] else None
         if channel is not None:
             try:
                 await channel.send(embed=streak_embed(reward, paid), allowed_mentions=NO_PINGS)

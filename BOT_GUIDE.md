@@ -8,6 +8,15 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-21, temporary channels for every game:** Decrypt the Grid, Glitch Hunt, Energy Surge and Data Heist
+  now have the same **Temporary channel category** and **Announcement channel** settings as Grid Trivia,
+  Recognizer Patrol and Disc Check. Empty category means off (the default), so nothing changes until you pick
+  one. How long each channel lives: Decrypt, one round (deleted when the next round starts; the results and
+  Cipher Streak posts go to the announcement channel); Glitch Hunt, one glitch (made when it appears instead of a
+  random glitch channel, deleted a minute after it's captured or fades; a capture is announced, a fade isn't);
+  Energy Surge, its seven days (goal posts stay in its channel, the final tally goes to the announcement
+  channel); Data Heist, while the vault is open (the crack result, or an empty vault, goes to the announcement
+  channel). Leftover channels are retried like the other games. Cipher Streak follows Decrypt. Schema v39.
 - **2026-12-21, barcode progress and scan:** Audit has a new **Barcodes** sub tab for the Disc Check library:
   how many barcodes are made out of every downloaded film, how many are left, the average a night and nights to
   go, failed films, a chart of barcodes made per night, the newest ones, and films waiting in the queue. A
@@ -741,9 +750,11 @@ the game channel otherwise. Every number below is a setting on its page under **
   reads Radarr's `/api/v3/movie` once, touches a `.queued-` file for each film not in the last scan's
   `libraryIds`, and writes the status file; the barcode run then sorts queued films first and deletes the
   marker once a film is done or failed.
-- **Temporary channels (Grid Trivia, Recognizer Patrol, Disc Check):** with a **Temporary channel category** picked on
-  the game's page, each round gets its own channel in that category, synced to the category's permissions.
-  When the round ends the result posts in the **Announcement channel** and the round's channel is deleted.
+- **Temporary channels (every game):** with a **Temporary channel category** picked on the game's page, each round
+  gets its own channel in that category, synced to the category's permissions. When the round ends the result
+  posts in the **Announcement channel** and the round's channel is deleted. A "round" is a Decrypt round (until
+  the next round time), one glitch (until it's captured or fades, plus up to a minute), a surge's seven days, or a
+  Data Heist vault from opening to the crack roll.
   If that delete fails, MCP keeps retrying on the game's next ticks (the 20 latest finished rounds are checked).
 
 ## Renames

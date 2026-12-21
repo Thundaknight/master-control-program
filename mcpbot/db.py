@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 38
+SCHEMA_VERSION = 39
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1094,6 +1094,23 @@ ALTER TABLE settings ADD COLUMN decrypt_results INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE settings ADD COLUMN post_decrypt_results TEXT;
 """
 
+# v39: temporary channels for every game (Thunder, 2026-12-21). Decrypt the Grid, Glitch Hunt, Energy Surge and Data
+# Heist get the same "Temporary channel category" (empty = off) and "Announcement channel" settings as Grid Trivia,
+# Recognizer Patrol and Disc Check. Decrypt already had its announcement channel (decrypt_announce_channel_id).
+_SCHEMA_V39 = """
+ALTER TABLE settings ADD COLUMN decrypt_category_id INTEGER;
+ALTER TABLE settings ADD COLUMN glitch_category_id INTEGER;
+ALTER TABLE settings ADD COLUMN glitch_announce_channel_id INTEGER;
+ALTER TABLE settings ADD COLUMN surge_category_id INTEGER;
+ALTER TABLE settings ADD COLUMN surge_announce_channel_id INTEGER;
+ALTER TABLE settings ADD COLUMN heist_category_id INTEGER;
+ALTER TABLE settings ADD COLUMN heist_announce_channel_id INTEGER;
+ALTER TABLE word_rounds ADD COLUMN temp_channel INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE glitches ADD COLUMN temp_channel INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE surges ADD COLUMN temp_channel INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE heists ADD COLUMN temp_channel INTEGER NOT NULL DEFAULT 0;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
@@ -1102,7 +1119,7 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               27: _SCHEMA_V27, 28: _SCHEMA_V28, 29: _SCHEMA_V29, 30: _SCHEMA_V30,
               31: _SCHEMA_V31, 32: _SCHEMA_V32, 33: _SCHEMA_V33,
               34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36, 37: _SCHEMA_V37,
-              38: _SCHEMA_V38}
+              38: _SCHEMA_V38, 39: _SCHEMA_V39}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1127,6 +1144,13 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "game_enabled": 0,
     "decrypt_ai": 1,
     "decrypt_announce_channel_id": None,
+    "decrypt_category_id": None,
+    "glitch_category_id": None,
+    "glitch_announce_channel_id": None,
+    "surge_category_id": None,
+    "surge_announce_channel_id": None,
+    "heist_category_id": None,
+    "heist_announce_channel_id": None,
     "decrypt_late_shards": 1,
     "decrypt_late_energy_pct": 50,
     "decrypt_late_win": 1,
@@ -1763,6 +1787,7 @@ class Database:
 
     async def update_round(self, round_id: int, **fields: Any) -> None:
         allowed = {"channel_id", "message_id", "hints_revealed", "clue", "closed", "shards_awarded", "hint_message_ids",
+                   "temp_channel",
                    "winner_message_id", "winner_channel_id"}
         bad = set(fields) - allowed
         if bad:
@@ -2395,7 +2420,7 @@ class Database:
             "SELECT * FROM glitches WHERE ended = 0 AND posted_at IS NOT NULL AND expires_at <= ?", (at,))
 
     async def update_glitch(self, glitch_id: int, **fields: Any) -> None:
-        allowed = {"channel_id", "message_id", "posted_at", "expires_at", "ended", "removed_at"}
+        allowed = {"channel_id", "message_id", "posted_at", "expires_at", "ended", "removed_at", "temp_channel"}
         bad = set(fields) - allowed
         if bad:
             raise ValueError(f"unknown glitch fields {bad}")
@@ -2457,7 +2482,8 @@ class Database:
         return await self._all("SELECT * FROM surges WHERE server_id = ? ORDER BY week DESC LIMIT ?", (server_id, limit))
 
     async def update_surge(self, surge_id: int, **fields: Any) -> None:
-        allowed = {"channel_id", "message_id", "hit_at", "closed", "paid_count", "overcharge_level", "paid_reward"}
+        allowed = {"channel_id", "message_id", "hit_at", "closed", "paid_count", "overcharge_level", "paid_reward",
+                   "temp_channel"}
         bad = set(fields) - allowed
         if bad:
             raise ValueError(f"unknown surge fields {bad}")
@@ -2499,7 +2525,8 @@ class Database:
         return await self._all("SELECT * FROM heists WHERE server_id = ? ORDER BY week DESC LIMIT ?", (server_id, limit))
 
     async def update_heist(self, heist_id: int, **fields: Any) -> None:
-        allowed = {"channel_id", "message_id", "chance", "roll", "payout_total", "carry_out", "resolved_at", "crack_at"}
+        allowed = {"channel_id", "message_id", "chance", "roll", "payout_total", "carry_out", "resolved_at", "crack_at",
+                   "temp_channel"}
         bad = set(fields) - allowed
         if bad:
             raise ValueError(f"unknown heist fields {bad}")
@@ -2555,13 +2582,17 @@ class Database:
     async def quiz_by_message(self, message_id: int) -> Optional[aiosqlite.Row]:
         return await self._one("SELECT * FROM recognizer_rounds WHERE message_id = ?", (message_id,))
 
-    TEMP_ROUND_TABLES = ("trivia_rounds", "recognizer_rounds", "diskcheck_rounds")
+    # Each game's round table, and when one of its rounds is over (so its temporary channel can go).
+    TEMP_ROUND_TABLES = {"trivia_rounds": "closed = 1", "recognizer_rounds": "closed = 1",
+                         "diskcheck_rounds": "closed = 1", "word_rounds": "closed = 1", "glitches": "ended = 1",
+                         "surges": "closed = 1", "heists": "status != 'open'"}
 
     async def closed_temp_rounds(self, table: str, server_id: int, limit: int = 20) -> list[aiosqlite.Row]:
         """The latest finished rounds of a game that ran in a temporary channel, to make sure each channel is gone."""
         if table not in self.TEMP_ROUND_TABLES:
             raise ValueError(f"not a game round table: {table}")
-        return await self._all(f"SELECT id, channel_id FROM {table} WHERE server_id = ? AND closed = 1 "
+        done = self.TEMP_ROUND_TABLES[table]
+        return await self._all(f"SELECT id, channel_id FROM {table} WHERE server_id = ? AND {done} "
                                "AND temp_channel = 1 ORDER BY id DESC LIMIT ?", (server_id, limit))
 
     async def open_quizzes(self) -> list[aiosqlite.Row]:
