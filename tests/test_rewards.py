@@ -197,7 +197,7 @@ def test_buying_a_custom_reward_asks_the_admins_and_complete_charges():
         bot, g, announce, rename, cog = await setup()
         buyer = g.get_member(2)                                            # 100 Ciphers
         reward_id = await bot.db.add_custom_reward(g.id, "Pick movie night", "Choose the film.", 80, True)
-        with pytest.raises(BotError, match="audit channel"):
+        with pytest.raises(BotError, match="channel for requests"):
             await cog.request_custom(g, buyer, reward_id)
         audit_ch = g.add_channel(AuditChannel(80))
         await bot.db.set_setting(g.id, "audit_channel_id", 80)
@@ -244,6 +244,30 @@ def test_buying_a_custom_reward_asks_the_admins_and_complete_charges():
         await bot.db.update_custom_reward(reward_id, "Pick movie night", "", 1, False)
         with pytest.raises(BotError, match="isn't on sale"):
             await cog.request_custom(g, buyer, reward_id)
+        await bot.db.close()
+    run(go())
+
+
+def test_custom_reward_requests_go_to_the_approval_channel_when_one_is_set():
+    from tests.test_rename import AuditChannel
+    async def go():
+        bot, g, announce, rename, cog = await setup()
+        buyer = g.get_member(2)
+        reward_id = await bot.db.add_custom_reward(g.id, "Pick movie night", "", 10, True)
+        approvals = g.add_channel(AuditChannel(81))
+        await bot.db.set_setting(g.id, "reward_request_channel_id", 81)      # no audit channel needed
+        await cog.request_custom(g, buyer, reward_id)
+        assert len(approvals.posts) == 1
+        request = (await bot.db.recent_reward_requests(g.id))[0]
+        assert request["channel_id"] == 81
+        assert [(r["source"], r["label"]) for r in await bot.db.open_requests(g.id)] == [("reward", "Pick movie night")]
+
+        audit_ch = g.add_channel(AuditChannel(80))
+        await bot.db.set_setting(g.id, "audit_channel_id", 80)
+        await bot.db.set_setting(g.id, "reward_request_channel_id", 99)      # deleted channel: back to the audit one
+        other = await bot.db.add_custom_reward(g.id, "Song request", "", 0, True)
+        await cog.request_custom(g, buyer, other)
+        assert len(audit_ch.posts) == 1 and len(approvals.posts) == 1
         await bot.db.close()
     run(go())
 

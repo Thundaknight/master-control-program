@@ -533,3 +533,34 @@ def test_disk_check_page_saves_round_times_and_counts_the_library(tmp_path, monk
         assert "Guess%20multipliers" in resp.headers["Location"]
         assert (await bot.db.get_settings(guild.id))["diskcheck_hint_weights"] == "1,2,4,10"
     run(go())
+
+
+def test_bell_counts_requests_waiting_for_an_admin():
+    async def go():
+        bot, guild, client, csrf = await client_for()
+        patch_roles(guild)
+        guild.get_role = guild.roles.get
+        page = await (await client.get(f"/s/{guild.id}/dashboard")).text()
+        assert 'class="bell"' in page and "No requests waiting" in page and "Nothing to approve" in page
+        reward_id = await bot.db.add_custom_reward(guild.id, "<b>Pick</b> a film", "", 20, True)
+        req = await bot.db.add_reward_request(guild.id, reward_id, "<b>Pick</b> a film", 20, 2)
+        await bot.db.set_reward_request_message(req, 51, 777)
+        await bot.db.add_name_request(guild.id, "restore", None, 2, "Old", "Old")
+        page = await (await client.get(f"/s/{guild.id}/rewards")).text()
+        assert "2 requests waiting for an admin" in page
+        assert "&lt;b&gt;Pick&lt;/b&gt; a film" in page and "<b>Pick</b> a film" not in page
+        assert f"https://discord.com/channels/{guild.id}/51/777" in page and "Name restore" in page
+        resp = await client.get(f"/s/{guild.id}/pending.json")
+        data = await resp.json()
+        assert resp.status == 200 and data["count"] == 2
+        assert {i["key"] for i in data["items"]} == {f"reward-{req}", "name-1"}
+        await bot.db.resolve_reward_request(req, "done", 1)
+        assert (await (await client.get(f"/s/{guild.id}/pending.json")).json())["count"] == 1
+        # The approval channel is a Shop setting.
+        page = await (await client.get(f"/s/{guild.id}/rewards?view=shop")).text()
+        assert 'name="reward_request_channel_id"' in page
+        client.session.cookie_jar.clear()
+        assert (await client.get(f"/s/{guild.id}/pending.json")).status == 401
+        await client.close()
+        await bot.db.close()
+    run(go())
