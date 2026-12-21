@@ -1,4 +1,4 @@
-"""The admin page's Events tab (Thunder, 2026-12-18): Calendar, Events and Settings.
+"""The admin page's Events tab: Calendar, Events and Settings.
 
 Calendar is a month of every event's dates (Pacific time) with a hover card for each; a click opens the event.
 Events lists them and holds the event page: the current date's panel, the event's settings in Event and Options tabs
@@ -149,7 +149,7 @@ def num(name: str, value, unit: str, low: int = 0, high: int = 100000, width: in
 
 
 def field(label: str, help_text: str, control: str) -> str:
-    """A settings row with its explanation in a ? tooltip beside the label (Thunder, 2026-12-18), not under it."""
+    """A settings row with its explanation in a ? tooltip beside the label, not under it."""
     tip = qtip(help_text) if help_text else ""
     return f'<div class="field"><div><strong>{e(label)}</strong>{tip}</div><div>{control}</div></div>'
 
@@ -795,7 +795,7 @@ def game_row(server, g, csrf: str, extra: str) -> str:
 
 
 async def games_page(app, server, csrf, request) -> str:
-    """Events > Games (Thunder, 2026-12-18): the remembered games, which polls draw on, and the ones on their way."""
+    """Events > Games: the remembered games, which polls draw on, and the ones on their way."""
     db = app.bot.db
     s = await db.get_settings(server.id)
     need = s["event_remember_plays"]

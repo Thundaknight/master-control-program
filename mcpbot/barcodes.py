@@ -1,4 +1,4 @@
-"""How far the Disc Check barcode library has got (Thunder, 2026-12-21). Pure logic: no Discord, no network.
+"""How far the Disc Check barcode library has got. Pure logic: no Discord, no network.
 
 The n8n workflow that makes barcodes writes into the library folder; MCP only reads it:
 - `Title (Year) [tmdb-ID].png` (+ `.json`): a film that's done.

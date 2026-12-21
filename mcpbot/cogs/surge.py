@@ -4,7 +4,7 @@ On the admin's chosen day and hour (Monday at 9 AM Pacific by default) the week'
 or the game channel) with the goal and a progress bar. It ends at midnight after its seventh day: if it hit its goal,
 everyone who earned enough Energy that week is paid right then. The
 post updates every 10 minutes while progress changes, and the channel hears about it the moment the goal is hit.
-With a temporary channel category set (Thunder, 2026-12-21), each surge gets its own #energy-surge channel for its
+With a temporary channel category set, each surge gets its own #energy-surge channel for its
 seven days: the goal posts go there, and when the surge ends the final tally posts in the announcement channel and the
 channel is deleted. Rules live in ../surge.py.
 """

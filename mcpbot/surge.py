@@ -188,7 +188,7 @@ def result_line(hit: bool, paid: int, payout: int, level: int = 1) -> Optional[s
     return f"{reached} **{paid}** program{'s' if paid != 1 else ''} got **{payout}** Cipher Shards each."
 
 
-# ---- Overcharge (Thunder, 2026-12-18) ---------------------------------------------------------------------------
+# ---- Overcharge ---------------------------------------------------------------------------
 # With overcharge on, the Grid can keep going past the goal. Each further full goal is one more overcharge level:
 # x1 is the goal itself, x2 is twice the goal, x3 three times, and so on. Each level adds the bonus times its number
 # to everyone's payout, so with a 10 shard payout and a 10 shard bonus: x1 = 10, x2 = 10 + 20 = 30,

@@ -550,7 +550,7 @@ def test_reopen_reposts_a_round_locked_by_the_old_rules():
     run(go())
 
 
-# ---- several rounds a day (Thunder, 2026-12-18) -------------------------------------------------------
+# ---- several rounds a day -------------------------------------------------------
 def pacific(y, m, d, hh, mm=0):
     return datetime(y, m, d, hh, mm, tzinfo=cog.grid.ZONE)
 
@@ -644,7 +644,7 @@ def test_streak_can_need_every_round_of_a_day():
     run(go())
 
 
-# ---- the round results post (Thunder, 2026-12-21) -------------------------------------------------------------------
+# ---- the round results post -------------------------------------------------------------------
 def test_results_rank_by_fewest_guesses_and_add_a_slow_first_solver():
     start = datetime(2026, 12, 21, 20, 0, tzinfo=timezone.utc)
     at = lambda m: start + timedelta(minutes=m)                        # noqa: E731

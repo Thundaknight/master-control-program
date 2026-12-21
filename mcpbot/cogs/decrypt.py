@@ -5,13 +5,12 @@ pop-up; every guess gets a reply only the guesser sees, and one member can guess
 their own embeds in the same channel, deleted when the round closes. The first right guess wins Cipher Shards and
 Energy: the announcement channel (or the game channel) gets a winner embed with who won, how many guesses it took and
 their total wins, never the word, and the winner gets a private note with their shards and balance. The round stays
-open until the next round starts (Thunder, 2026-12-17): anyone who decrypts it after the winner gets 1 Cipher Shard,
+open until the next round starts: anyone who decrypts it after the winner gets 1 Cipher Shard,
 once, and the word stays hidden until the round closes. When the next round posts, the last round's post and its
-winner embed are deleted, so the channel holds only the current round. With several round times a day (Thunder,
-2026-12-18), each round runs until the next time and its hints fit inside it; a check every minute starts a round once
-its time comes. With the Round results post on (Thunder, 2026-12-21), a round that ends posts the five fewest-guess
-solvers, with the hints each had out, to the announcement channel. With a temporary channel category set (Thunder,
-2026-12-21), each round gets its own #decrypt-the-grid channel, which is deleted when the round ends; the results and
+winner embed are deleted, so the channel holds only the current round. With several round times a day, each round runs until the next time and its hints fit inside it; a check every minute starts a round once
+its time comes. With the Round results post on, a round that ends posts the five fewest-guess
+solvers, with the hints each had out, to the announcement channel. With a temporary channel category set,
+each round gets its own #decrypt-the-grid channel, which is deleted when the round ends; the results and
 Cipher Streak posts then go to the announcement channel (else the game channel).
 
 The button's custom_id is fixed, so it keeps working after a restart. Rules live in ../decrypt.py.
@@ -161,7 +160,7 @@ def hint_embed(rnd, n: int, jump_url: Optional[str] = None, late_shards: int = r
 def winner_embed(member_mention: str, total_wins: int, guesses: Optional[int] = None,
                  jump_url: Optional[str] = None, late_shards: int = rules.LATE_SHARDS) -> discord.Embed:
     """The public winner post: who won, how many guesses it took them, and how many times they've won. Never the
-    word: the round stays open for everyone else (Thunder, 2026-12-17)."""
+    word: the round stays open for everyone else."""
     lines = [f"{member_mention} decrypted today's key{rules.guesses_phrase(guesses)}!", rules.wins_line(total_wins),
              f"The round stays open: decrypt it too and get {rules.shards_text(late_shards)}."]
     if jump_url:
@@ -391,7 +390,7 @@ class Decrypt(commands.Cog):
 
     async def reopen_round(self, guild: discord.Guild, today=None) -> str:
         """Open the current (latest) round again and repost it, for a round that was locked when it was solved before rounds
-        stayed open all day (Thunder, 2026-12-17). The old round post and the old "Grid decrypted" post (both showed
+        stayed open all day. The old round post and the old "Grid decrypted" post (both showed
         the word) are deleted; a fresh round post goes up with the guess button, the hints due so far post again,
         and the winner is announced again without the word. Safe to run on an open round: it just reposts it."""
         db = self.bot.db
@@ -454,8 +453,8 @@ class Decrypt(commands.Cog):
         return rules.results_values(solvers, rnd["word"], started, await db.round_guessers(rnd["id"]))
 
     async def post_results(self, guild: discord.Guild, round_id: int, settings) -> None:
-        """When a round ends, post its results to the announcement channel (else the game channel) if that's on
-        (Thunder, 2026-12-21): the five fewest-guess solvers with their hints, and the first solver if they're not
+        """When a round ends, post its results to the announcement channel (else the game channel) if that's on:
+        the five fewest-guess solvers with their hints, and the first solver if they're not
         among them. No pings. The post stays up."""
         if not settings["decrypt_results"]:
             return
@@ -781,7 +780,7 @@ class Decrypt(commands.Cog):
             log.warning("Decrypt the Grid: couldn't post the winner for round %s: %s", rnd["id"], exc)
 
     async def late_solve(self, interaction: discord.Interaction, round_id: int, guesses: int) -> None:
-        """A right guess after someone else won: the late reward, once. Settings (Thunder, 2026-12-17): Cipher Shards
+        """A right guess after someone else won: the late reward, once. Settings: Cipher Shards
         with no rank multiplier (default 1), a share of a win's Energy (default half) and a game win (default on).
         Never the weekly streak bonus."""
         guild, user, db = interaction.guild, interaction.user, self.bot.db

@@ -1,4 +1,4 @@
-"""Editable text for each game's post (Thunder, 2026-12-16).
+"""Editable text for each game's post.
 
 Admins rewrite a game's post on its admin page. The text is one block, written like this:
 
@@ -320,7 +320,7 @@ def problems(game: str, text: str) -> list[str]:
     return out
 
 
-# ---- event planner posts (Thunder, 2026-12-18) ---------------------------------------------------------------------
+# ---- event planner posts ---------------------------------------------------------------------
 # Each event can rewrite its own posts on its page; the text is kept per event (event_posts), not in settings.
 EVENT_KINDS = ("ev_signup", "ev_suggest", "ev_poll", "ev_winner", "ev_reminder", "ev_final", "ev_cancel")
 EVENT_KIND_NAMES = {"ev_signup": "Signup post", "ev_suggest": "Suggestions", "ev_poll": "Poll",

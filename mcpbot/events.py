@@ -1,4 +1,4 @@
-"""Event planner rules (Thunder, 2026-12-18): repeat dates, reminder times, the auto start window and the game poll.
+"""Event planner rules: repeat dates, reminder times, the auto start window and the game poll.
 
 An event is a plan: a name, a planning channel, a voice channel, a first date and a start time in Pacific time, a
 repeat, and options. Each date it runs on gets its own Discord scheduled event and posts. MCP works on one date at a
@@ -227,7 +227,7 @@ RECENT_WINNERS = 2         # remembered games that always make the poll: the mos
 
 
 def remembered_picks(remembered: Sequence[Mapping], slots: int, min_plays: int, rng=None) -> list[Mapping]:
-    """Which remembered games go on a poll (Thunder, 2026-12-18): the 2 that won most recently, then random ones
+    """Which remembered games go on a poll: the 2 that won most recently, then random ones
     from the rest, `slots` in all."""
     import random as _random
     rng = rng or _random

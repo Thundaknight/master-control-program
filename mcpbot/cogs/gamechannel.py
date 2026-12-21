@@ -1,6 +1,6 @@
 """Temporary game channels: a channel MCP makes for one round of a game and deletes when the round is over.
 
-Every game can use one (Thunder, 2026-12-21): Decrypt the Grid, Grid Trivia, Recognizer Patrol and Disc Check for a
+Every game can use one: Decrypt the Grid, Grid Trivia, Recognizer Patrol and Disc Check for a
 round, Glitch Hunt for one glitch (until it's captured or fades), Energy Surge for its seven days and Data Heist while
 the vault is open. A game uses one when its category setting (`<game>_category_id`) is set. The channel is made in that category with no
 permission overrides of its own, so Discord keeps it synced to the category's permissions. When the round ends, the

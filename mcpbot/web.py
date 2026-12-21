@@ -1801,7 +1801,7 @@ class WebApp:
     def settings_form(self, server, section: str, settings, csrf: str, member=None, button: str = "Save",
                       tips: bool = False) -> str:
         """The section's settings. With `tips`, each help text is a ? tooltip beside the name and each On box a
-        toggle switch (Thunder, 2026-12-18; the Decrypt the Grid page)."""
+        toggle switch (the Decrypt the Grid page)."""
         if tips:
             rows = []
             for key, label, help_text, kind in SECTIONS[section]:
@@ -2920,7 +2920,7 @@ class WebApp:
         return slash.catalog(tree.get_commands()) if tree is not None else []
 
     async def tab_commands(self, server, member, csrf, request) -> tuple[str, str]:
-        """Settings > Commands (Thunder, 2026-12-18): every slash command with what it does and an on/off switch,
+        """Settings > Commands: every slash command with what it does and an on/off switch,
         on an Everyone and an Admin sub tab. Off commands are taken out of Discord's / menu for this server."""
         view = request.query.get("view", slash.EVERYONE)
         if view not in dict(slash.VIEWS):

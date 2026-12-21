@@ -3,7 +3,7 @@
 A day's glitch times are drawn when the day starts (or when the bot first runs that day) and kept in the database.
 At its time a glitch posts as an embed with a Capture button in a random channel from the admin's list (or the game
 channel). The first press wins its Cipher Shards; the post then shows who caught it. A glitch nobody catches fades
-after a few minutes. With a temporary channel category set (Thunder, 2026-12-21), each glitch gets its own
+after a few minutes. With a temporary channel category set, each glitch gets its own
 #glitch-hunt channel instead, which lives only while the glitch is up: a capture is announced in the announcement
 channel, and the channel is deleted on the next minute's check after the glitch is captured or fades (so the winner
 still sees their private reply). The button's custom_id is fixed, so it keeps working after a restart. Rules live in ../glitch.py.

@@ -180,7 +180,7 @@ def test_audit_has_logs_and_ai_usage_sub_tabs(monkeypatch):
     assert 'id="aidays"' in page and 'class="qtip' in page
 
 
-# ---- audit log tags, retention, log ins and search (Thunder, 2026-12-18) ---------------------------------------
+# ---- audit log tags, retention, log ins and search ---------------------------------------
 from datetime import timedelta  # noqa: E402
 
 from mcpbot import auditlog  # noqa: E402

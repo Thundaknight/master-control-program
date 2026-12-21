@@ -8,6 +8,9 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-21, comment tidy:** removed six block labels in the Stats > Games page code that only repeated
+  the card titles under them, and the "(Thunder, date)" tags from code comments and docstrings (the dates are in
+  this changelog and git). Migration notes in `db.py` are unchanged. No behaviour change.
 - **2026-12-21, temporary channels for every game:** Decrypt the Grid, Glitch Hunt, Energy Surge and Data Heist
   now have the same **Temporary channel category** and **Announcement channel** settings as Grid Trivia,
   Recognizer Patrol and Disc Check. Empty category means off (the default), so nothing changes until you pick

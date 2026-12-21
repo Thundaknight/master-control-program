@@ -4,7 +4,7 @@ On the opening day and hour (Monday at 9 AM Pacific by default) the vault posts 
 channel (only on that day: turning the game on mid-week waits for the next opening day), with an "Add Ciphers" button. The
 button opens a pop-up for the amount; MCP takes the shards straight away and the post updates. On the crack day and
 hour (Friday at 6 PM by default) MCP rolls: a crack pays every crew member their share, a failure loses the stakes. The result is its own post,
-and the vault's button is greyed out. With a temporary channel category set (Thunder, 2026-12-21), the vault gets its
+and the vault's button is greyed out. With a temporary channel category set, the vault gets its
 own #data-heist channel for the week: the result posts in the announcement channel and the channel is deleted. The button's custom_id is fixed, so it keeps working after a restart. Rules
 live in ../heist.py.
 """

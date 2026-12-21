@@ -11,7 +11,7 @@ from typing import Optional
 
 SHOP_COLOUR = 0x00F0FF
 
-# Custom rewards (Thunder, 2026-12-18): admins make their own on Settings > Rewards > Custom. MCP can't carry them
+# Custom rewards: admins make their own on Settings > Rewards > Custom. MCP can't carry them
 # out, so buying one sends a request to the admins. Discord allows 25 buttons and 25 embed fields on a post; the
 # built in rewards use up to 7 buttons, so up to 15 custom ones can be on sale at once.
 CUSTOM_KEY = "custom:"        # + the reward's id; the button's custom_id is mcp:shop:custom:<id>
@@ -22,7 +22,7 @@ DESCRIPTION_MAX = 300         # the reward's line in the shop post
 NOTE_MAX = 200                # what the buyer can tell the admins
 COST_MAX = 10000
 
-# Fields a custom reward asks for when it's redeemed (Thunder, 2026-12-18). A Discord pop-up holds 5 questions.
+# Fields a custom reward asks for when it's redeemed. A Discord pop-up holds 5 questions.
 FIELD_KINDS = {"text": "Text", "image": "Image upload", "file": "Media upload (image, sound or video)"}
 MAX_FIELDS = 5
 FIELD_NAME_MAX = 45           # Discord's limit for a question's name
@@ -52,7 +52,7 @@ def hours_text(hours: int) -> str:
     return f"{hours} hour{'' if hours == 1 else 's'}"
 
 
-# Rank limits (Thunder, 2026-12-18): a reward can be limited to some ranks. Stored as "2,3,5"; empty = every rank.
+# Rank limits: a reward can be limited to some ranks. Stored as "2,3,5"; empty = every rank.
 RANK_LIMITED = {"rename": "rename_ranks", "mute": "mute_ranks", "shield": "shield_ranks", "hint": "hint_ranks",
                 "gift": "gift_ranks"}
 
@@ -139,7 +139,7 @@ def load_answers(raw) -> list[dict]:
     return [a for a in items if isinstance(a, dict)] if isinstance(items, list) else []
 
 
-# Uploads (Thunder, 2026-12-18): only images, sounds and video, so no programs, disk images or documents get
+# Uploads: only images, sounds and video, so no programs, disk images or documents get
 # passed to the admins. Each file must pass three checks: its name ends in an allowed extension, Discord's
 # content type is the same kind, and its first bytes are really that kind of file (a renamed .exe fails).
 IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp"}

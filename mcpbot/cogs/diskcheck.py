@@ -1,4 +1,4 @@
-"""Disc Check: the movie barcode game (Thunder, 2026-12-19).
+"""Disc Check: the movie barcode game.
 
 On each weekday + time the admin page lists, MCP opens a temporary #disc-check channel (or uses the game's channel)
 and posts one film's barcode from the library folder. Members press **Scan disc** and type titles as often as they

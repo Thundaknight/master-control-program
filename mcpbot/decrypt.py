@@ -1,6 +1,6 @@
 """Decrypt the Grid: the pure rules of the daily word game (no Discord calls).
 
-A round posts at each of the day's round times (noon Pacific by default; several a day since Thunder, 2026-12-18),
+A round posts at each of the day's round times (noon Pacific by default; or several a day),
 showing only how many letters the hidden word has. Members press
 "Transmit guess" and type the word in a pop-up. The first correct guess wins a base of 4 Cipher Shards (3, 2 or 1 once hints show) times
 the winner's rank multiplier (x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from Rank 9).
@@ -11,11 +11,11 @@ spread over each round at the same share (a 6 hour round: 30 minutes, 1, 1.5 and
 with the ones after the round's end skipped (setting decrypt_hint_mode). Wins from the day's second round on pay
 decrypt_extra_pct percent of the usual Cipher Shards and Energy. Each hint is its own post in the game channel, removed when the round ends.
 
-A round stays open until the next round starts, even once it's solved (Thunder, 2026-12-17). Only the first solver wins
+A round stays open until the next round starts, even once it's solved. Only the first solver wins
 the full reward, Energy and the win. Everyone who solves it after that gets the late reward, all settings: 1 Cipher
 Shard whatever their rank, half a win's Energy and a game win by default. The word stays hidden until the round closes.
 
-Gemini picks each day's word and clue when that's on (Thunder, 2026-12-16): any word of 5 letters or more, no theme.
+Gemini picks each day's word and clue when that's on: any word of 5 letters or more, no theme.
 It gets only the length rules and the words to avoid, never anything about members. Its pick has to pass the same checks as an
 admin's word, the word filter and a 90-day repeat check; otherwise the built-in list is used.
 """
@@ -336,7 +336,7 @@ def guesses_phrase(guesses) -> str:
     return f" in **{guesses}** guesses"
 
 
-# ---- the round's results post (Thunder, 2026-12-21) ------------------------------------------------------------
+# ---- the round's results post ------------------------------------------------------------
 RESULTS_TOP = 5
 RESULT_MARKS = ("🥇", "🥈", "🥉", "4.", "5.")
 
@@ -436,13 +436,13 @@ def safe_clue(clue: Optional[str], word: str) -> Optional[str]:
     return clue
 
 
-AI_MIN_LEN = 5          # Gemini's words: any word, 5 letters or more (Thunder, 2026-12-16), up to MAX_LEN
+AI_MIN_LEN = 5          # Gemini's words: any word, 5 letters or more, up to MAX_LEN
 AI_AVOID = 120          # at most this many recent words go in the prompt
 
 
 def word_prompt(avoid: list[str]) -> str:
     """The Gemini prompt for the day's word. Only the length rules and the words to skip go in. No theme: any
-    word is allowed (Thunder, 2026-12-16)."""
+    word is allowed."""
     avoid_text = (" Do not pick any of these, they were used recently: " + ", ".join(avoid[:AI_AVOID]) + ".") if avoid else ""
     return (
         "Pick today's secret word for a daily word guessing game on a Discord server. Players see only how many "
@@ -489,7 +489,7 @@ def iso_to_dt(text: str) -> datetime:
 
 
 # ---- Cipher Streak: the whole server's reward for solving every round of a week ----------------------
-STREAK_DAYS = 7          # Monday to Sunday (Thunder, 2026-12-15)
+STREAK_DAYS = 7          # Monday to Sunday
 
 
 def streak_days(monday: date) -> list[date]:
