@@ -299,3 +299,16 @@ def test_discord_refusal_goes_to_admins():
         assert "Discord refused" in req["why"]
         await bot.db.close()
     run(go())
+
+
+def test_name_change_requests_use_the_approval_channel():
+    async def go():
+        bot, g, announce, audit_ch, cog, admin = await manual_setup()
+        approvals = g.add_channel(AuditChannel(81))
+        await bot.db.set_setting(g.id, "reward_request_channel_id", 81)
+        await cog.do_rename(g, g.get_member(2), g.get_member(5), "Tiny Boss")
+        assert len(approvals.posts) == 1 and audit_ch.posts == []
+        [row] = await bot.db.open_requests(g.id)
+        assert row["source"] == "name" and row["kind"] == "rename" and row["channel_id"] == 81
+        await bot.db.close()
+    run(go())

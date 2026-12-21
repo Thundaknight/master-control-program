@@ -40,6 +40,16 @@ def check_can_post(channel, me) -> None:
         raise BotError(f"I can't post in {channel.mention}. I need View Channel, Send Messages and Embed Links there.")
 
 
+def request_channel(guild: discord.Guild, settings):
+    """Where requests that need an admin go: the approval channel when one is set and still exists, otherwise
+    the audit channel. None when neither is."""
+    for key in ("reward_request_channel_id", "audit_channel_id"):
+        channel = guild.get_channel(settings[key]) if settings[key] else None
+        if channel is not None:
+            return channel
+    return None
+
+
 # ---- audit ----------------------------------------------------------------------------
 async def audit(
     bot: "MasterControlProgram",

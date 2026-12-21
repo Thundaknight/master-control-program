@@ -14,9 +14,10 @@ member, up to gift_daily_max a day per giver. Decrypt hint sells the next hint o
 (the Decrypt cog does the work; bought hints don't lower the winner's reward).
 
 Custom rewards are made on the admin page with their own button text, description, cost and
-on/off switch. MCP can't carry them out, so buying one posts a request in the audit channel, pinging the admins,
+on/off switch. MCP can't carry them out, so buying one posts a request in the approval channel (the audit channel
+when none is set), pinging the admins,
 with Complete and Cancel (like name change requests). The Cipher Shards are only taken when an admin presses
-Complete. A member can have one open request per custom reward. With no audit channel set they can't be bought.
+Complete. A member can have one open request per custom reward. With neither channel set they can't be bought.
 """
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ import discord
 from discord.ext import commands, tasks
 
 from .. import rewards
-from ..common import NO_PINGS, BotError, audit, check_reward_rank, is_admin, rank_roles
+from ..common import NO_PINGS, BotError, audit, check_reward_rank, is_admin, rank_roles, request_channel
 from .rename import admin_roles
 
 log = logging.getLogger("mcp")
@@ -116,7 +117,7 @@ class CustomShopButton(discord.ui.DynamicItem[discord.ui.Button],
 
 class RewardRequestButton(discord.ui.DynamicItem[discord.ui.Button],
                           template=r"mcp:rewardreq:(?P<action>done|cancel):(?P<id>[0-9]+)"):
-    """Complete or Cancel on a custom reward request in the audit channel."""
+    """Complete or Cancel on a custom reward request in the approval channel."""
 
     def __init__(self, action: str, request_id: int):
         done = action == "done"
@@ -495,8 +496,8 @@ class Rewards(commands.Cog):
             raise BotError("That reward isn't on sale any more.")
         await check_reward_rank(self.bot, guild, member, reward["ranks"])
         settings = await db.get_settings(guild.id)
-        if not (settings["audit_channel_id"] and guild.get_channel(settings["audit_channel_id"])):
-            raise BotError("This reward can't be bought right now: the admins haven't set an audit channel.")
+        if request_channel(guild, settings) is None:
+            raise BotError("This reward can't be bought right now: the admins haven't set a channel for requests.")
         if await db.open_reward_request(guild.id, member.id, reward_id):
             raise BotError(f"You already asked for **{discord.utils.escape_markdown(reward['label'])}**. "
                            "Wait for an admin to finish it.")
@@ -518,7 +519,7 @@ class Rewards(commands.Cog):
         db = self.bot.db
         reward = await self.custom_checks(guild, member, reward_id)
         settings = await db.get_settings(guild.id)
-        channel = guild.get_channel(settings["audit_channel_id"])
+        channel = request_channel(guild, settings)
         note = " ".join(note.split())[:rewards.NOTE_MAX]
         request_id = await db.add_reward_request(guild.id, reward_id, reward["label"], reward["cost"], member.id, note,
                                                  answers)
