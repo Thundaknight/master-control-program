@@ -2,8 +2,9 @@
 
 On each weekday + time the admin page lists, MCP opens a temporary #disc-check channel (or uses the game's channel)
 and posts one film's barcode from the library folder. Members press **Scan disc** and type titles as often as they
-like, once every 15 seconds; every reply is private and nothing public says who is right. Hints post over the round.
-When it closes, MCP ranks everyone who got it by fewest guesses, pays Cipher Shards (times the rank multiplier) and
+like, once every 15 seconds; every reply is private and nothing public says who is right. Hints post over the round,
+and each guess made after a hint counts as more than one (2, 3, 4 and 8 by default).
+When it closes, MCP ranks everyone who got it by lowest score, pays Cipher Shards (times the rank multiplier) and
 Energy, posts the film and the winners in the announcement channel, and deletes the temporary channel.
 Rules live in ../diskcheck.py.
 """
@@ -49,27 +50,43 @@ def plan_of(row) -> list[int]:
     return rules.load_plan(row["hint_minutes"], row["hours"])
 
 
-def hints_text(film: Optional[rules.Film], shown: int, plan: list[int], started: datetime) -> str:
-    """The post's Hints section: the hints out so far and when the next one posts."""
+def weights_of(row) -> list[int]:
+    return rules.parse_weights(row["guess_weights"])
+
+
+def counts_as(weight: int) -> str:
+    return f"each guess counts as {weight}"
+
+
+def hints_text(film: Optional[rules.Film], shown: int, plan: list[int], started: datetime,
+               weights: Optional[list[int]] = None) -> str:
+    """The post's Hints section: the hints out so far, what a guess counts as now, and when the next hint posts."""
+    weights = weights or [1] * len(rules.HINT_SHARES)
     lines = [f"**{i}.** {rules.hint_text(film, i)}" for i in range(1, shown + 1)] if film else []
-    minutes = plan
-    if shown < len(minutes):
-        at = started + timedelta(minutes=minutes[shown])
-        lines.append(f"Hint {shown + 1} ({rules.HINT_NAMES[shown]}) {grid.discord_ts(at, 'R')}.")
+    now = rules.guess_weight(weights, shown)
+    if shown and now > 1:
+        lines.append(f"Now {counts_as(now)}.")
+    if shown < len(plan):
+        at = started + timedelta(minutes=plan[shown])
+        after = rules.guess_weight(weights, shown + 1)
+        tail = f", then {counts_as(after)}" if after != now else ""
+        lines.append(f"Hint {shown + 1} ({rules.HINT_NAMES[shown]}) {grid.discord_ts(at, 'R')}{tail}.")
     return "\n".join(lines) or "None yet."
 
 
 def round_post(settings, hours: int, started: datetime, closes: datetime, library: int,
                film: Optional[rules.Film], shown: int, results: str, players: int = 0,
-               plan: Optional[list[int]] = None) -> discord.Embed:
+               plan: Optional[list[int]] = None, weights: Optional[list[int]] = None) -> discord.Embed:
     """The round post (without its image), from the admin's text (posttext) or the built-in."""
     shards = rules.parse_amounts(settings["diskcheck_shards"], rules.DEFAULT_SHARDS)
     plan = rules.hint_minutes(hours) if plan is None else plan
+    weights = rules.parse_weights(settings["diskcheck_hint_weights"]) if weights is None else weights
     embed = post_embed("diskcheck", settings["post_diskcheck"], {
         "closes": grid.discord_ts(closes, "R"), "hours": hours, "library": library,
         "cooldown": rules.GUESS_COOLDOWN, "first": shards[0], "second": shards[1], "third": shards[2],
         "rest": shards[3], "hint_times": rules.hours_phrase(plan),
-        "hints": hints_text(film, shown, plan, started), "results": results,
+        "multipliers": rules.weights_phrase(weights, len(plan)),
+        "hints": hints_text(film, shown, plan, started, weights), "results": results,
         "year": rules.year_text(film), "genres": rules.genres_text(film)}, COLOUR)
     embed.set_footer(text=f"{players} program{'s' if players != 1 else ''} scanning")
     return embed
@@ -151,6 +168,10 @@ class DiskCheck(commands.Cog):
     async def tick(self, guild: discord.Guild, now: Optional[datetime] = None) -> None:
         now = now or utcnow()
         db = self.bot.db
+        try:
+            await gamechannel.sweep(guild, db, "diskcheck_rounds", "Disc Check")
+        except Exception:
+            log.exception("Disc Check: couldn't clear old round channels in %s", guild.id)
         for row in await db.open_disk_rounds(guild.id):
             if now >= when(row, "closes_at"):
                 await self.close(guild, row)
@@ -192,8 +213,10 @@ class DiskCheck(commands.Cog):
         closes = now + timedelta(hours=hours)
         day = day or grid.local_day(now).isoformat()
         plan = rules.hint_plan(hours, settings["diskcheck_hint_mode"], settings["diskcheck_hint_times"])
+        weights = rules.parse_weights(settings["diskcheck_hint_weights"])
         round_id = await db.create_disk_round(guild.id, day, slot, film.tmdb_id, film.title, film.year, hours,
-                                              iso(now), iso(closes), rules.store_plan(plan))
+                                              iso(now), iso(closes), rules.store_plan(plan),
+                                              ",".join(str(w) for w in weights))
         if round_id is None:
             return "That round has already started."
         channel, temp = await gamechannel.open_channel(guild, settings, "diskcheck", "disc-check")
@@ -231,20 +254,23 @@ class DiskCheck(commands.Cog):
     def round_embed(self, guild, row, settings, now: datetime, players: int = 0) -> discord.Embed:
         return round_post(settings, row["hours"], when(row, "started_at"), when(row, "closes_at"),
                           len(self.library()), self.film(row["tmdb_id"]), row["hints_revealed"],
-                          self.results_place(guild, settings, row), players, plan_of(row))
+                          self.results_place(guild, settings, row), players, plan_of(row), weights_of(row))
 
     # ---- hints ----------------------------------------------------------------------------------------
     async def post_hints(self, guild, row, now: datetime) -> None:
         db = self.bot.db
         due = rules.hints_due(when(row, "started_at"), now, plan_of(row))
         film = self.film(row["tmdb_id"])
+        weights = weights_of(row)
         await db.update_disk_round(row["id"], hints_revealed=due)
         channel = guild.get_channel(row["channel_id"]) if row["channel_id"] else None
         if film is not None and channel is not None:
             for n in range(row["hints_revealed"] + 1, due + 1):
+                weight = rules.guess_weight(weights, n)
+                tail = f" From now on, {counts_as(weight)}." if weight > 1 else ""
                 try:
-                    await channel.send(f"💡 **Hint {n}** ({rules.HINT_NAMES[n - 1]}): {rules.hint_text(film, n)}",
-                                       allowed_mentions=NO_PINGS)
+                    await channel.send(f"💡 **Hint {n}** ({rules.HINT_NAMES[n - 1]}): {rules.hint_text(film, n)}"
+                                       f"{tail}", allowed_mentions=NO_PINGS)
                 except discord.HTTPException as exc:
                     log.warning("Disc Check: couldn't post a hint for round %s: %s", row["id"], exc)
         await self.refresh(guild, await db.get_disk_round(row["id"]), now)
@@ -290,7 +316,7 @@ class DiskCheck(commands.Cog):
         mine = await db.disk_player(row["id"], interaction.user.id)
         if mine is not None and mine["solved_at"]:
             await interaction.response.send_message(
-                f"✅ You're locked in after {rules.guesses_text(mine['guesses'])}. Results post "
+                f"✅ You're locked in after {rules.score_text(mine['score'], mine['guesses'])}. Results post "
                 f"{grid.discord_ts(when(row, 'closes_at'), 'R')}.", ephemeral=True)
             return
         wait = self.cooldown_left(interaction.guild_id, interaction.user.id)
@@ -315,23 +341,28 @@ class DiskCheck(commands.Cog):
         closes = grid.discord_ts(when(row, "closes_at"), "R")
         if mine is not None and mine["solved_at"]:
             await interaction.response.send_message(
-                f"✅ You're already locked in after {rules.guesses_text(mine['guesses'])}.", ephemeral=True)
+                f"✅ You're already locked in after {rules.score_text(mine['score'], mine['guesses'])}.",
+                ephemeral=True)
             return
         self.cooldowns[(guild.id, user.id)] = clock.monotonic()
         film = self.film(row["tmdb_id"])
         if film is None:      # the file went missing mid-round: fall back to the stored title
             film = rules.Film(tmdb_id=row["tmdb_id"], title=row["title"], year=row["year"], image=Path())
         right = rules.is_match(text, film, self.library())
-        guesses, _ = await db.disk_guess(round_id, user.id, right,
-                                         now.astimezone(timezone.utc).isoformat(timespec="microseconds"))
+        weight = rules.guess_weight(weights_of(row), row["hints_revealed"])     # the hints members can see
+        guesses, score, _ = await db.disk_guess(round_id, user.id, right,
+                                                now.astimezone(timezone.utc).isoformat(timespec="microseconds"),
+                                                weight)
+        counted = f" That guess counted as {weight}." if weight > 1 else ""
         if right:
             await interaction.response.send_message(
-                f"✅ Disc identified: **{film.label}**, locked in after {rules.guesses_text(guesses)}.\n"
+                f"✅ Disc identified: **{film.label}**, locked in after {rules.score_text(score, guesses)}.{counted}\n"
                 f"Keep it to yourself. Winners are revealed when the scan ends {closes}.", ephemeral=True)
         else:
             shown = text.strip().replace("`", "'")[:80] or "?"
+            so_far = rules.guesses_text(guesses) if score == guesses else f"a score of {score}"
             await interaction.response.send_message(
-                f"❌ No match for `{shown}`. That's {rules.guesses_text(guesses)} so far. Try again in "
+                f"❌ No match for `{shown}`.{counted} That's {so_far} so far. Try again in "
                 f"{rules.GUESS_COOLDOWN} seconds.", ephemeral=True)
         if guesses == 1:       # a new player: update the "N programs scanning" footer
             await self.refresh(guild, row)
@@ -345,11 +376,12 @@ class DiskCheck(commands.Cog):
         shards = rules.parse_amounts(settings["diskcheck_shards"], rules.DEFAULT_SHARDS)
         energy = rules.parse_amounts(settings["diskcheck_energy"], rules.DEFAULT_ENERGY)
         players = await db.disk_guesses(row["id"])
-        solvers = rules.ranking([(p["user_id"], p["guesses"], p["solved_at"]) for p in players if p["solved_at"]])
+        counts = {p["user_id"]: p["guesses"] for p in players}
+        solvers = rules.ranking([(p["user_id"], p["score"], p["solved_at"]) for p in players if p["solved_at"]])
         placed = []
         today = grid.local_day().isoformat()
         label = f"{row['title']} ({row['year']})" if row["year"] else row["title"]
-        for place, (uid, guesses, _) in enumerate(solvers):
+        for place, (uid, score, _) in enumerate(solvers):
             member_row = await db.get_member(guild.id, uid)
             rank = member_row["current_rank"] if member_row else 1
             paid = rules.place_amount(shards, place) * rank_multiplier(rank)
@@ -368,7 +400,7 @@ class DiskCheck(commands.Cog):
                     await self.bot.engine.check_promotion(member)
                 except Exception:
                     log.exception("Disc Check: promotion check failed for %s", uid)
-            placed.append((uid, guesses, paid, gained))
+            placed.append((uid, score, counts[uid], paid, gained))
         await self.post_results(guild, row, settings, placed, shards[3], energy[3], len(players))
 
     async def post_results(self, guild, row, settings, placed, rest_shards: int, rest_energy: int,

@@ -15,6 +15,8 @@ import re
 from datetime import datetime, timedelta
 from typing import Iterable, Optional, Sequence
 
+from .grid import ZONE
+
 MIN_CHARS, MAX_CHARS = 20, 300
 MIN_AGE_DAYS = 30
 CHOICES = 4
@@ -70,6 +72,12 @@ def payout(correct: bool, first: bool, reward: int, first_bonus: int) -> int:
     if not correct:
         return 0
     return reward + (first_bonus if first else 0)
+
+
+def sent_month(sent_at: datetime, zone=None) -> str:
+    """The month and year a quoted message was sent, like "October 2026". No day: the exact date makes the
+    message too easy to find by searching. Shown in Pacific time (the server's schedule zone)."""
+    return sent_at.astimezone(zone or ZONE).strftime("%B %Y")
 
 
 def how_to_play(reward: int, first_bonus: int, closes: datetime) -> str:

@@ -53,7 +53,7 @@ def quiz_embed(text: str, sent_at: datetime, reward: int, first_bonus: int, clos
                template: Optional[str] = None, hours: Optional[int] = None) -> discord.Embed:
     """The quiz post. `template` is the admin's text (posttext), None for the built-in."""
     embed = post_embed("recognizer", template, {
-        "quote": rules.quote_block(text), "sent": f"<t:{int(sent_at.timestamp())}:D>", "reward": reward,
+        "quote": rules.quote_block(text), "sent": rules.sent_month(sent_at), "reward": reward,
         "first_bonus": first_bonus, "reveal": f"<t:{int(closes.timestamp())}:R>",
         "hours": hours if hours is not None else ""}, COLOUR)
     embed.set_footer(text="0 guesses")
@@ -109,6 +109,10 @@ class RecognizerPatrol(commands.Cog):
     async def tick(self, guild: discord.Guild, now: Optional[datetime] = None) -> None:
         now = now or utcnow()
         db = self.bot.db
+        try:
+            await gamechannel.sweep(guild, db, "recognizer_rounds", "Recognizer Patrol")
+        except Exception:
+            log.exception("Recognizer Patrol: couldn't clear old round channels in %s", guild.id)
         for row in await db.open_quizzes():
             if row["server_id"] == guild.id and now >= datetime.fromisoformat(row["closes_at"]):
                 await self.reveal(guild, row)

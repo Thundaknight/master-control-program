@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 36
+SCHEMA_VERSION = 38
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1068,11 +1068,28 @@ ALTER TABLE settings ADD COLUMN diskcheck_hint_times TEXT NOT NULL DEFAULT '120,
 ALTER TABLE diskcheck_rounds ADD COLUMN hint_minutes TEXT;
 """
 
-# v36: Decrypt the Grid can post each round's results to the announcement channel when the round ends (Thunder,
+# v36 (Thunder, 2026-12-21): event game polls can let each member pick more than one game (Events > Settings,
+# off by default = one pick, as before).
+_SCHEMA_V36 = """
+ALTER TABLE settings ADD COLUMN event_poll_multi INTEGER NOT NULL DEFAULT 0;
+"""
+
+# v37 (Thunder, 2026-12-21): Disc Check guess multipliers. Once hint N is out, each guess counts as
+# diskcheck_hint_weights[N-1] guesses ("2,3,4,8"). A round keeps the multipliers it started with in guess_weights
+# (NULL on older rounds = every guess counts 1). score is the weighted total the ranking uses; guesses stays the
+# plain count. Existing rows start with score = guesses.
+_SCHEMA_V37 = """
+ALTER TABLE settings ADD COLUMN diskcheck_hint_weights TEXT NOT NULL DEFAULT '2,3,4,8';
+ALTER TABLE diskcheck_rounds ADD COLUMN guess_weights TEXT;
+ALTER TABLE diskcheck_guesses ADD COLUMN score INTEGER NOT NULL DEFAULT 0;
+UPDATE diskcheck_guesses SET score = guesses;
+"""
+
+# v38: Decrypt the Grid can post each round's results to the announcement channel when the round ends (Thunder,
 # 2026-12-21): the five members who decrypted it in the fewest guesses, with the hints they had out, and a line for the
 # first solver if they aren't in it. decrypt_results turns it on (off by default); post_decrypt_results is its editable
 # text (posttext, NULL = built-in).
-_SCHEMA_V36 = """
+_SCHEMA_V38 = """
 ALTER TABLE settings ADD COLUMN decrypt_results INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE settings ADD COLUMN post_decrypt_results TEXT;
 """
@@ -1084,7 +1101,8 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24, 25: _SCHEMA_V25, 26: _SCHEMA_V26,
               27: _SCHEMA_V27, 28: _SCHEMA_V28, 29: _SCHEMA_V29, 30: _SCHEMA_V30,
               31: _SCHEMA_V31, 32: _SCHEMA_V32, 33: _SCHEMA_V33,
-              34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36}
+              34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36, 37: _SCHEMA_V37,
+              38: _SCHEMA_V38}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1239,6 +1257,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "event_delay_who": "signed",
     "event_remember_plays": 2,
     "event_poll_answers": 10,
+    "event_poll_multi": 0,
     "event_signup_amount": 0,
     "event_signup_unit": "days",
     "event_suggest_unit": "hours",
@@ -1255,6 +1274,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "post_diskcheck": None,
     "diskcheck_hint_mode": "spread",
     "diskcheck_hint_times": "120,240,360,600",
+    "diskcheck_hint_weights": "2,3,4,8",
 }
 SETTINGS_EDITABLE = set(SETTINGS_DEFAULTS)
 
@@ -2459,6 +2479,15 @@ class Database:
     async def quiz_by_message(self, message_id: int) -> Optional[aiosqlite.Row]:
         return await self._one("SELECT * FROM recognizer_rounds WHERE message_id = ?", (message_id,))
 
+    TEMP_ROUND_TABLES = ("trivia_rounds", "recognizer_rounds", "diskcheck_rounds")
+
+    async def closed_temp_rounds(self, table: str, server_id: int, limit: int = 20) -> list[aiosqlite.Row]:
+        """The latest finished rounds of a game that ran in a temporary channel, to make sure each channel is gone."""
+        if table not in self.TEMP_ROUND_TABLES:
+            raise ValueError(f"not a game round table: {table}")
+        return await self._all(f"SELECT id, channel_id FROM {table} WHERE server_id = ? AND closed = 1 "
+                               "AND temp_channel = 1 ORDER BY id DESC LIMIT ?", (server_id, limit))
+
     async def open_quizzes(self) -> list[aiosqlite.Row]:
         return await self._all("SELECT * FROM recognizer_rounds WHERE closed = 0 ORDER BY id")
 
@@ -2520,12 +2549,14 @@ class Database:
     # ---- Disc Check -----------------------------------------------------------------------------
     async def create_disk_round(self, server_id: int, day: str, slot: str, tmdb_id: int, title: str,
                                 year: Optional[int], hours: int, started_at: str, closes_at: str,
-                                hint_minutes: Optional[str] = None) -> Optional[int]:
-        """A new round, or None when that day's slot already had one. `hint_minutes` is its hint plan."""
+                                hint_minutes: Optional[str] = None,
+                                guess_weights: Optional[str] = None) -> Optional[int]:
+        """A new round, or None when that day's slot already had one. `hint_minutes` is its hint plan and
+        `guess_weights` what a guess counts as after each hint."""
         cur = await self.conn.execute(
             "INSERT INTO diskcheck_rounds (server_id, day, slot, tmdb_id, title, year, hours, started_at, closes_at, "
-            "hint_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-            (server_id, day, slot, tmdb_id, title, year, hours, started_at, closes_at, hint_minutes))
+            "hint_minutes, guess_weights) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            (server_id, day, slot, tmdb_id, title, year, hours, started_at, closes_at, hint_minutes, guess_weights))
         await self.conn.commit()
         return cur.lastrowid if cur.rowcount else None
 
@@ -2564,21 +2595,22 @@ class Database:
         return cur.rowcount == 1
 
     async def disk_guess(self, round_id: int, user_id: int, solved: bool,
-                         at: Optional[str] = None) -> tuple[int, Optional[str]]:
-        """Count one guess. Returns (guesses so far, solved at). Once solved, nothing more is counted. `at` is when
-        (UTC ISO, to the microsecond, since it breaks ties)."""
-        row = await self._one("SELECT guesses, solved_at FROM diskcheck_guesses WHERE round_id = ? AND user_id = ?",
-                              (round_id, user_id))
+                         at: Optional[str] = None, weight: int = 1) -> tuple[int, int, Optional[str]]:
+        """Count one guess, adding `weight` to the score (the hint multiplier). Returns (guesses so far, score,
+        solved at). Once solved, nothing more is counted. `at` is when (UTC ISO, to the microsecond, since it
+        breaks ties)."""
+        query = "SELECT guesses, score, solved_at FROM diskcheck_guesses WHERE round_id = ? AND user_id = ?"
+        row = await self._one(query, (round_id, user_id))
         if row and row["solved_at"]:
-            return row["guesses"], row["solved_at"]
+            return row["guesses"], row["score"], row["solved_at"]
         stamp = (at or datetime.now(timezone.utc).isoformat(timespec="microseconds")) if solved else None
         await self._run(
-            "INSERT INTO diskcheck_guesses (round_id, user_id, guesses, solved_at) VALUES (?, ?, 1, ?) "
-            "ON CONFLICT(round_id, user_id) DO UPDATE SET guesses = guesses + 1, solved_at = excluded.solved_at",
-            (round_id, user_id, stamp))
-        row = await self._one("SELECT guesses, solved_at FROM diskcheck_guesses WHERE round_id = ? AND user_id = ?",
-                              (round_id, user_id))
-        return row["guesses"], row["solved_at"]
+            "INSERT INTO diskcheck_guesses (round_id, user_id, guesses, score, solved_at) VALUES (?, ?, 1, ?, ?) "
+            "ON CONFLICT(round_id, user_id) DO UPDATE SET guesses = guesses + 1, score = score + excluded.score, "
+            "solved_at = excluded.solved_at",
+            (round_id, user_id, weight, stamp))
+        row = await self._one(query, (round_id, user_id))
+        return row["guesses"], row["score"], row["solved_at"]
 
     async def disk_player(self, round_id: int, user_id: int) -> Optional[aiosqlite.Row]:
         return await self._one("SELECT * FROM diskcheck_guesses WHERE round_id = ? AND user_id = ?", (round_id, user_id))
@@ -2769,9 +2801,10 @@ class Database:
             await self._run("INSERT INTO event_posts (event_id, kind, text) VALUES (?, ?, ?) "
                             "ON CONFLICT(event_id, kind) DO UPDATE SET text = excluded.text", (event_id, kind, text))
 
-    async def add_event_date(self, event_id: int, server_id: int, starts_at: str) -> int:
+    async def add_event_date(self, event_id: int, server_id: int, starts_at: str,
+                             created_at: Optional[str] = None) -> int:
         return await self._run("INSERT INTO event_dates (event_id, server_id, starts_at, created_at) VALUES (?, ?, ?, ?)",
-                               (event_id, server_id, starts_at, now()))
+                               (event_id, server_id, starts_at, created_at or now()))
 
     async def get_event_date(self, date_id: int) -> Optional[aiosqlite.Row]:
         return await self._one("SELECT * FROM event_dates WHERE id = ?", (date_id,))
