@@ -8,6 +8,15 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-21, Decrypt round results post:** when a Decrypt the Grid round ends (the next round starts, or one is
+  started by hand), MCP can post its results to the **Announcement channel** (the game channel when none is set):
+  the key word, the five members who decrypted it in the fewest guesses (ties go to whoever solved it first), each
+  with their guess count and how many hints they had out when they solved it (the public hints by then, or the
+  ones they'd bought, whichever is more), and a **First to decrypt** line for the first solver when they aren't in
+  that five. Mentions in it never ping. Turn it on with **Round results post** on the Decrypt the Grid page (off
+  by default). Its wording is editable with the second preview's **Edit text** box, with values `{top}`,
+  `{first}`, `{word}`, `{started}`, `{solvers}` and `{players}`. The results post stays up; the "Grid decrypted"
+  post is still deleted when the next round starts. Schema v38.
 - **2026-12-21, Disc Check guess multipliers:** waiting for the hints no longer wins. Each guess adds 1 to a
   member's score before any hint, then 2 after hint 1, 3 after hint 2, 4 after hint 3 and 8 after hint 4, and
   the lowest score wins (a tie still goes to whoever locked in first). Change them under **Guess multipliers** on
@@ -630,6 +639,9 @@ Dec 18):
   Energy and counts toward Rank 8's three wins.
 - A round stays open until the next round starts, solved or not. When the next round posts, MCP closes it
   and deletes its post and its "Grid decrypted" post, so the channel only shows today's round.
+- With **Round results post** on, a round that ends also posts its results to the announcement channel: the key,
+  the five fewest-guess solvers with the hints each had out, and the first solver if they aren't among them (no
+  pings). The text is editable under the page's second preview. Off by default.
 
 ## More games
 
