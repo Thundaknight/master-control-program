@@ -8,6 +8,14 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-21, Energy Surge auto-adjust:** a new **Auto-adjust goal** switch (off by default, with a ? tooltip)
+  on the Energy Surge page. On, each goal type follows its own last surge instead of the Messages and Voice hours
+  goal settings, so alternating weeks don't mix messages and voice. The first auto-adjusted surge is 20% above
+  the last surge of its type (100 messages -> 120). After that the goal goes up 20% when the last surge of that
+  type met it (120 -> 144) and stays the same when it fell short. Overcharge steps by the previous goal instead of
+  a full goal: a 120 goal after 100 overcharges to x2 at 220 and x3 at 320. With no earlier surge of a type, the
+  goal setting is used. The page shows the next surge's goal (and what it would be if the running surge still
+  hits), and the preview uses it. Schema v41 adds `surge_auto_adjust` and the surges' `step` / `voice_step`.
 - **2026-12-21, Approval channel and request bell:** Settings, Rewards, Shop has a new **Approval channel**.
   Custom reward requests, and renames, undos and name restores MCP can't do itself, are posted there (pinging
   the admins, with Complete and Cancel) instead of the busy audit channel. Empty means the audit channel, as
@@ -701,6 +709,11 @@ the game channel otherwise. Every number below is a setting on its page under **
   going past the goal: every further full goal (2x, 3x, 4x...) adds the **Overcharge bonus** (10) times that
   number to the payout, so x1 = 10, x2 = 10 + 20 = 30, x3 = 60, x4 = 100. The post shows the ladder and the
   next step, the channel hears each new level, and payouts use the level reached when the surge ends.
+  With **Auto-adjust goal** on (off by default), each goal type follows its own last surge: the first
+  auto-adjusted surge is 20% above it, then the goal goes up 20% after a surge that met it and stays the same
+  after one that fell short. Overcharge then steps by the previous goal (120 after 100: x2 at 220, x3 at 320).
+  The page shows the next goal. Turned off, the fixed goal settings apply again; turned back on, it starts
+  from the last surge's goal.
 - **Data Heist:** every week on its opening day and hour (Monday at 9 AM Pacific by default) a vault opens
   with 10 Cipher Shards from MCP. Members press **Add Ciphers** to stake up to 50 of their own each week
   (taken straight away). On the crack day and hour (Friday at 6 PM by default; a vault keeps the crack time

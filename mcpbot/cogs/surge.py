@@ -47,6 +47,17 @@ def goals_of(row) -> dict[str, int]:
     return rules.goals_for(row["kind"], row["target"], row["voice_target"])
 
 
+def steps_of(row) -> dict[str, int]:
+    """The overcharge step for each goal: the step auto-adjust gave the surge, else the goal itself."""
+    goals = goals_of(row)
+    keys = row.keys()
+    step = row["step"] if "step" in keys else None
+    voice_step = row["voice_step"] if "voice_step" in keys else None
+    if row["kind"] == "both":
+        return {"messages": step or goals["messages"], "voice": voice_step or goals["voice"]}
+    return {k: step or t for k, t in goals.items()}
+
+
 def bonus_of(row) -> int:
     """The overcharge bonus this surge started with; 0 means overcharge is off for it."""
     return row["overcharge_bonus"] or 0
@@ -55,7 +66,7 @@ def bonus_of(row) -> int:
 def reward_of(row, progress: dict[str, int]) -> int:
     """What each active member gets for this progress: the payout, grown by any overcharge."""
     return rules.overcharge_reward(row["payout"], bonus_of(row),
-                                   rules.overcharge_level(progress, goals_of(row)))
+                                   rules.overcharge_level(progress, goals_of(row), steps_of(row)))
 
 
 def surge_embed(row, progress: dict[str, int], hour: int = OPEN_HOUR, template: Optional[str] = None) -> discord.Embed:
@@ -70,7 +81,8 @@ def surge_embed(row, progress: dict[str, int], hour: int = OPEN_HOUR, template: 
         done = progress.get(unit, 0)
         lines.append(f"`{rules.bar(done, target)}` **{rules.percent(done, target)}%**\n"
                      f"{rules.amount_text(unit, done)} of {rules.goal_text(unit, target)}")
-    overcharge = rules.overcharge_text(row["payout"], bonus_of(row), progress, goals, bool(row["closed"]))
+    steps = steps_of(row)
+    overcharge = rules.overcharge_text(row["payout"], bonus_of(row), progress, goals, bool(row["closed"]), steps)
     if not row["closed"]:
         ends = rules.ends_at(start, grid.ZONE)
         embed = post_embed("surge", template, {
@@ -81,7 +93,7 @@ def surge_embed(row, progress: dict[str, int], hour: int = OPEN_HOUR, template: 
             HIT_COLOUR if hit else COLOUR)
         if overcharge and template and "{overcharge}" not in template and len(embed.fields) < 25:
             embed.add_field(name="Overcharge", value=overcharge[:1024], inline=False)   # older edited text
-        level = rules.overcharge_level(progress, goals)
+        level = rules.overcharge_level(progress, goals, steps)
         if hit and level >= 2 and bonus_of(row):
             embed.title = f"⚡ Energy Surge: overcharged x{level}!"
         elif hit:
@@ -96,7 +108,7 @@ def surge_embed(row, progress: dict[str, int], hour: int = OPEN_HOUR, template: 
     embed.add_field(name="Progress", value="\n".join(lines), inline=False)
     if overcharge:
         embed.add_field(name="Overcharge", value=overcharge, inline=False)
-    level = rules.overcharge_level(progress, goals) if bonus_of(row) else 1
+    level = rules.overcharge_level(progress, goals, steps) if bonus_of(row) else 1
     paid_each = row["paid_reward"] if row["paid_reward"] is not None else row["payout"]
     embed.add_field(name="Result", value=rules.result_line(hit, row["paid_count"] or 0, paid_each, level),
                     inline=False)
@@ -191,6 +203,49 @@ class EnergySurge(commands.Cog):
                 return True
         return False
 
+    async def plan(self, guild_id: int, settings, start: date, kind: str) -> dict[str, tuple]:
+        """The goals for a surge of `kind` starting on `start`, by unit: (goal, overcharge step or None, goal if the
+        surge it follows still hits or None). With auto-adjust off, the goal settings and no step of its own. The
+        third value is only set while the surge it follows is still running short of its goal, for the admin page."""
+        units = ("messages", "voice") if kind == "both" else (kind,)
+        base = {u: rules.target_for(u, settings["surge_messages"], settings["surge_voice_hours"]) for u in units}
+        if not settings["surge_auto_adjust"]:
+            return {u: (base[u], None, None) for u in units}
+        history = [r for r in await self.bot.db.recent_surges(guild_id, 12) if r["week"] < start.isoformat()]
+        plan = {}
+        for unit in units:
+            last = next((r for r in history if unit in goals_of(r)), None)
+            if last is None:
+                goal, step = rules.auto_goal(base[unit], None, False, False)
+                plan[unit] = (goal, step, None)
+                continue
+            last_goal = goals_of(last)[unit]
+            last_auto = (last["voice_step"] if last["kind"] == "both" and unit == "voice" else last["step"]) is not None
+            met = bool(last["hit_at"]) or (await self.progress(guild_id, last)).get(unit, 0) >= last_goal
+            goal, step = rules.auto_goal(base[unit], last_goal, last_auto, met)
+            pending = None
+            if not met and not last["closed"]:
+                pending = rules.auto_goal(base[unit], last_goal, last_auto, True)[0]
+            plan[unit] = (goal, step, pending if pending != goal else None)
+        return plan
+
+    async def next_surge(self, guild_id: int, settings, now: Optional[datetime] = None) -> tuple[date, str]:
+        """The start day and goal type of the next surge to post, for the admin page."""
+        now = now or utcnow()
+        db = self.bot.db
+        if settings["surge_start_day"] == rules.RANDOM_DAY:
+            planned = settings["surge_next_start"]
+            running = await db.open_surges(guild_id)
+            start = date.fromisoformat(planned) if planned and not running else (
+                rules.last_day(date.fromisoformat(running[-1]["week"])) + timedelta(days=1) if running
+                else grid.local_day(now))
+        else:
+            start = self.current_start(settings, now)
+            if await db.surge_for_week(guild_id, start.isoformat()) is not None or await self.overlaps(guild_id, start):
+                start += timedelta(days=7)
+        last = next(iter(r for r in await db.recent_surges(guild_id, 2) if r["week"] < start.isoformat()), None)
+        return start, rules.next_kind(settings["surge_kind"], start, last["kind"] if last else None)
+
     async def run_now(self, guild: discord.Guild) -> str:
         """For the admin page: post this week's surge now, if it hasn't posted."""
         settings = await self.bot.db.get_settings(guild.id)
@@ -214,18 +269,16 @@ class EnergySurge(commands.Cog):
             return "This week's surge has already started."
         last = next(iter(r for r in await db.recent_surges(guild.id, 2) if r["week"] < monday.isoformat()), None)
         kind = rules.next_kind(settings["surge_kind"], monday, last["kind"] if last else None)
-        if kind == "both":
-            target = rules.target_for("messages", settings["surge_messages"], settings["surge_voice_hours"])
-            voice_target = rules.target_for("voice", settings["surge_messages"], settings["surge_voice_hours"])
-        else:
-            target = rules.target_for(kind, settings["surge_messages"], settings["surge_voice_hours"])
-            voice_target = None
+        plan = await self.plan(guild.id, settings, monday, kind)
+        first = "messages" if kind == "both" else kind
+        target, step = plan[first][0], plan[first][1]
+        voice_target, voice_step = (plan["voice"][0], plan["voice"][1]) if kind == "both" else (None, None)
         bonus = settings["surge_overcharge_bonus"] if settings["surge_overcharge"] else 0
         channel, temp = await gamechannel.open_channel(guild, settings, "surge", "energy-surge")
         if channel is None:
             return "Energy Surge couldn't make its channel and has no other channel to post in."
         surge_id = await db.create_surge(guild.id, monday.isoformat(), kind, target, settings["surge_payout"],
-                                         settings["surge_min_energy"], voice_target, bonus)
+                                         settings["surge_min_energy"], voice_target, bonus, step, voice_step)
         if surge_id is None:
             if temp:
                 await gamechannel.remove(guild, channel.id, "Energy Surge")
@@ -244,8 +297,9 @@ class EnergySurge(commands.Cog):
         db = self.bot.db
         progress = await self.progress(guild.id, row)
         goals = goals_of(row)
+        steps = steps_of(row)
         bonus = bonus_of(row)
-        level = rules.overcharge_level(progress, goals)
+        level = rules.overcharge_level(progress, goals, steps)
         channel = guild.get_channel(row["channel_id"]) if row["channel_id"] else None
         if rules.all_hit(progress, goals) and not row["hit_at"]:
             await db.update_surge(row["id"], hit_at=utcnow().isoformat(timespec="seconds"), overcharge_level=1)
@@ -253,17 +307,17 @@ class EnergySurge(commands.Cog):
                     f"Everyone with at least {row['min_energy']} Energy this week gets "
                     f"**{row['payout']}** Cipher Shards when the surge subsides. ")
             if bonus:
-                text += (f"Overcharge is on: reach **{rules.goals_text({k: t * 2 for k, t in goals.items()})}** "
+                text += (f"Overcharge is on: reach **{rules.goals_text(rules.level_goals(goals, steps, 2))}** "
                          f"and it grows to **{rules.overcharge_reward(row['payout'], bonus, 2)}**!")
             else:
                 text += "Keep the Energy flowing!"
             await self.announce(channel, "⚡ Surge goal reached!", text)
         if bonus and level >= 2 and level > (row["overcharge_level"] or 0):
             await db.update_surge(row["id"], overcharge_level=level)
-            nxt = {k: t * (level + 1) for k, t in goals.items()}
+            nxt = rules.level_goals(goals, steps, level + 1)
             await self.announce(channel, f"⚡ Grid overcharged: x{level}!", (
-                f"The Grid reached **{rules.goals_text({k: t * level for k, t in goals.items()})}**, {level} times "
-                f"the goal. The payout is now **{rules.overcharge_reward(row['payout'], bonus, level)}** Cipher "
+                f"The Grid reached **{rules.goals_text(rules.level_goals(goals, steps, level))}**, overcharge "
+                f"level {level}. The payout is now **{rules.overcharge_reward(row['payout'], bonus, level)}** Cipher "
                 f"Shards each. Next: **{rules.goals_text(nxt)}** for "
                 f"**{rules.overcharge_reward(row['payout'], bonus, level + 1)}**."))
         if self.shown.get(row["id"]) != progress:
@@ -313,7 +367,7 @@ class EnergySurge(commands.Cog):
                 await db.change_shards(guild.id, uid, reward, f"Energy Surge week of {row['week']}")
                 paid += 1
         await db.update_surge(row["id"], paid_count=paid, paid_reward=reward,
-                              overcharge_level=rules.overcharge_level(progress, goals_of(row)))
+                              overcharge_level=rules.overcharge_level(progress, goals_of(row), steps_of(row)))
         if row["temp_channel"]:
             # The surge's channel goes now, so the final tally goes to the announcement channel.
             from . import gamechannel

@@ -192,12 +192,27 @@ def result_line(hit: bool, paid: int, payout: int, level: int = 1) -> Optional[s
 # With overcharge on, the Grid can keep going past the goal. Each further full goal is one more overcharge level:
 # x1 is the goal itself, x2 is twice the goal, x3 three times, and so on. Each level adds the bonus times its number
 # to everyone's payout, so with a 10 shard payout and a 10 shard bonus: x1 = 10, x2 = 10 + 20 = 30,
-# x3 = 10 + 20 + 30 = 60, x4 = 100.
+# x3 = 10 + 20 + 30 = 60, x4 = 100. An auto-adjusted surge steps by the goal before it instead (120 goal, 100 step:
+# x2 at 220, x3 at 320), see level_goals.
 
-def overcharge_level(progress: dict[str, int], goals: dict[str, int]) -> int:
-    """How many full goals the Grid has reached: 0 short of the goal, 1 at the goal, 2 at twice it... For a "both"
+def level_goals(goals: dict[str, int], steps: Optional[dict[str, int]], level: int) -> dict[str, int]:
+    """What each goal needs for an overcharge level: the goal, plus one step per level past x1. The step is the goal
+    itself (so x2 is twice the goal) unless auto-adjust gave the surge a step of its own (the goal before it)."""
+    steps = steps or {}
+    return {k: t + max(0, level - 1) * max(1, steps.get(k) or t) for k, t in goals.items()}
+
+
+def overcharge_level(progress: dict[str, int], goals: dict[str, int],
+                     steps: Optional[dict[str, int]] = None) -> int:
+    """How many levels the Grid has reached: 0 short of the goal, 1 at the goal, 2 one step past it... For a "both"
     week, the slower of the two goals decides."""
-    return min(progress.get(k, 0) // max(1, t) for k, t in goals.items())
+    steps = steps or {}
+    levels = []
+    for k, t in goals.items():
+        done = progress.get(k, 0)
+        step = max(1, steps.get(k) or t)
+        levels.append(0 if done < t else 1 + (done - t) // step)
+    return min(levels)
 
 
 def overcharge_reward(payout: int, bonus: int, level: int) -> int:
@@ -208,19 +223,47 @@ def overcharge_reward(payout: int, bonus: int, level: int) -> int:
 
 
 def overcharge_text(payout: int, bonus: int, progress: dict[str, int], goals: dict[str, int],
-                    closed: bool = False) -> str:
+                    closed: bool = False, steps: Optional[dict[str, int]] = None) -> str:
     """The Overcharge section of the post: the ladder, where the Grid is now, and what the next level needs. Empty
     when overcharge is off (bonus 0)."""
     if bonus <= 0:
         return ""
-    level = overcharge_level(progress, goals)
+    level = overcharge_level(progress, goals, steps)
     ladder = ", ".join(f"x{n} **{overcharge_reward(payout, bonus, n)}**" for n in range(1, 5))
-    lines = [f"Keep going past the goal! Every time the Grid reaches another full goal, the payout grows: "
+    stepped = any((steps or {}).get(k) not in (None, t) for k, t in goals.items())
+    every = "another " + goals_text({k: (steps or {}).get(k) or t for k, t in goals.items()}) if stepped \
+        else "another full goal"
+    lines = [f"Keep going past the goal! Every time the Grid reaches {every}, the payout grows: "
              f"{ladder} and on up."]
     if level >= 1:
         lines.append(f"Overcharged to **x{level}**: **{overcharge_reward(payout, bonus, level)}** Cipher Shards each.")
     if not closed:
         nxt = max(level + 1, 2)
-        need = goals_text({k: t * nxt for k, t in goals.items()})
+        need = goals_text(level_goals(goals, steps, nxt))
         lines.append(f"Next: **x{nxt}** at {need} for **{overcharge_reward(payout, bonus, nxt)}** each.")
     return "\n".join(lines)
+
+
+# ---- Auto-adjust --------------------------------------------------------------------------
+# With auto-adjust on, each goal type follows its own last surge instead of the fixed goal settings: messages goals
+# follow the last surge that had a messages goal, voice goals the last one with a voice goal, so alternating weeks
+# don't mix them up. The first auto-adjusted surge raises the last goal by 20%. After that the goal is raised 20%
+# when the last surge met it and stays the same when it fell short. Overcharge steps by the goal before it.
+
+RAISE_PERCENT = 20
+
+
+def raise_goal(goal: int) -> int:
+    """The goal 20% higher, rounded to the nearest whole unit: 100 -> 120 -> 144; 2400 voice minutes -> 2880."""
+    return max(1, (goal * (100 + RAISE_PERCENT) + 50) // 100)
+
+
+def auto_goal(base: int, last_goal: Optional[int], last_auto: bool, met: bool) -> tuple[int, int]:
+    """(goal, overcharge step) for one goal type of the next surge. `base` is the goal setting, used when no earlier
+    surge had this type. `last_auto` says the last surge of this type was auto-adjusted itself; when it wasn't, this
+    is the first auto-adjusted run, which raises the goal whatever happened."""
+    if last_goal is None:
+        return base, base
+    if met or not last_auto:
+        return raise_goal(last_goal), last_goal
+    return last_goal, last_goal

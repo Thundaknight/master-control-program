@@ -743,3 +743,52 @@ def test_surge_overcharge_off_keeps_the_plain_payout():
         assert (await db.get_member(guild.id, 7))["cipher_shards"] == 10
         await db.close()
     run(go())
+
+
+def test_surge_auto_adjust_rules():
+    assert [surge.raise_goal(g) for g in (100, 120, 2400, 1)] == [120, 144, 2880, 1]
+    assert surge.auto_goal(500, None, False, False) == (500, 500)        # no earlier surge of this type
+    assert surge.auto_goal(500, 100, False, False) == (120, 100)         # first auto run raises whatever happened
+    assert surge.auto_goal(500, 120, True, True) == (144, 120)           # met: up 20%, steps by the last goal
+    assert surge.auto_goal(500, 120, True, False) == (120, 120)          # missed: the same goal
+    goals, steps = {"messages": 120}, {"messages": 100}
+    assert surge.level_goals(goals, steps, 1) == {"messages": 120}
+    assert surge.level_goals(goals, steps, 3) == {"messages": 320}
+    assert [surge.overcharge_level({"messages": n}, goals, steps) for n in (119, 120, 219, 220, 320)] == [0, 1, 1, 2, 3]
+    assert surge.overcharge_level({"messages": 240}, goals) == 2          # no step: twice the goal, as before
+    text = surge.overcharge_text(10, 10, {"messages": 20}, goals, steps=steps)
+    assert "another 100 messages" in text and "x2** at 220 messages" in text
+
+
+def test_surge_auto_adjust_follows_each_goal_type():
+    async def go():
+        bot, guild, channel = await setup()
+        db = bot.db
+        for key, value in (("surge_enabled", 1), ("surge_messages", 100), ("surge_voice_hours", 10),
+                           ("surge_overcharge", 1)):
+            await db.set_setting(guild.id, key, value)
+        guild.add_member(7)
+        cog = surge_cog.EnergySurge(bot)
+        weeks = [date(2026, 12, 14) + timedelta(days=7 * i) for i in range(5)]
+
+        async def run_week(start, messages=0, voice=0):
+            await cog.tick(guild, now=local(start.year, start.month, start.day, 9, 5).astimezone(timezone.utc))
+            await db.add_activity(guild.id, 7, 60, (start + timedelta(days=1)).isoformat(), messages=messages,
+                                  voice_minutes=voice, energy=50)
+            return await db.surge_for_week(guild.id, start.isoformat())
+
+        def goal(row):
+            return row["kind"], row["target"], row["step"]
+
+        first = await run_week(weeks[0], messages=150, voice=600)        # fixed goals, before auto-adjust
+        assert goal(first) == ("voice", 600, None)                       # alternate starts on voice this week
+        await db.set_setting(guild.id, "surge_auto_adjust", 1)
+        assert goal(await run_week(weeks[1], messages=150)) == ("messages", 100, 100)   # no messages surge yet
+        assert goal(await run_week(weeks[2], voice=1000)) == ("voice", 720, 600)        # first auto run: +20%
+        assert goal(await run_week(weeks[3])) == ("messages", 120, 100)                 # last messages week met
+        assert goal(await run_week(weeks[4])) == ("voice", 864, 720)                    # 1000 met the 720
+        sixth = date(2027, 1, 18)
+        await cog.tick(guild, now=local(2027, 1, 18, 9, 5).astimezone(timezone.utc))
+        assert goal(await db.surge_for_week(guild.id, sixth.isoformat())) == ("messages", 120, 120)   # missed: same
+        await db.close()
+    run(go())
