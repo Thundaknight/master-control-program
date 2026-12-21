@@ -815,7 +815,6 @@ async def games(p: Page, w) -> str:
                   (pct(t["solve_rate"])[0], "Solve rate", ""),
                   (num(t["guesses_per_solve"])[0], "Guesses per solve", "")]
     tiles = kpis(tiles + [(n1(ciphers), "Cipher Shards earned", "")])
-    # plays per day, stacked by game
     daily = gs.per_day(plays, p.dates)
     colors = {key: SERIES[i] for i, (key, _) in enumerate(gs.GAMES)}
     series = [{"name": gs.LABELS[k], "color": colors[k], "data": v} for k, v in daily.items()]
@@ -826,7 +825,6 @@ async def games(p: Page, w) -> str:
                              p.tips, label="Players per day"),
                      "Members taking part each day, one count per member per round. Weekly Data Heists count on "
                      "their Monday.")
-    # per member: guesses and the rest
     members = gs.by_member(plays)
     top_guesses = max((m["guesses"] for m in members.values()), default=0)
     rows = []
@@ -846,7 +844,6 @@ async def games(p: Page, w) -> str:
         "Right: solves and right answers. Solved: share of Decrypt, Disc Check and Recognizer rounds they got. "
         "Per solve: average guesses in the rounds they solved. Wins: first solver, first right pick, perfect Trivia "
         "round, glitch caught or Heist payout. Ciphers: Cipher Shards earned from games.")
-    # per game
     per_game = gs.by_game(every)
     grow = []
     for key, name in gs.GAMES:
@@ -909,7 +906,6 @@ async def games(p: Page, w) -> str:
                        key=lambda r: r[2])[:5]
         boards.append(card("Quickest Trivia answers", board(speed, "No answers yet."), "Average time to answer a question"))
     board_html = f'<div class="cols4">{"".join(boards)}</div>' if boards else ""
-    # shards
     donuts = ""
     if not g:
         donuts = ('<div class="cols2">'
@@ -922,7 +918,6 @@ async def games(p: Page, w) -> str:
                          else '<p class="muted">No Cipher Shards spent yet.</p>',
                          "The shop, renames, Decrypt hints and Data Heist stakes, less refunds")
                   + "</div>")
-    # every round of the solve games
     meta = {}
     for r in raw["decrypt"]:
         meta[("decrypt", r["round_id"])] = (r["word"] if r["closed"] else "", r["slot"])
@@ -947,7 +942,6 @@ async def games(p: Page, w) -> str:
         rrows, "No rounds played yet.", cls="keep", placeholder="Search rounds…") + "</div>",
         "Decrypt the Grid, Disc Check and Recognizer Patrol rounds, fewest solvers per player first. "
         "First solve: time from the round starting to its first solve.") if g in ("", "decrypt", "diskcheck", "recognizer") else ""
-    # weekly games
     weekly = ""
     if g in ("", "heist"):
         wk_from = (p.start - timedelta(days=6)).isoformat()
