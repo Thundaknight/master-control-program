@@ -128,8 +128,9 @@ An identity disc surfaced on the Grid, holding a whole film squeezed into one st
 ## How to play
 1. Press **Scan disc** and type the film's title. The year isn't needed.
 2. Guess as often as you like, once every {cooldown} seconds. Every guess counts, and only you see the replies.
-3. When the scan ends, the fewest guesses wins: {first} Cipher Shards for 1st, {second} for 2nd, {third} for 3rd and {rest} for everyone else who got it, times your rank multiplier, plus Energy.
-4. Hints post here after {hint_times}. Winners are revealed in {results}.
+3. Each guess scores 1 until the hints arrive, then {multipliers}. Waiting for the hints costs you!
+4. When the scan ends, the lowest score wins: {first} Cipher Shards for 1st, {second} for 2nd, {third} for 3rd and {rest} for everyone else who got it, times your rank multiplier, plus Energy.
+5. Hints post here after {hint_times}. Winners are revealed in {results}.
 ## Hints
 {hints}""",
 }
@@ -186,7 +187,7 @@ VARIABLES: dict[str, tuple[tuple[str, str], ...]] = {
     ),
     "recognizer": (
         ("quote", "the old message, as a quote"),
-        ("sent", "the date it was sent"),
+        ("sent", "the month and year it was sent, like October 2026"),
         ("reward", "Cipher Shards for a right guess"),
         ("first_bonus", "extra Cipher Shards for the first right guess"),
         ("reveal", "when the answer is revealed (relative time)"),
@@ -212,6 +213,7 @@ VARIABLES: dict[str, tuple[tuple[str, str], ...]] = {
         ("third", "Cipher Shards for 3rd place"),
         ("rest", "Cipher Shards for everyone else who got it"),
         ("hint_times", "when the hints post, like \"2, 4, 6 and 10 hours\" (follows the round's length)"),
+        ("multipliers", "what one guess counts as after each hint, like \"2 after hint 1, 3 after hint 2, ...\""),
         ("hints", "the hints posted so far, and when the next one posts"),
         ("results", "where the results post, like #announcements"),
     ),

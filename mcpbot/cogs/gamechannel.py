@@ -43,13 +43,38 @@ def announce_channel(guild, settings, game: str):
     return guild.get_channel(cid) if cid else None
 
 
-async def remove(guild, channel_id: Optional[int], game: str) -> None:
-    channel = guild.get_channel(channel_id) if channel_id else None
+async def remove(guild, channel_id: Optional[int], game: str) -> bool:
+    """Delete a round's temporary channel. True once it's gone (or was already), False if Discord refused.
+
+    The channel is looked up in the cache first, then fetched, so a channel the cache missed is still deleted."""
+    if not channel_id:
+        return True
+    channel = guild.get_channel(channel_id)
     if channel is None:
-        return
+        try:
+            channel = await guild.fetch_channel(channel_id)
+        except discord.NotFound:
+            return True
+        except (discord.HTTPException, AttributeError) as exc:
+            log.warning("%s: couldn't find the round channel %s to delete it: %s", game, channel_id, exc)
+            return False
     try:
         await channel.delete(reason=f"MCP: the {game} round is over")
     except discord.NotFound:
-        pass
+        return True
     except discord.HTTPException as exc:
         log.warning("%s: couldn't delete the round channel %s: %s", game, channel_id, exc)
+        return False
+    log.info("%s: deleted the round channel %s", game, channel_id)
+    return True
+
+
+async def sweep(guild, db, table: str, game: str) -> None:
+    """Delete temporary channels left behind by rounds that are already over.
+
+    A round normally deletes its channel when it ends. If that was cut short (an error, a restart, Discord refusing),
+    the channel would stay forever, so each game's loop calls this to retry. Only channels still on the server are
+    tried, so a finished sweep costs nothing."""
+    for row in await db.closed_temp_rounds(table, guild.id):
+        if row["channel_id"] and guild.get_channel(row["channel_id"]) is not None:
+            await remove(guild, row["channel_id"], game)

@@ -15,6 +15,34 @@ For a short overview and quick install, see [README.md](README.md); every comman
   Shards come from and what they're spent on; every Decrypt, Disc Check and Recognizer round, toughest first;
   and the weekly Data Heists and Energy Surges. Chips narrow it to one game. Member profiles gain a row of game
   numbers. No new tracking and no schema change.
+- **2026-12-21, Disc Check guess multipliers:** waiting for the hints no longer wins. Each guess adds 1 to a
+  member's score before any hint, then 2 after hint 1, 3 after hint 2, 4 after hint 3 and 8 after hint 4, and
+  the lowest score wins (a tie still goes to whoever locked in first). Change them under **Guess multipliers** on
+  the Disc Check page (1 to 20 each; 1 means no multiplier). Each round keeps the multipliers it started with;
+  rounds already running when you update count every guess as 1. The post's rules list the multipliers (new
+  `{multipliers}` value for Edit text), the Hints section says what a guess counts as now and after the next
+  hint, each hint message says it too, and private replies show the score. Results show "scored 8 in 1 guess"
+  when a member's score isn't their guess count. Schema v37. A post text edited before this keeps its own
+  wording: press **Reset to built-in** to get the multipliers line.
+- **2026-12-21, leftover game channels are cleaned up:** if a Grid Trivia, Recognizer Patrol or Disc Check
+  round ends but its temporary channel isn't deleted (Discord refuses or errors, the bot restarts at the wrong
+  moment, or the channel isn't in MCP's cache), the game's loop now tries again every tick (every minute, every
+  5 minutes for Recognizer Patrol) until the channel is gone. Deleting also asks Discord for a channel the cache
+  missed. Each deleted round channel is logged. Data Heist and the other games don't make temporary channels.
+  No schema change.
+- **2026-12-21, event polls can allow multiple picks:** Events, Settings has a new **Poll picks** switch,
+  **Allow multiple selections** (off by default, so polls still take one pick each). When it's on, new game
+  polls let each member pick as many games as they like. The game with the most votes still wins (a tie goes
+  to the one higher on the poll), and the winner post reads "Picked by 4 of 9 voters." counting each person
+  once. A poll that is already open keeps the setting it was posted with. Database version 36. (Also: a
+  new event date now records the tick's time as when it was set up, which fixed a test that broke once its
+  fixed date passed; no change in how the bot behaves.)
+- **2026-12-20, Recognizer Patrol shows the month only:** the quiz post now says when the quote was sent as a
+  month and year, like "October 2026", instead of the full date, so the message is harder to look up with
+  Discord search. The month is in Pacific time. The `{sent}` value in an edited post text gives the same
+  month and year, so saved texts need no change. No schema change. (This change was written on 2026-12-17
+  but never reached main.)
+
 - **2026-12-20, Disc Check made easier:** the round post now shows the film's **year** and **genre** from the
   start (new `{year}` and `{genres}` values for Edit text). The hints are now runtime and rating, then a main
   actor ("Starring ..."), then studio or series, then the title with letters blanked. **Hint timing** on the
@@ -669,8 +697,9 @@ the game channel otherwise. Every number below is a setting on its page under **
   numbers must match, so "Toy Story 3" never wins a "Toy Story 2" round) and no other film in the library is
   closer. The post shows the film's year and genre. Four hints follow: runtime and rating, a main actor,
   studio or series, and the title with letters blanked. **Hint timing** spreads them over the round (2, 4, 6
-  and 10 hours of a 12-hour round, scaled for other lengths) or uses your own **Hint times**. Hints don't lower
-  the prize. At the close MCP pays everyone who identified it by place (Cipher Shards times the rank
+  and 10 hours of a 12-hour round, scaled for other lengths) or uses your own **Hint times**. Each guess adds 1
+  to the member's score, or the **Guess multipliers** once hints are out (2, 3, 4 and 8 by default), and the
+  lowest score wins. At the close MCP pays everyone who identified it by place (Cipher Shards times the rank
   multiplier, plus Energy; both lists are on the page), posts the film, the top 3 and how many others got it
   in the announcement channel, and deletes the temporary channel. Films don't repeat until every film in
   the library has had a round. **Skip these films** keeps titles out; **Start a round now** starts one
@@ -686,6 +715,7 @@ the game channel otherwise. Every number below is a setting on its page under **
 - **Temporary channels (Grid Trivia, Recognizer Patrol, Disc Check):** with a **Temporary channel category** picked on
   the game's page, each round gets its own channel in that category, synced to the category's permissions.
   When the round ends the result posts in the **Announcement channel** and the round's channel is deleted.
+  If that delete fails, MCP keeps retrying on the game's next ticks (the 20 latest finished rounds are checked).
 
 ## Renames
 
@@ -763,7 +793,9 @@ the game channel otherwise. Every number below is a setting on its page under **
   **Use remembered games** on, up to half its answers are remembered games (games that won the set number of
   polls): the 2 that won most recently, then random ones. The rest are the most suggested, up to 10 answers in
   all. When the poll ends the winner is posted and counted as a win. **Events, Games** lists the remembered
-  games and can rename, merge or forget them.
+  games and can rename, merge or forget them. Each member picks one game, unless **Allow multiple
+  selections** is on in Events, Settings; then they can pick several, the most-voted game wins, and the winner
+  post counts voters rather than votes.
 - **Auto start:** Discord never starts a voice event by itself. MCP starts it when someone signed up is in
   the voice channel inside the window (30 minutes either side by default, from the delayed time). If the
   window passes with nobody, the date is cancelled (or left to finish, with cancel off). Discord ends a live
@@ -874,6 +906,7 @@ doesn't pick up changes).
 
 | Symptom | Check |
 | --- | --- |
+| A game's temporary channel stays after the round | MCP retries each minute; if it stays, the log says `couldn't delete the round channel`. Give the MCP role **Manage Channels** in the category. |
 | Bot won't start: `PrivilegedIntentsRequired` | Turn on both privileged intents in the developer portal. |
 | Ranks don't change | `/mcp rank list`: is the next rank's role mapped? Is the MCP role above the rank roles? The audit channel shows a warning when Discord refuses a role change. |
 | Images don't earn the image Energy | Message Content Intent is off. |

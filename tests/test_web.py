@@ -489,6 +489,8 @@ def test_disk_check_page_saves_round_times_and_counts_the_library(tmp_path, monk
         assert "<b>2</b> films in the barcode library" in page and "Disc Check is off." in page
         assert 'name="dslot_day_0"' in page and "+ Add round" in page and "💿 Scan disc" in page
         assert 'class="eimg" src="data:image/svg+xml;base64,' in page
+        assert 'name="diskcheck_hint_weights_3" value="8"' in page and "Guess multipliers" in page
+        assert "then 2 after hint 1, 3 after hint 2, 4 after hint 3 and 8 after hint 4" in page   # the preview
         form = {"csrf": csrf, "diskcheck_enabled": "1", "diskcheck_slots": "1", "diskcheck_hours": "12",
                 "diskcheck_channel_id": "50", "dslot": ["0", "7", "8"],
                 "dslot_on_0": "1", "dslot_day_0": "4", "dslot_time_0": "19:00",
@@ -498,7 +500,9 @@ def test_disk_check_page_saves_round_times_and_counts_the_library(tmp_path, monk
                 "diskcheck_energy_0": "20", "diskcheck_energy_1": "15", "diskcheck_energy_2": "15",
                 "diskcheck_energy_3": "10", "diskcheck_skip": " Tron \n\n",
                 "diskcheck_hint_mode": "fixed", "diskcheck_hint_times_0": "4", "diskcheck_hint_times_1": "1:30",
-                "diskcheck_hint_times_2": "6:00", "diskcheck_hint_times_3": "11:45"}
+                "diskcheck_hint_times_2": "6:00", "diskcheck_hint_times_3": "11:45",
+                "diskcheck_hint_weights_0": "1", "diskcheck_hint_weights_1": "2", "diskcheck_hint_weights_2": "4",
+                "diskcheck_hint_weights_3": "10"}
         data = [(k, v) for k, vals in form.items() for v in (vals if isinstance(vals, list) else [vals])]
         resp = await client.post(f"/s/{guild.id}/save/diskcheck", data=data, allow_redirects=False)
         assert "msg=" in resp.headers["Location"], resp.headers["Location"]
@@ -506,6 +510,7 @@ def test_disk_check_page_saves_round_times_and_counts_the_library(tmp_path, monk
         assert s["diskcheck_slots"] == "4@09:30 4@19:00 -6@15:00"
         assert s["diskcheck_shards"] == "6,4,3,1" and s["diskcheck_skip"] == "Tron"
         assert s["diskcheck_hint_mode"] == "fixed" and s["diskcheck_hint_times"] == "90,240,360,705"
+        assert s["diskcheck_hint_weights"] == "1,2,4,10"
         page = await (await client.get(f"/s/{guild.id}/diskcheck")).text()
         assert ", 1 skipped" in page and "Next round: Friday " in page
         bad = [(k, v) for k, v in data if not k.startswith("dslot_on")]
@@ -523,4 +528,8 @@ def test_disk_check_page_saves_round_times_and_counts_the_library(tmp_path, monk
         bad = [(k, "2:75" if k == "diskcheck_hint_times_1" else v) for k, v in data]
         resp = await client.post(f"/s/{guild.id}/save/diskcheck", data=bad, allow_redirects=False)
         assert "Hint%202" in resp.headers["Location"]
+        bad = [(k, "0" if k == "diskcheck_hint_weights_2" else v) for k, v in data]
+        resp = await client.post(f"/s/{guild.id}/save/diskcheck", data=bad, allow_redirects=False)
+        assert "Guess%20multipliers" in resp.headers["Location"]
+        assert (await bot.db.get_settings(guild.id))["diskcheck_hint_weights"] == "1,2,4,10"
     run(go())

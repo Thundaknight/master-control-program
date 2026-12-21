@@ -146,6 +146,10 @@ class GridTrivia(commands.Cog):
     async def tick(self, guild: discord.Guild, now: Optional[datetime] = None) -> None:
         now = now or utcnow()
         db = self.bot.db
+        try:
+            await gamechannel.sweep(guild, db, "trivia_rounds", "Grid Trivia")
+        except Exception:
+            log.exception("Grid Trivia: couldn't clear old round channels in %s", guild.id)
         for row in await db.open_trivia():
             if row["server_id"] == guild.id and now >= datetime.fromisoformat(row["closes_at"]):
                 await self.close(guild, row)
