@@ -4,8 +4,11 @@ A round posts one film's barcode (every moment of the film squeezed into one str
 the server owner's own films) in a temporary channel, on the weekdays and times the admin page lists. Members press
 **Scan disc** and type a title as often as they like; every guess counts and every reply is private. Nothing public
 says who is right until the round closes. Then the results post reveals the film and ranks everyone who got it by
-fewest guesses (a tie goes to whoever locked in first): 1st, 2nd and 3rd get the most Cipher Shards and Energy,
+lowest score (a tie goes to whoever locked in first): 1st, 2nd and 3rd get the most Cipher Shards and Energy,
 everyone else who got it the last amount. Shards are times the rank multiplier, like Decrypt the Grid.
+
+A member's score is their guesses, but each guess made once hints are out counts as more than one: by default 2 after
+hint 1, 3 after hint 2, 4 after hint 3 and 8 after hint 4, so waiting for the hints doesn't win (Thunder, 2026-12-21).
 
 The library is a folder of `Title (Year) [tmdb-ID].png` files, each with a `.json` beside it (title, year, alternate
 titles, genres, studio, rating, runtime, series). Thunder, 2026-12-19.
@@ -30,6 +33,8 @@ HINT_SHARES = (2, 4, 6, 10)            # hours into a 12-hour round, like Decryp
 HINT_NAMES = ("runtime and rating", "a main actor", "studio or series", "the title with letters blanked")
 HINT_MODES = ("spread", "fixed")       # spread over the round, or the admin's own times (Thunder, 2026-12-20)
 DEFAULT_HINT_TIMES = "120,240,360,600"  # minutes after the start, for the "fixed" mode
+DEFAULT_WEIGHTS = "2,3,4,8"            # what one guess counts as once hint 1, 2, 3, 4 is out (Thunder, 2026-12-21)
+MAX_WEIGHT = 20
 GUESS_COOLDOWN = 15                    # seconds between one member's guesses
 SLOT_GRACE = timedelta(minutes=30)     # a start time missed by more than this (bot down) waits for the next one
 MAX_SLOTS = 14
@@ -344,6 +349,43 @@ def hours_phrase(plan: Sequence[int]) -> str:
     return ", ".join(nums[:-1]) + f" and {nums[-1]}{unit}"
 
 
+# ---- guess multipliers ----------------------------------------------------------------------------------------------
+def parse_weights(text: Optional[str]) -> list[int]:
+    """ "2,3,4,8" -> [2, 3, 4, 8]: what one guess counts as after hint 1, 2, 3 and 4. Bad text gives the default;
+    None (a round from before multipliers) gives 1s."""
+    if text is None:
+        return [1] * len(HINT_SHARES)
+    try:
+        nums = [int(x) for x in text.replace(" ", "").split(",") if x != ""]
+    except ValueError:
+        nums = []
+    if len(nums) != len(HINT_SHARES) or any(not 1 <= n <= MAX_WEIGHT for n in nums):
+        nums = [int(x) for x in DEFAULT_WEIGHTS.split(",")]
+    return nums
+
+
+def guess_weight(weights: Sequence[int], hints_out: int) -> int:
+    """What one guess counts as with `hints_out` hints posted: 1 before any hint."""
+    return weights[min(hints_out, len(weights)) - 1] if hints_out > 0 and weights else 1
+
+
+def weights_phrase(weights: Sequence[int], hints: Optional[int] = None) -> str:
+    """For the round's rules: "2 after hint 1, 3 after hint 2, 4 after hint 3 and 8 after hint 4". `hints` is how many
+    hints the round posts (the rest are left out). All 1s: "still 1 (no multipliers)"."""
+    shown = list(weights)[:len(weights) if hints is None else hints]
+    if not shown or all(w == 1 for w in shown):
+        return "still 1 (no multipliers)"
+    parts = [f"{w} after hint {i}" for i, w in enumerate(shown, 1)]
+    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + f" and {parts[-1]}"
+
+
+def score_text(score: int, guesses: int) -> str:
+    """ "3 guesses, a score of 7", or just "1 guess" when no guess was multiplied."""
+    if score == guesses:
+        return guesses_text(guesses)
+    return f"{guesses_text(guesses)}, a score of {score}"
+
+
 # ---- the schedule ---------------------------------------------------------------------------------------------------
 def parse_slots(text: Optional[str]) -> list[tuple[int, str, bool]]:
     """ "4@19:00 -6@15:00" -> [(4, "19:00", True), (6, "15:00", False)]: weekday (Monday 0), time, on."""
@@ -425,7 +467,7 @@ def parse_amounts(text: Optional[str], default: str) -> list[int]:
 
 
 def ranking(solvers: Iterable[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
-    """(user, guesses, solved at) sorted: fewest guesses first, then whoever locked in earlier."""
+    """(user, score, solved at) sorted: lowest score first, then whoever locked in earlier."""
     return sorted(solvers, key=lambda s: (s[1], s[2], s[0]))
 
 
@@ -438,13 +480,14 @@ def guesses_text(n: int) -> str:
     return f"{n} guess{'es' if n != 1 else ''}"
 
 
-def results_lines(placed: Sequence[tuple[int, int, int, int]], rest_shards: int, rest_energy: int) -> list[str]:
-    """The results post's lines. `placed` is (user, guesses, shards paid, energy) in ranking order."""
+def results_lines(placed: Sequence[tuple[int, int, int, int, int]], rest_shards: int, rest_energy: int) -> list[str]:
+    """The results post's lines. `placed` is (user, score, guesses, shards paid, energy) in ranking order."""
     if not placed:
         return ["Nobody identified the film this time."]
     lines = []
-    for i, (uid, guesses, shards, energy) in enumerate(placed[:3]):
-        lines.append(f"{MEDALS[i]} <@{uid}> in {guesses_text(guesses)}: **{shards}** Cipher Shards and {energy} Energy")
+    for i, (uid, score, guesses, shards, energy) in enumerate(placed[:3]):
+        how = f"scored {score} in {guesses_text(guesses)}" if score != guesses else f"in {guesses_text(guesses)}"
+        lines.append(f"{MEDALS[i]} <@{uid}> {how}: **{shards}** Cipher Shards and {energy} Energy")
     others = len(placed) - 3
     if others > 0:
         lines.append(f"…and **{others}** more program{'s' if others != 1 else ''} identified it "

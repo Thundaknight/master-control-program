@@ -164,13 +164,27 @@ def test_ranking_and_amounts():
 
 def test_results_lines():
     assert dc.results_lines([], 1, 10) == ["Nobody identified the film this time."]
-    placed = [(1, 2, 10, 20), (2, 3, 4, 15), (3, 3, 3, 15), (4, 5, 1, 10), (5, 9, 2, 10)]
+    placed = [(1, 2, 2, 10, 20), (2, 3, 3, 4, 15), (3, 8, 1, 3, 15), (4, 5, 5, 1, 10), (5, 9, 9, 2, 10)]
     lines = dc.results_lines(placed, 1, 10)
     assert lines[0] == "🥇 <@1> in 2 guesses: **10** Cipher Shards and 20 Energy"
-    assert lines[2].startswith("🥉 <@3> in 3 guesses")
+    assert lines[2].startswith("🥉 <@3> scored 8 in 1 guess:")
     assert "**2** more programs" in lines[3]
     assert len(dc.results_lines(placed[:1], 1, 10)) == 1
     assert "XP" not in " ".join(lines)
+
+
+def test_guess_multipliers():
+    assert dc.parse_weights("2,3,4,8") == [2, 3, 4, 8]
+    assert dc.parse_weights(" 1, 1,2 ,5") == [1, 1, 2, 5]
+    assert dc.parse_weights("2,3") == [2, 3, 4, 8] and dc.parse_weights("0,3,4,8") == [2, 3, 4, 8]
+    assert dc.parse_weights("x") == [2, 3, 4, 8]
+    assert dc.parse_weights(None) == [1, 1, 1, 1]                 # rounds from before multipliers
+    w = [2, 3, 4, 8]
+    assert [dc.guess_weight(w, n) for n in range(6)] == [1, 2, 3, 4, 8, 8]
+    assert dc.weights_phrase(w) == "2 after hint 1, 3 after hint 2, 4 after hint 3 and 8 after hint 4"
+    assert dc.weights_phrase(w, 2) == "2 after hint 1 and 3 after hint 2"   # a round that only posts 2 hints
+    assert dc.weights_phrase([1, 1, 1, 1]) == "still 1 (no multipliers)"
+    assert dc.score_text(3, 3) == "3 guesses" and dc.score_text(9, 2) == "2 guesses, a score of 9"
 
 
 # ---- the cog --------------------------------------------------------------------------------------------------------
@@ -334,4 +348,48 @@ def test_set_hint_times_are_kept_by_the_round(tmp_path):
         assert (await bot.db.get_disk_round(row["id"]))["hints_revealed"] == 2
         await game_cog.tick(guild, now=start + timedelta(hours=11))
         assert (await bot.db.get_disk_round(row["id"]))["hints_revealed"] == 3
+    run(go())
+
+
+def test_guesses_after_hints_count_more(tmp_path):
+    async def go():
+        bot, guild, games, news, made, game_cog = await game(tmp_path, temp=False)
+        await game_cog.run_now(guild)
+        db = bot.db
+        row = (await db.recent_disk_rounds(guild.id))[0]
+        assert row["guess_weights"] == "2,3,4,8"
+        post = games.messages[row["message_id"]]
+        text = str(post.embed.fields)
+        assert "then 2 after hint 1, 3 after hint 2, 4 after hint 3 and 8 after hint 4" in text
+        assert "then each guess counts as 2" in text
+        start = datetime.fromisoformat(row["started_at"])
+        early, waiter, mid = guild.add_member(31), guild.add_member(32), guild.add_member(33)
+        for text, t in (("a", 1), ("b", 2), ("10 Cloverfield Lane", 3)):         # 3 guesses before any hint
+            game_cog.cooldowns.clear()
+            act, call = guess(game_cog, guild, early, row["id"], text, start + timedelta(minutes=t))
+            await call
+        game_cog.cooldowns.clear()
+        act, call = guess(game_cog, guild, mid, row["id"], "nope", start + timedelta(minutes=5))   # 1 before hints
+        await call
+        await game_cog.tick(guild, now=start + timedelta(hours=2, minutes=1))
+        assert any(isinstance(s, str) and s.startswith("💡 **Hint 1**") and "each guess counts as 2" in s
+                   for s in games.sent)
+        assert "Now each guess counts as 2." in str(games.messages[row["message_id"]].embed.fields)
+        game_cog.cooldowns.clear()
+        act, call = guess(game_cog, guild, mid, row["id"], "10 Cloverfield Lane", start + timedelta(hours=2, minutes=2))
+        await call
+        assert "locked in after 2 guesses, a score of 3. That guess counted as 2." in act_text(act)
+        await game_cog.tick(guild, now=start + timedelta(hours=10, minutes=1))
+        game_cog.cooldowns.clear()
+        act, call = guess(game_cog, guild, waiter, row["id"], "10 Cloverfield Lane", start + timedelta(hours=10, minutes=2))
+        await call
+        assert "1 guess, a score of 8" in act_text(act)
+        scores = {p["user_id"]: (p["guesses"], p["score"]) for p in await db.disk_guesses(row["id"])}
+        assert scores == {31: (3, 3), 32: (1, 8), 33: (2, 3)}
+        await game_cog.tick(guild, now=datetime.fromisoformat(row["closes_at"]) + timedelta(minutes=1))
+        places = {p["user_id"]: p["place"] for p in await db.disk_guesses(row["id"])}
+        assert places == {31: 1, 33: 2, 32: 3}          # 31 and 33 tie on 3: 31 locked in first
+        result = [m for m in games.messages.values()
+                  if m.embed is not None and m.embed.title == "💿 Disc Check: disc identified"][0].embed.description
+        assert "🥉 <@32> scored 8 in 1 guess" in result and "🥈 <@33> scored 3 in 2 guesses" in result
     run(go())
