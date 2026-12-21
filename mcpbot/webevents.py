@@ -237,9 +237,10 @@ def sample_date(event, row=None) -> dict:
             "poll_message_id": None, "winner_game": "Lethal Company", "channel_id": event.get("planning_channel_id")}
 
 
-def poll_html(question: str, options: list[str]) -> str:
+def poll_html(question: str, options: list[str], multiple: bool = False) -> str:
     rows = "".join(f'<div class="pa"><span>{e(o)}</span><span class="muted">0 votes</span></div>' for o in options[:10])
-    return (f'<div class="dpoll"><div class="pq">{e(question)}</div><div class="pm">Select one answer</div>{rows}'
+    pick = "Select one or more answers" if multiple else "Select one answer"
+    return (f'<div class="dpoll"><div class="pq">{e(question)}</div><div class="pm">{pick}</div>{rows}'
             '<div class="pm">ends when the poll closes</div></div>')
 
 
@@ -265,10 +266,10 @@ def kind_html(guild, event, date_row, kind: str, texts: dict, settings, signups=
         options = [o.name for o in rules.poll_options(list(remembered), list(suggestions), event["poll_answers"],
                                                      settings["event_remember_plays"], bool(event["poll_remembered"]))]
         return poll_html(evcog.poll_question(guild, event, date_row, texts),
-                         options or ["Lethal Company", "Minecraft", "Among Us"])
+                         options or ["Lethal Company", "Minecraft", "Among Us"], bool(settings["event_poll_multi"]))
     if kind == "ev_winner":
         return embed_html(evcog.winner_embed(guild, event, date_row, date_row.get("winner_game") or "Lethal Company",
-                                             4, 9, texts), guild, now=now)
+                                             4, 9, texts, bool(settings["event_poll_multi"])), guild, now=now)
     if kind == "ev_reminder":
         return embed_html(evcog.reminder_embed(guild, event, date_row, len(signups), False, texts, window), guild, now=now)
     if kind == "ev_final":
@@ -771,7 +772,10 @@ async def settings_page(app, server, csrf, request) -> str:
              + field("Remember a game after", "Remembered games fill up to half of each poll. See Events > Games.",
                      num("event_remember_plays", s["event_remember_plays"], "poll wins", 1, 100, 80))
              + field("Poll answers", "Discord allows up to 10.",
-                     num("event_poll_answers", s["event_poll_answers"], "answers", 2, 10, 80)))
+                     num("event_poll_answers", s["event_poll_answers"], "answers", 2, 10, 80))
+             + field("Poll picks", "Off: each member picks one game. On: members can pick as many as they like; "
+                     "the game with the most votes wins.",
+                     tog("event_poll_multi", s["event_poll_multi"], "Allow multiple selections")))
     return ('<div class="evset"><h2 style="margin-top:0">Event defaults'
             + qtip("Used for new events. Each event can change these on its own page.") + "</h2>"
             f'<form class="settings two" method="post" action="/s/{server.id}/events/settings">'
@@ -984,7 +988,7 @@ SETTING_INTS = {"event_reminder_hours": (1, 336), "event_final_minutes": (1, 144
                 "event_poll_hours": (0, 1440), "event_delay_short": (1, 120), "event_delay_long": (1, 240),
                 "event_window_minutes": (1, 180), "event_remember_plays": (1, 100), "event_poll_answers": (2, 10)}
 SETTING_FLAGS = ("event_on_signup", "event_on_reminder", "event_on_final", "event_on_poll", "event_on_autostart",
-                 "event_on_cancel", "event_on_reward")
+                 "event_on_cancel", "event_on_reward", "event_poll_multi")
 
 
 async def save_settings(app, request) -> web.StreamResponse:

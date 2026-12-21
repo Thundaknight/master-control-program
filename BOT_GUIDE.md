@@ -8,6 +8,13 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-21, event polls can allow multiple picks:** Events, Settings has a new **Poll picks** switch,
+  **Allow multiple selections** (off by default, so polls still take one pick each). When it's on, new game
+  polls let each member pick as many games as they like. The game with the most votes still wins (a tie goes
+  to the one higher on the poll), and the winner post reads "Picked by 4 of 9 voters." counting each person
+  once. A poll that is already open keeps the setting it was posted with. Database version 36. (Also: a
+  new event date now records the tick's time as when it was set up, which fixed a test that broke once its
+  fixed date passed; no change in how the bot behaves.)
 - **2026-12-20, Recognizer Patrol shows the month only:** the quiz post now says when the quote was sent as a
   month and year, like "October 2026", instead of the full date, so the message is harder to look up with
   Discord search. The month is in Pacific time. The `{sent}` value in an edited post text gives the same
@@ -762,7 +769,9 @@ the game channel otherwise. Every number below is a setting on its page under **
   **Use remembered games** on, up to half its answers are remembered games (games that won the set number of
   polls): the 2 that won most recently, then random ones. The rest are the most suggested, up to 10 answers in
   all. When the poll ends the winner is posted and counted as a win. **Events, Games** lists the remembered
-  games and can rename, merge or forget them.
+  games and can rename, merge or forget them. Each member picks one game, unless **Allow multiple
+  selections** is on in Events, Settings; then they can pick several, the most-voted game wins, and the winner
+  post counts voters rather than votes.
 - **Auto start:** Discord never starts a voice event by itself. MCP starts it when someone signed up is in
   the voice channel inside the window (30 minutes either side by default, from the delayed time). If the
   window passes with nobody, the date is cancelled (or left to finish, with cancel off). Discord ends a live
