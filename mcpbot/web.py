@@ -1117,14 +1117,17 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
          "opts:spread=Spread over the round|fixed=Set times"),
         ("diskcheck_hint_times", "Hint times", "For Set times: hours:minutes after the round starts (2:30 is two and "
          "a half hours in). A time at or after the close is skipped. Changes apply from the next round.", "hinttimes"),
+        ("diskcheck_hint_weights", "Guess multipliers", "What one guess counts as once each hint is out, so waiting "
+         "for the hints doesn't win. The lowest total wins. 1 means no multiplier. Changes apply from the next "
+         "round.", "weights"),
         ("diskcheck_channel_id", "Channel", "Empty means the game channel.", "post"),
         ("diskcheck_category_id", "Temporary channel category", "Pick a category and MCP makes a disc-check channel "
          "there for each round, with the category's permissions, and deletes it when the round closes. Empty means "
          "the channel above. MCP needs Manage Channels in the category.", "category"),
         ("diskcheck_announce_channel_id", "Announcement channel", "Where the film and winners are revealed when a "
          "round closes. Empty means the game channel.", "post"),
-        ("diskcheck_shards", "Cipher Shards", "For 1st, 2nd, 3rd and everyone else who identifies the film, fewest "
-         "guesses first. Times each member's rank multiplier.", "places"),
+        ("diskcheck_shards", "Cipher Shards", "For 1st, 2nd, 3rd and everyone else who identifies the film, lowest "
+         "score first. Times each member's rank multiplier.", "places"),
         ("diskcheck_energy", "Energy", "For 1st, 2nd, 3rd and everyone else who identifies the film. 1st also "
          "counts as a game win.", "places"),
         ("diskcheck_skip", "Skip these films", "One per line: a title, Title (Year) or TMDB id. These never come up.",
@@ -1363,6 +1366,11 @@ def control(guild, key: str, kind: str, value) -> str:
             f'<label>Hint {i + 1} <input class="text" name="{key}_{i}" value="{disk_rules.clock_text(m)}" '
             f'size="5" maxlength="5" pattern="\\d{{1,2}}(:[0-5]\\d)?" aria-label="Hint {i + 1} time"></label>'
             for i, m in enumerate(mins)) + "</span>")
+    if kind == "weights":
+        weights = disk_rules.parse_weights(value)
+        return ('<span class="row places">' + " ".join(
+            f'<label>After hint {i + 1} ×{number(f"{key}_{i}", w, 1, disk_rules.MAX_WEIGHT)}</label>'
+            for i, w in enumerate(weights)) + "</span>")
     if kind == "skiplist":
         return (f'<textarea name="{key}" rows="4" maxlength="{SKIP_MAX}" placeholder="One film per line">'
                 f'{e(value or "")}</textarea>')
@@ -1455,6 +1463,12 @@ def parse_value(guild, kind: str, raw: Optional[str]) -> Any:
         parts = raw.split(",")
         if len(parts) != disk_rules.PLACES or not all(p.strip().isdigit() and int(p) <= 1000 for p in parts):
             raise ValueError("Enter a whole number from 0 to 1000 for each place.")
+        return ",".join(str(int(p)) for p in parts)
+    if kind == "weights":
+        parts = raw.split(",")
+        if len(parts) != len(disk_rules.HINT_SHARES) or \
+                not all(p.strip().isdigit() and 1 <= int(p) <= disk_rules.MAX_WEIGHT for p in parts):
+            raise ValueError(f"Enter a whole number from 1 to {disk_rules.MAX_WEIGHT} for each hint.")
         return ",".join(str(int(p)) for p in parts)
     if kind == "hinttimes":
         mins = []
@@ -2513,7 +2527,8 @@ class WebApp:
                                  settings=settings, game="diskcheck", csrf=csrf))
                 + status
                 + f"<p class='muted'>{when} Members guess as often as they like, once every "
-                  f"{disk_rules.GUESS_COOLDOWN} seconds, and only see private replies. A guess counts if it is close "
+                  f"{disk_rules.GUESS_COOLDOWN} seconds, and only see private replies. Each guess adds 1 to their "
+                  "score, or the multiplier once hints are out; the lowest score wins. A guess counts if it is close "
                   "to the title, an alternate title or the original title (one typo per 6 letters, numbers must "
                   "match) and no other film in the library is closer. Changes apply from the next round.</p>"
                   "<h2>Recent rounds</h2>"
@@ -3024,6 +3039,9 @@ class WebApp:
                 raw = ",".join((form.get(f"{key}_{i}") or "").strip() for i in range(len(disk_rules.HINT_SHARES))) \
                     if form.get(f"{key}_0") is not None else \
                     ",".join(disk_rules.clock_text(m) for m in disk_rules.parse_hint_times(current[key]))
+            if kind == "weights":    # four number boxes, one per hint
+                raw = ",".join((form.get(f"{key}_{i}") or "").strip() for i in range(len(disk_rules.HINT_SHARES))) \
+                    if form.get(f"{key}_0") is not None else current[key]
             if kind == "places":     # four number boxes: 1st, 2nd, 3rd, everyone else
                 raw = ",".join((form.get(f"{key}_{i}") or "").strip() for i in range(disk_rules.PLACES)) \
                     if form.get(f"{key}_0") is not None else current[key]

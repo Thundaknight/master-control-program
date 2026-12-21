@@ -8,6 +8,15 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-21, Disc Check guess multipliers:** waiting for the hints no longer wins. Each guess adds 1 to a
+  member's score before any hint, then 2 after hint 1, 3 after hint 2, 4 after hint 3 and 8 after hint 4, and
+  the lowest score wins (a tie still goes to whoever locked in first). Change them under **Guess multipliers** on
+  the Disc Check page (1 to 20 each; 1 means no multiplier). Each round keeps the multipliers it started with;
+  rounds already running when you update count every guess as 1. The post's rules list the multipliers (new
+  `{multipliers}` value for Edit text), the Hints section says what a guess counts as now and after the next
+  hint, each hint message says it too, and private replies show the score. Results show "scored 8 in 1 guess"
+  when a member's score isn't their guess count. Schema v36. A post text edited before this keeps its own
+  wording: press **Reset to built-in** to get the multipliers line.
 - **2026-12-20, Disc Check made easier:** the round post now shows the film's **year** and **genre** from the
   start (new `{year}` and `{genres}` values for Edit text). The hints are now runtime and rating, then a main
   actor ("Starring ..."), then studio or series, then the title with letters blanked. **Hint timing** on the
@@ -662,8 +671,9 @@ the game channel otherwise. Every number below is a setting on its page under **
   numbers must match, so "Toy Story 3" never wins a "Toy Story 2" round) and no other film in the library is
   closer. The post shows the film's year and genre. Four hints follow: runtime and rating, a main actor,
   studio or series, and the title with letters blanked. **Hint timing** spreads them over the round (2, 4, 6
-  and 10 hours of a 12-hour round, scaled for other lengths) or uses your own **Hint times**. Hints don't lower
-  the prize. At the close MCP pays everyone who identified it by place (Cipher Shards times the rank
+  and 10 hours of a 12-hour round, scaled for other lengths) or uses your own **Hint times**. Each guess adds 1
+  to the member's score, or the **Guess multipliers** once hints are out (2, 3, 4 and 8 by default), and the
+  lowest score wins. At the close MCP pays everyone who identified it by place (Cipher Shards times the rank
   multiplier, plus Energy; both lists are on the page), posts the film, the top 3 and how many others got it
   in the announcement channel, and deletes the temporary channel. Films don't repeat until every film in
   the library has had a round. **Skip these films** keeps titles out; **Start a round now** starts one

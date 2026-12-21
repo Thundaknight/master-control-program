@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 35
+SCHEMA_VERSION = 36
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1068,6 +1068,17 @@ ALTER TABLE settings ADD COLUMN diskcheck_hint_times TEXT NOT NULL DEFAULT '120,
 ALTER TABLE diskcheck_rounds ADD COLUMN hint_minutes TEXT;
 """
 
+# v36 (Thunder, 2026-12-21): Disc Check guess multipliers. Once hint N is out, each guess counts as
+# diskcheck_hint_weights[N-1] guesses ("2,3,4,8"). A round keeps the multipliers it started with in guess_weights
+# (NULL on older rounds = every guess counts 1). score is the weighted total the ranking uses; guesses stays the
+# plain count. Existing rows start with score = guesses.
+_SCHEMA_V36 = """
+ALTER TABLE settings ADD COLUMN diskcheck_hint_weights TEXT NOT NULL DEFAULT '2,3,4,8';
+ALTER TABLE diskcheck_rounds ADD COLUMN guess_weights TEXT;
+ALTER TABLE diskcheck_guesses ADD COLUMN score INTEGER NOT NULL DEFAULT 0;
+UPDATE diskcheck_guesses SET score = guesses;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
@@ -1075,7 +1086,7 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24, 25: _SCHEMA_V25, 26: _SCHEMA_V26,
               27: _SCHEMA_V27, 28: _SCHEMA_V28, 29: _SCHEMA_V29, 30: _SCHEMA_V30,
               31: _SCHEMA_V31, 32: _SCHEMA_V32, 33: _SCHEMA_V33,
-              34: _SCHEMA_V34, 35: _SCHEMA_V35}
+              34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1244,6 +1255,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "post_diskcheck": None,
     "diskcheck_hint_mode": "spread",
     "diskcheck_hint_times": "120,240,360,600",
+    "diskcheck_hint_weights": "2,3,4,8",
 }
 SETTINGS_EDITABLE = set(SETTINGS_DEFAULTS)
 
@@ -2485,12 +2497,14 @@ class Database:
     # ---- Disc Check -----------------------------------------------------------------------------
     async def create_disk_round(self, server_id: int, day: str, slot: str, tmdb_id: int, title: str,
                                 year: Optional[int], hours: int, started_at: str, closes_at: str,
-                                hint_minutes: Optional[str] = None) -> Optional[int]:
-        """A new round, or None when that day's slot already had one. `hint_minutes` is its hint plan."""
+                                hint_minutes: Optional[str] = None,
+                                guess_weights: Optional[str] = None) -> Optional[int]:
+        """A new round, or None when that day's slot already had one. `hint_minutes` is its hint plan and
+        `guess_weights` what a guess counts as after each hint."""
         cur = await self.conn.execute(
             "INSERT INTO diskcheck_rounds (server_id, day, slot, tmdb_id, title, year, hours, started_at, closes_at, "
-            "hint_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-            (server_id, day, slot, tmdb_id, title, year, hours, started_at, closes_at, hint_minutes))
+            "hint_minutes, guess_weights) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            (server_id, day, slot, tmdb_id, title, year, hours, started_at, closes_at, hint_minutes, guess_weights))
         await self.conn.commit()
         return cur.lastrowid if cur.rowcount else None
 
@@ -2529,21 +2543,22 @@ class Database:
         return cur.rowcount == 1
 
     async def disk_guess(self, round_id: int, user_id: int, solved: bool,
-                         at: Optional[str] = None) -> tuple[int, Optional[str]]:
-        """Count one guess. Returns (guesses so far, solved at). Once solved, nothing more is counted. `at` is when
-        (UTC ISO, to the microsecond, since it breaks ties)."""
-        row = await self._one("SELECT guesses, solved_at FROM diskcheck_guesses WHERE round_id = ? AND user_id = ?",
-                              (round_id, user_id))
+                         at: Optional[str] = None, weight: int = 1) -> tuple[int, int, Optional[str]]:
+        """Count one guess, adding `weight` to the score (the hint multiplier). Returns (guesses so far, score,
+        solved at). Once solved, nothing more is counted. `at` is when (UTC ISO, to the microsecond, since it
+        breaks ties)."""
+        query = "SELECT guesses, score, solved_at FROM diskcheck_guesses WHERE round_id = ? AND user_id = ?"
+        row = await self._one(query, (round_id, user_id))
         if row and row["solved_at"]:
-            return row["guesses"], row["solved_at"]
+            return row["guesses"], row["score"], row["solved_at"]
         stamp = (at or datetime.now(timezone.utc).isoformat(timespec="microseconds")) if solved else None
         await self._run(
-            "INSERT INTO diskcheck_guesses (round_id, user_id, guesses, solved_at) VALUES (?, ?, 1, ?) "
-            "ON CONFLICT(round_id, user_id) DO UPDATE SET guesses = guesses + 1, solved_at = excluded.solved_at",
-            (round_id, user_id, stamp))
-        row = await self._one("SELECT guesses, solved_at FROM diskcheck_guesses WHERE round_id = ? AND user_id = ?",
-                              (round_id, user_id))
-        return row["guesses"], row["solved_at"]
+            "INSERT INTO diskcheck_guesses (round_id, user_id, guesses, score, solved_at) VALUES (?, ?, 1, ?, ?) "
+            "ON CONFLICT(round_id, user_id) DO UPDATE SET guesses = guesses + 1, score = score + excluded.score, "
+            "solved_at = excluded.solved_at",
+            (round_id, user_id, weight, stamp))
+        row = await self._one(query, (round_id, user_id))
+        return row["guesses"], row["score"], row["solved_at"]
 
     async def disk_player(self, round_id: int, user_id: int) -> Optional[aiosqlite.Row]:
         return await self._one("SELECT * FROM diskcheck_guesses WHERE round_id = ? AND user_id = ?", (round_id, user_id))
