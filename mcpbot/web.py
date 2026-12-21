@@ -42,9 +42,9 @@ from . import heist as heist_rules
 from . import surge as surge_rules
 from . import trivia as trivia_rules
 from . import diskcheck as disk_rules
-from . import auditlog, grid, namefilter, posttext, slash, thoughts, webai, webbarcodes, webevents, webstats
+from . import auditlog, grid, namefilter, posttext, slash, thoughts, webai, webbarcodes, webbell, webevents, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
-                     rank_role_name, render_welcome)
+                     rank_role_name, render_welcome, request_channel)
 from .cogs.decrypt import results_embed, round_embed
 from .cogs.diskcheck import round_post as disk_post
 from .cogs.glitch import glitch_embed
@@ -523,6 +523,8 @@ document.querySelectorAll('table.sortable th[data-type]').forEach(function(th){
 """
 CSS += webevents.CSS    # the Events tab (Calendar, Events, Settings)
 JS += webevents.JS
+CSS += webbell.CSS      # the header bell for requests waiting on an admin
+JS += webbell.JS
 
 CSS += """
 .tipname{display:flex;align-items:center;gap:10px} .tipname .qtip{margin:0}
@@ -581,9 +583,10 @@ ASSETS = os.path.join(os.path.dirname(__file__), "data")
 
 
 def page(title: str, body: str, session: Optional[dict] = None, secret: str = "", server_name: str = "",
-         nav: str = "", menu: str = "") -> web.Response:
+         nav: str = "", menu: str = "", bell: str = "") -> web.Response:
     """A whole page. `nav` is the tab bar's links, shown under the header when a server is open. `menu` is
-    the phone menu's links (every section with its sub tabs), shown instead of the tab bar on narrow screens."""
+    the phone menu's links (every section with its sub tabs), shown instead of the tab bar on narrow screens.
+    `bell` is the requests bell (webbell), shown beside the name."""
     sub = f'<span>{e(server_name)}</span>' if server_name else ""
     brand = (f'<a class="brand" href="/">{LOGO}<span><b><span class="long">Master Control Program</span>'
              f'<span class="short" aria-hidden="true">MCP</span></b>{sub}</span></a>')
@@ -592,7 +595,7 @@ def page(title: str, body: str, session: Optional[dict] = None, secret: str = ""
         logout = (f'<form class="inline" method="post" action="/logout">'
                   f'<input type="hidden" name="csrf" value="{csrf_token(secret, session)}">'
                   '<button class="plain">Log out</button></form>')
-        who = (f'<div class="who">{e(session.get("name", ""))}{logout}'
+        who = (f'<div class="who">{bell}{e(session.get("name", ""))}{logout}'
                + ('<button type="button" class="plain menubtn" aria-expanded="false" aria-controls="mnav">'
                   '<span class="burger" aria-hidden="true"></span><span class="vh">Menu</span></button>' if menu else "")
                + '</div>')
@@ -1219,6 +1222,9 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("shop_channel_id", "Shop channel", "Where the shop post goes. Press Post shop after picking one.", "post"),
         ("rename_channel_id", "Announcement channel", "Where renames, mutes, shields, gifts and custom rewards are announced. Empty "
          "means none.", "post"),
+        ("reward_request_channel_id", "Approval channel", "Where rewards that need an admin are posted, pinging "
+         "the admins, with Complete and Cancel: custom rewards, and renames MCP can't make itself. Empty means the "
+         "audit log channel.", "post"),
         ("rename_immune_role_id", "Immune role", "Members with this role can't be renamed or muted.", "role"),
     ],
     "reward_rename": [
@@ -1572,6 +1578,7 @@ class WebApp:
             web.post("/logout", self.logout),
             web.get("/healthz", self.health),
             web.get("/logo.png", self.asset), web.get("/favicon.png", self.asset), web.get("/favicon.ico", self.asset),
+            web.get("/s/{sid}/pending.json", self.pending),      # before /s/{sid}/{tab}, which would catch it
             web.get("/s/{sid}", self.tab),
             web.get("/s/{sid}/{tab}", self.tab),
             web.post("/s/{sid}/save/{section}", self.save_section),
@@ -1631,9 +1638,9 @@ class WebApp:
         guilds = list(getattr(self.bot, "guilds", []))
         return guilds[0].name if len(guilds) == 1 else ""
 
-    def _page(self, title, body, session, server=None, nav: str = "", menu: str = ""):
+    def _page(self, title, body, session, server=None, nav: str = "", menu: str = "", bell: str = ""):
         name = server.name if server is not None else self._home_name()
-        return page(title, body, session, self.config.secret, name, nav, menu)
+        return page(title, body, session, self.config.secret, name, nav, menu, bell)
 
     def _login_page(self):
         name = self._home_name()
@@ -1814,7 +1821,8 @@ class WebApp:
             parts[0] = parts[0].replace("<h1>{title}</h1>", f"<h1>{e(labels[name])}{qtip(tip) if tip else ''}</h1>")
         parts.append(out)
         title = f"{labels[name]} · {group}" if group and group != labels[name] else labels[name]
-        return self._page(title, "".join(parts), session, server, nav, "".join(menu))
+        bell = webbell.bell_html(server, await self.bot.db.open_requests(server.id))
+        return self._page(title, "".join(parts), session, server, nav, "".join(menu), bell)
 
     def settings_form(self, server, section: str, settings, csrf: str, member=None, button: str = "Save",
                       tips: bool = False) -> str:
@@ -2821,23 +2829,27 @@ class WebApp:
                + "".join(f'<a href="/s/{server.id}/rewards?view=custom&amp;item={k}"'
                          f'{' class="active" aria-current="page"' if k == item else ""}>{e(label)}</a>'
                          for k, label in tabs) + "</nav>")
-        audit_ch = server.get_channel(settings["audit_channel_id"]) if settings["audit_channel_id"] else None
-        warn = ("" if audit_ch is not None else
-                f'<div class="box bad">Pick an audit log channel on <a href="/s/{server.id}/settings">Settings</a> '
-                'first. Requests for custom rewards go there, so they can\'t be bought without one.</div>')
+        warn = ("" if request_channel(server, settings) is not None else
+                f'<div class="box bad">Pick an approval channel on <a href="/s/{server.id}/rewards?view=shop">Shop</a>'
+                f', or an audit log channel on <a href="/s/{server.id}/settings">Settings</a>, first. Requests for '
+                'custom rewards go there, so they can\'t be bought without one.</div>')
         if item == "requests":
             rows = []
             for q in await db.recent_reward_requests(server.id, 50):
                 state = {"open": "Waiting", "done": "Completed", "cancelled": "Cancelled"}.get(q["status"], q["status"])
+                link = webbell.jump(server.id, dict(q))
+                shown = (f'<a href="{e(link)}" target="_blank" rel="noopener">{e(state)}</a>'
+                         if link and q["status"] == "open" else e(state))
                 rows.append([(member_name(server, q["buyer_id"]), q["buyer_id"]), (e(q["label"]), q["label"]),
-                             (str(q["cost"]), q["cost"]), (e(state), state),
+                             (str(q["cost"]), q["cost"]), (shown, state),
                              (pacific(q["created_at"]), q["created_at"])])
             return nav + warn + table("rewardreqs", [("Member", None), ("Reward", "text"), ("Ciphers", "num"),
                                                      ("Status", "text"), ("When (Pacific)", None)], rows,
                                       "No requests yet.")
         if item == "new":
             return (nav + warn + '<p class="muted">Make your own rewards for the shop. MCP can\'t hand these out '
-                    'itself, so when a member buys one it posts a request in the audit log channel, pinging the '
+                    'itself, so when a member buys one it posts a request in the approval channel (set on Shop; the '
+                    'audit log channel when it\'s empty), pinging the '
                     'admins, with <b>Complete</b> and <b>Cancel</b> buttons. The Cipher Shards are only taken when '
                     f'an admin presses Complete. Up to {reward_rules.MAX_CUSTOM_ON_SALE} can be on at once. Add '
                     'fields on the reward\'s own tab once it\'s made.</p>'
@@ -3065,6 +3077,8 @@ class WebApp:
         return await webbarcodes.render(self, server, csrf, request)
 
     async def barcode_scan(self, request): return await webbarcodes.scan(self, request)
+
+    async def pending(self, request): return await webbell.pending(self, request)
 
     async def tab_audit(self, server, member, csrf, request):
         try:

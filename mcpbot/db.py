@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 40
+SCHEMA_VERSION = 41
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1111,11 +1111,17 @@ ALTER TABLE surges ADD COLUMN temp_channel INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE heists ADD COLUMN temp_channel INTEGER NOT NULL DEFAULT 0;
 """
 
-# v40: Energy Surge auto-adjust. With surge_auto_adjust on, each goal type follows its own last surge (raised 20%
+# v40: rewards that need an admin (custom rewards, and name changes MCP can't make itself) can go to their own
+# channel instead of the busy audit channel. NULL keeps them in the audit channel.
+_SCHEMA_V40 = """
+ALTER TABLE settings ADD COLUMN reward_request_channel_id INTEGER;
+"""
+
+# v41: Energy Surge auto-adjust. With surge_auto_adjust on, each goal type follows its own last surge (raised 20%
 # when it was met, the same when it wasn't) and overcharge steps by that last goal. step / voice_step are the
 # overcharge steps a surge started with (messages or voice minutes, voice_step for a "both" week's voice goal); NULL
 # means the surge wasn't auto-adjusted and steps by its own goal, as before.
-_SCHEMA_V40 = """
+_SCHEMA_V41 = """
 ALTER TABLE settings ADD COLUMN surge_auto_adjust INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE surges ADD COLUMN step INTEGER;
 ALTER TABLE surges ADD COLUMN voice_step INTEGER;
@@ -1129,7 +1135,7 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               27: _SCHEMA_V27, 28: _SCHEMA_V28, 29: _SCHEMA_V29, 30: _SCHEMA_V30,
               31: _SCHEMA_V31, 32: _SCHEMA_V32, 33: _SCHEMA_V33,
               34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36, 37: _SCHEMA_V37,
-              38: _SCHEMA_V38, 39: _SCHEMA_V39, 40: _SCHEMA_V40}
+              38: _SCHEMA_V38, 39: _SCHEMA_V39, 40: _SCHEMA_V40, 41: _SCHEMA_V41}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1172,6 +1178,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "game_channel_id": None,
     "rename_enabled": 0,
     "rename_channel_id": None,
+    "reward_request_channel_id": None,
     "rename_cost": 25,
     "rename_undo_cost": 10,
     "rename_days": 7,
@@ -2032,6 +2039,15 @@ class Database:
     async def recent_reward_requests(self, server_id: int, limit: int = 20) -> list[aiosqlite.Row]:
         return await self._all("SELECT * FROM reward_requests WHERE server_id = ? ORDER BY id DESC LIMIT ?",
                                (server_id, limit))
+
+    async def open_requests(self, server_id: int) -> list[dict]:
+        """Every reward and name change still waiting for an admin, newest first, for the web page's bell."""
+        rewards = await self._all("SELECT * FROM reward_requests WHERE server_id = ? AND status = 'open'",
+                                  (server_id,))
+        names = await self._all("SELECT * FROM name_requests WHERE server_id = ? AND status = 'open'", (server_id,))
+        out = [dict(r, source="reward") for r in rewards] + [dict(r, source="name") for r in names]
+        out.sort(key=lambda r: r["created_at"], reverse=True)
+        return out
 
     # ---- mutes (Rewards shop) -------------------------------------------------------------
     async def start_mute(self, server_id: int, buyer_id: int, target_id: int, cost: int, minutes: int,
