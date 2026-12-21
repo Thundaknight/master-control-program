@@ -8,6 +8,13 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-21, barcode progress and scan:** Audit has a new **Barcodes** sub tab for the Disc Check library:
+  how many barcodes are made out of every downloaded film, how many are left, the average a night and nights to
+  go, failed films, a chart of barcodes made per night, the newest ones, and films waiting in the queue. A
+  **Scan for new movies** button (shown once `BARCODE_SCAN_URL` is set) asks your barcode tool to check Radarr
+  for newly downloaded films and queue them, so the next night's run makes them before the backlog. MCP still
+  only reads the folder; the new files it reads are `.library-status.json` and `.queued-<tmdbId>` (see Disc
+  Check). Each scan press is audit-logged under Games. No schema change.
 - **2026-12-20, Disc Check made easier:** the round post now shows the film's **year** and **genre** from the
   start (new `{year}` and `{genres}` values for Edit text). The hints are now runtime and rating, then a main
   actor ("Starring ..."), then studio or series, then the title with letters blanked. **Hint timing** on the
@@ -676,6 +683,16 @@ the game channel otherwise. Every number below is a setting on its page under **
   make them; one way is an n8n workflow that runs ffmpeg on each film overnight
   (`-skip_frame nokey -vf fps=W/T,scale=1:H,tile=Wx1`, with letterbox bars trimmed by `cropdetect`) and
   writes the `.json` from Radarr's movie list, with the cast from Radarr's credits (`/api/v3/credit`). MCP never changes the folder.
+  **Audit, Barcodes** shows the library's progress. It counts the `.png` files and two optional marker files:
+  `.failed-<tmdbId>` (a film the tool couldn't read) and `.queued-<tmdbId>` (a new film waiting to be made).
+  For the total and what's left it reads `.library-status.json`, which a scan writes: `scannedAt`, `trigger`,
+  `libraryIds` (the TMDB ids of every film that has a file), `notDownloaded`, and `lastNewFilms`/`lastNewAt`
+  (the films the last scan found new, as `title`, `year`, `tmdbId`). The **Scan for new movies** button POSTs
+  to `BARCODE_SCAN_URL` (once a minute at most) and shows the JSON answer's `ok`, `newThisScan`,
+  `newlyQueued`, `libraryFilms` and `remaining`. One way is an n8n webhook workflow that lists the folder,
+  reads Radarr's `/api/v3/movie` once, touches a `.queued-` file for each film not in the last scan's
+  `libraryIds`, and writes the status file; the barcode run then sorts queued films first and deletes the
+  marker once a film is done or failed.
 - **Temporary channels (Grid Trivia, Recognizer Patrol, Disc Check):** with a **Temporary channel category** picked on
   the game's page, each round gets its own channel in that category, synced to the category's permissions.
   When the round ends the result posts in the **Announcement channel** and the round's channel is deleted.
@@ -773,7 +790,7 @@ the MCP admin role (picked under Settings, General by an Administrator). Top tab
 Recognizer Patrol, Grid Trivia, Disc Check), Events (sub tabs: Calendar, Events, Games, Settings; see Event planner below), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Bot status (the daily thought under MCP's name), Rewards with its own
 Shop, Rename, Mute, Shield, Decrypt hint and Gift tabs (Rename has the filter tester, terms and active renames),
 Commands (every slash command with an on/off switch, on Everyone and Admin sub tabs) and General) and Audit (sub tabs: Logs, the audit log with tags, search and 90/180 day retention; AI Usage, Gemini
-tokens by day, hour and feature).
+tokens by day, hour and feature; Barcodes, Disc Check library progress and the new film scan).
 Page addresses didn't change, so old bookmarks still work. Every change is audit-logged with "(via the
 web page)". Times on the page are Pacific. The Dashboard has three columns: Modules (every module,
 white light = on), Games (today's state, answers hidden until clicked) and a panel that turns every 30
@@ -847,6 +864,7 @@ doesn't pick up changes).
 | `DISCORD_TOKEN` | (required) | The bot token. |
 | `DB_PATH` | `/data/mcp.db` | Database file inside the container. |
 | `BARCODE_DIR` | `barcodes` beside the database | Disc Check's film barcode library (`Title (Year) [tmdb-ID].png` plus `.json` per film). |
+| `BARCODE_SCAN_URL` | (empty) | Optional. A webhook that scans for new films and queues them (see Disc Check). Set it to show **Scan for new movies** on Audit, Barcodes. Treat it as a secret if the webhook has no other check. |
 | `LOG_LEVEL` | `INFO` | Logging detail. |
 | `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, the daily Decrypt word and clue, clues for list words without one, the rename check, Grid Trivia questions, the daily status thought. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model. Token use per call shows under Audit, AI Usage. |
@@ -882,6 +900,8 @@ doesn't pick up changes).
 | A temporary game channel isn't made, and the round posts in the usual channel | MCP needs View Channel and Manage Channels on the category. Check the log for `couldn't make a channel`. |
 | A temporary game channel is left behind | MCP deletes it when the round closes. If it was offline at that moment, it closes the round and deletes the channel when it's back. A channel MCP couldn't delete (missing Manage Channels) has to be deleted by hand. |
 | Disc Check says the barcode library is empty | Its page shows how many films MCP found. Each film needs both its `.png` and its `.json` in the folder (`/data/barcodes`, or `BARCODE_DIR`), and the `.json` needs `title` and `tmdbId`. |
+| Audit, Barcodes shows no total or Still to make | Those come from the last scan's `.library-status.json`. Press **Scan for new movies** (or run your scan once). Without `BARCODE_SCAN_URL` the page counts only the barcodes made. |
+| **Scan for new movies** says it didn't finish | The message says why: `couldn't reach n8n` (check the URL from inside the container), `HTTP 404` (the workflow isn't published or the path is wrong), or no answer in 90 seconds. |
 | A right Disc Check guess was refused | A title is matched with one typo per 6 letters (none under 5) and numbers must match. If another film in the library is a closer match, the guess counts for that one instead. Add a spelling to the film's `alternateTitles` in its `.json` to accept it. |
 | A game didn't post today | Check the Days boxes on its page (Glitch Hunt, Recognizer Patrol) or the start or opening day (Energy Surge, Data Heist). |
 | `/rename` says it can't change the nickname | MCP needs Manage Nicknames and its role above the member's roles. Set an audit channel and those renames go to the admins instead. |

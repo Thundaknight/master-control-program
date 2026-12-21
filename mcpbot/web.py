@@ -42,7 +42,7 @@ from . import heist as heist_rules
 from . import surge as surge_rules
 from . import trivia as trivia_rules
 from . import diskcheck as disk_rules
-from . import auditlog, grid, namefilter, posttext, slash, thoughts, webai, webevents, webstats
+from . import auditlog, grid, namefilter, posttext, slash, thoughts, webai, webbarcodes, webevents, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
                      rank_role_name, render_welcome)
 from .cogs.decrypt import round_embed
@@ -94,7 +94,7 @@ TABS = (("dashboard", "Dashboard"), ("stats", "Overview"), ("stats_messages", "M
         ("ranks", "Ranks"), ("members", "Members"), ("activity", "Energy"),
         ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("glitch", "Glitch Hunt"), ("surge", "Energy Surge"),
         ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("diskcheck", "Disc Check"), ("welcome", "Welcome"), ("status", "Bot status"), ("rewards", "Rewards"),
-        ("commands", "Commands"), ("settings", "General"), ("audit", "Logs"), ("audit_ai", "AI Usage"),
+        ("commands", "Commands"), ("settings", "General"), ("audit", "Logs"), ("audit_ai", "AI Usage"), ("audit_barcodes", "Barcodes"),
         ("events_calendar", "Calendar"), ("events", "Events"), ("events_games", "Games"),
         ("events_settings", "Settings"))
 # The top bar: (key, label, pages under it). A group's link opens its first page, which shows a sub tab bar.
@@ -105,7 +105,7 @@ NAV = (("dashboard", "Dashboard", ()),
                                                                      "diskcheck")),
        ("events", "Events", ("events_calendar", "events", "events_games", "events_settings")),
        ("config", "Settings", ("ranks", "activity", "telemetry", "welcome", "status", "rewards", "commands", "settings")),
-       ("audit", "Audit", ("audit", "audit_ai")))
+       ("audit", "Audit", ("audit", "audit_ai", "audit_barcodes")))
 
 
 @dataclass
@@ -1528,6 +1528,7 @@ class WebApp:
             web.post("/s/{sid}/events/game", self.events_game),
             web.post("/s/{sid}/events/posttext", self.events_posttext),
             web.post("/s/{sid}/events/posttext/preview", self.events_posttext_preview),
+            web.post("/s/{sid}/barcodes/scan", self.barcode_scan),
         ])
         self.runner: Optional[web.AppRunner] = None
 
@@ -1732,7 +1733,7 @@ class WebApp:
                 since = date.fromisoformat(first[:10])
                 sub = (f'<div class="subrow">{sub}'
                        + qtip(f"Stats counted since {since:%b} {since.day}, {since.year}.", down=True) + "</div>")
-        bare = name.startswith(("stats", "events")) or name == "audit_ai"    # these pages carry their own headings
+        bare = name.startswith(("stats", "events")) or name in ("audit_ai", "audit_barcodes")    # these pages carry their own headings
         parts = [] if name == "dashboard" else [sub] if bare else [sub + "<h1>{title}</h1>"]
         if request.query.get("msg"):
             parts.append(f'<div class="box">{e(request.query["msg"])}</div>')
@@ -2497,7 +2498,8 @@ class WebApp:
                          ("closed" if r["closed"] else f"open until {clock(r['closes_at'])}", r["closed"])])
         status = (f"<p><b>{len(library):,}</b> film{'s' if len(library) != 1 else ''} in the barcode library"
                   + (f", {skipped} skipped" if skipped else "") + f". <b>{fresh:,}</b> haven't had a round yet; once "
-                  "every film has had one, they come round again in a new random order.</p>")
+                  "every film has had one, they come round again in a new random order. "
+                  f'<a href="/s/{server.id}/audit_barcodes">Barcode progress and new film scans</a> are under Audit.</p>')
         if not library:
             status = ("<p class='bad'>The barcode library is empty. Disc Check reads <code>Title (Year) [tmdb-ID].png"
                       "</code> files and the <code>.json</code> beside each from the <code>barcodes</code> folder "
@@ -2945,6 +2947,11 @@ class WebApp:
 
     async def tab_audit_ai(self, server, member, csrf, request) -> str:
         return await webai.render(self.bot, server, request)
+
+    async def tab_audit_barcodes(self, server, member, csrf, request) -> str:
+        return await webbarcodes.render(self, server, csrf, request)
+
+    async def barcode_scan(self, request): return await webbarcodes.scan(self, request)
 
     async def tab_audit(self, server, member, csrf, request):
         try:
