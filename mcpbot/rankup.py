@@ -1,6 +1,6 @@
 """The rank upgrade post: the line MCP posts when a member climbs a rank. Pure rules only (no Discord calls).
 
-Thunder (2026-12-18) found "Program upgrade complete: @x is now a **Rank**." too repetitive. Gemini now writes a
+The old fixed line "Program upgrade complete: @x is now a **Rank**." was too repetitive. Gemini now writes a
 fresh, excited line for each upgrade when **Gemini rank-up lines** is on; when it's off, not set up or its answer
 isn't usable, a line is picked from the built-in list below.
 

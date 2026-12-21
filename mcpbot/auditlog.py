@@ -1,7 +1,7 @@
 """Audit log tags and how long each kind of entry is kept. No Discord calls.
 
 Every entry gets one tag from its action text when it's written (`tag_for`). The tag decides how long the entry
-is kept (Thunder, 2026-12-18: 90 days for general changes, 180 for admin ones). Entries are pruned once a day.
+is kept (90 days for general changes, 180 for admin ones). Entries are pruned once a day.
 """
 from __future__ import annotations
 

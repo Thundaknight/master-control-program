@@ -17,4 +17,6 @@
   the same change.
 - After any change, add a dated entry at the top of `BOT_GUIDE.md`'s Changelog and update the sections
   it affects (setup, environment variables, troubleshooting).
+- Comments say why, not what the code already says. Don't tag comments or docstrings with who asked or when
+  (no "(Thunder, date)"); that goes in the changelog. Existing migration notes in `db.py` keep theirs.
 - Run tests with `python -m pytest -q` (install `requirements-dev.txt` first).

@@ -10,7 +10,7 @@ generic private reply; three blocked tries in 24 hours lock /rename for that mem
 Members who can change their own nickname can still do that; it ends the rename (logged as "changed").
 
 Name changes MCP can't make itself (the member's roles are above MCP's, MCP lacks Manage Nicknames, or Discord
-refuses) go to the admins instead (Thunder, 2026-12-18): MCP posts the request in the audit channel, pinging the
+refuses) go to the admins instead: MCP posts the request in the audit channel, pinging the
 MCP admin role and the Administrator roles, with Complete and Cancel buttons. The admin changes the nickname by
 hand and presses Complete; only then are the Cipher Shards charged and the rename started. Undos and the name
 restore when a rename ends work the same way. With no audit channel set, MCP refuses as before.

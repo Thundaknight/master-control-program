@@ -1,6 +1,6 @@
 """Slash commands that admins can turn off (Settings > Commands). No Discord calls.
 
-Thunder (2026-12-18): every slash command is listed with what it does and an on/off switch. A command that is off
+Every slash command is listed with what it does and an on/off switch. A command that is off
 is taken out of Discord's / menu for the server, not just refused. MCP registers its commands per server (guild
 commands) so each server can have its own list: `filter_payload` drops the commands that are off from the payload
 the bot sends to Discord, and `invoked_name` lets the bot refuse one that an out-of-date Discord app still shows.

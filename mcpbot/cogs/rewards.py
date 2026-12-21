@@ -13,7 +13,7 @@ mutes too. Shield blocks new renames and mutes on its owner for shield_days. Gif
 member, up to gift_daily_max a day per giver. Decrypt hint sells the next hint of today's round early, privately
 (the Decrypt cog does the work; bought hints don't lower the winner's reward).
 
-Custom rewards (Thunder, 2026-12-18) are made on the admin page with their own button text, description, cost and
+Custom rewards are made on the admin page with their own button text, description, cost and
 on/off switch. MCP can't carry them out, so buying one posts a request in the audit channel, pinging the admins,
 with Complete and Cancel (like name change requests). The Cipher Shards are only taken when an admin presses
 Complete. A member can have one open request per custom reward. With no audit channel set they can't be bought.

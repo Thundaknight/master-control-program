@@ -1,5 +1,4 @@
-"""Audit > Barcodes on the admin page: how far the Disc Check barcode library has got, and a Scan button
-(Thunder, 2026-12-21).
+"""Audit > Barcodes on the admin page: how far the Disc Check barcode library has got, and a Scan button.
 
 The counts come from the library folder (see barcodes.py). The Scan button asks the n8n scan workflow at
 BARCODE_SCAN_URL to compare Radarr with the folder; films new since its last scan are queued, and the nightly

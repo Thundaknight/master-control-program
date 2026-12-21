@@ -295,7 +295,7 @@ def test_admin_actions_and_edit_moves_date():
 
 
 def test_poll_multiple_picks_counts_voters_once():
-    """Thunder (2026-12-21): with Allow multiple selections on, the Discord poll lets members pick several games;
+    """With Allow multiple selections on, the Discord poll lets members pick several games;
     the most-voted game still wins and the winner post counts people, not votes."""
     async def go():
         bot, guild, cog, plan, voice = await setup_guild()
@@ -426,7 +426,7 @@ def test_events_tab_create_render_and_save():
     run(go())
 
 
-# ---- signup start time and post text before an event exists (Thunder, 2026-12-18) ---------------------------------
+# ---- signup start time and post text before an event exists ---------------------------------
 def test_signup_opens_rules():
     assert rules.signup_opens(START, 0, "days") is None
     assert rules.signup_opens(START, 2, "days") == START - timedelta(days=2)
@@ -489,7 +489,7 @@ def test_new_event_saves_post_text_and_signup_time():
     run(go())
 
 
-# ---- hours or minutes for suggestions close and poll ends (Thunder, 2026-12-18) -----------------------------------
+# ---- hours or minutes for suggestions close and poll ends -----------------------------------
 def test_suggestions_and_poll_in_minutes():
     ev = {"suggest_close_hours": 90, "suggest_close_unit": "minutes", "poll_end_hours": 15, "poll_end_unit": "minutes"}
     assert rules.event_suggestions_close(ev, START) == START - timedelta(minutes=90)
@@ -514,7 +514,7 @@ def test_suggestions_and_poll_in_minutes():
     run(go())
 
 
-# ---- remembered games: at most half the poll, 2 recent winners then random (Thunder, 2026-12-18) ---------------
+# ---- remembered games: at most half the poll, 2 recent winners then random ---------------
 def test_remembered_games_take_at_most_half():
     import random
     games = [{"game_key": f"g{i}", "name": f"Game {i}", "plays": 3, "last_played": f"2026-11-{10 + i:02d}"}

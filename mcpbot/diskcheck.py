@@ -8,10 +8,10 @@ lowest score (a tie goes to whoever locked in first): 1st, 2nd and 3rd get the m
 everyone else who got it the last amount. Shards are times the rank multiplier, like Decrypt the Grid.
 
 A member's score is their guesses, but each guess made once hints are out counts as more than one: by default 2 after
-hint 1, 3 after hint 2, 4 after hint 3 and 8 after hint 4, so waiting for the hints doesn't win (Thunder, 2026-12-21).
+hint 1, 3 after hint 2, 4 after hint 3 and 8 after hint 4, so waiting for the hints doesn't win.
 
 The library is a folder of `Title (Year) [tmdb-ID].png` files, each with a `.json` beside it (title, year, alternate
-titles, genres, studio, rating, runtime, series). Thunder, 2026-12-19.
+titles, genres, studio, rating, runtime, series).
 """
 from __future__ import annotations
 
@@ -31,9 +31,9 @@ DEFAULT_SLOTS = "4@19:00"               # Fridays at 7 PM Pacific
 DEFAULT_HOURS = 12
 HINT_SHARES = (2, 4, 6, 10)            # hours into a 12-hour round, like Decrypt; scaled to the round's length
 HINT_NAMES = ("runtime and rating", "a main actor", "studio or series", "the title with letters blanked")
-HINT_MODES = ("spread", "fixed")       # spread over the round, or the admin's own times (Thunder, 2026-12-20)
+HINT_MODES = ("spread", "fixed")       # spread over the round, or the admin's own times
 DEFAULT_HINT_TIMES = "120,240,360,600"  # minutes after the start, for the "fixed" mode
-DEFAULT_WEIGHTS = "2,3,4,8"            # what one guess counts as once hint 1, 2, 3, 4 is out (Thunder, 2026-12-21)
+DEFAULT_WEIGHTS = "2,3,4,8"            # what one guess counts as once hint 1, 2, 3, 4 is out
 MAX_WEIGHT = 20
 GUESS_COOLDOWN = 15                    # seconds between one member's guesses
 SLOT_GRACE = timedelta(minutes=30)     # a start time missed by more than this (bot down) waits for the next one
@@ -309,7 +309,7 @@ def title_pattern(title: str) -> str:
 
 
 def hint_text(film: Film, n: int) -> str:
-    """Hint n (1 to 4). The year and genres are on the round post itself (Thunder, 2026-12-20)."""
+    """Hint n (1 to 4). The year and genres are on the round post itself."""
     if n == 1:
         parts = [f"{film.runtime} min" if film.runtime else None, film.certification]
         return " · ".join(p for p in parts if p) or "No runtime or rating on file"

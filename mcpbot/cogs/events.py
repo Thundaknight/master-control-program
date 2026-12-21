@@ -1,4 +1,4 @@
-"""The event planner (Thunder, 2026-12-18): MCP runs a server event from signup to start.
+"""The event planner: MCP runs a server event from signup to start.
 
 Each event is set up on the admin page. MCP works on one date at a time. When a date is set up it creates the
 Discord scheduled event in the event's voice channel, then posts the signup (and, with a poll, the game
