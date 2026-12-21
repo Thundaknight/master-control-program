@@ -2226,6 +2226,82 @@ class Database:
             "WHERE server_id = ? AND day >= ? AND day <= ? GROUP BY user_id", (server_id, first_day, last_day))
         return {r["user_id"]: r["energy"] for r in rows}
 
+    async def game_rows(self, server_id: int, first_day: str, last_day: str) -> dict[str, list[aiosqlite.Row]]:
+        """Raw rows for Stats > Games (gamestats.plays_from), per game, for rounds on Pacific days first_day to
+        last_day. Weekly Data Heists count when their week's Monday is in the range. Reads only what the games
+        already keep."""
+        span = (server_id, first_day, last_day)
+        decrypt = await self._all(
+            "WITH p AS (SELECT round_id, user_id FROM word_guesses "
+            "  UNION SELECT id, winner_id FROM word_rounds WHERE winner_id IS NOT NULL "
+            "  UNION SELECT round_id, user_id FROM word_solves) "
+            "SELECT r.id AS round_id, r.day, r.slot, r.word, r.closed, r.started_at, p.user_id, "
+            "  COALESCE(g.guesses, CASE WHEN r.winner_id = p.user_id THEN r.winner_guesses END, s.guesses) AS guesses, "
+            "  COALESCE(r.winner_id = p.user_id, 0) AS won, "
+            "  (COALESCE(r.winner_id = p.user_id, 0) OR s.user_id IS NOT NULL) AS solved, "
+            "  CASE WHEN r.winner_id = p.user_id THEN r.solved_at ELSE s.solved_at END AS solved_at "
+            "FROM p JOIN word_rounds r ON r.id = p.round_id "
+            "LEFT JOIN word_guesses g ON g.round_id = p.round_id AND g.user_id = p.user_id "
+            "LEFT JOIN word_solves s ON s.round_id = p.round_id AND s.user_id = p.user_id "
+            "WHERE r.server_id = ? AND r.day >= ? AND r.day <= ?", span)
+        diskcheck = await self._all(
+            "SELECT r.id AS round_id, r.day, r.slot, r.title, r.year, r.closed, r.started_at, g.user_id, g.guesses, "
+            "g.solved_at, g.place FROM diskcheck_guesses g JOIN diskcheck_rounds r ON r.id = g.round_id "
+            "WHERE r.server_id = ? AND r.day >= ? AND r.day <= ?", span)
+        recognizer = await self._all(
+            "SELECT r.id AS round_id, r.day, r.started_at, r.first_id, g.user_id, g.correct, g.created_at "
+            "FROM recognizer_guesses g JOIN recognizer_rounds r ON r.id = g.round_id "
+            "WHERE r.server_id = ? AND r.day >= ? AND r.day <= ?", span)
+        trivia = await self._all(
+            "SELECT r.id AS round_id, r.day, a.user_id, json_array_length(r.questions) AS questions, "
+            "  SUM(a.choice IS NOT NULL AND a.choice >= 0) AS answered, SUM(a.correct) AS right, "
+            "  AVG(CASE WHEN a.choice >= 0 THEN (julianday(a.answered_at) - julianday(a.shown_at)) * 86400 END) "
+            "    AS answer_seconds "
+            "FROM trivia_answers a JOIN trivia_rounds r ON r.id = a.round_id "
+            "WHERE r.server_id = ? AND r.day >= ? AND r.day <= ? GROUP BY r.id, a.user_id", span)
+        glitch = await self._all(
+            "SELECT id, day, winner_id, reward, posted_at, caught_at FROM glitches "
+            "WHERE server_id = ? AND day >= ? AND day <= ? AND winner_id IS NOT NULL", span)
+        heist = await self._all(
+            "SELECT s.heist_id, h.week, h.status, s.user_id, s.amount, s.payout FROM heist_stakes s "
+            "JOIN heists h ON h.id = s.heist_id WHERE h.server_id = ? AND h.week >= ? AND h.week <= ? AND s.amount > 0",
+            span)
+        return {"decrypt": decrypt, "diskcheck": diskcheck, "recognizer": recognizer, "trivia": trivia,
+                "glitch": glitch, "heist": heist}
+
+    async def game_rounds_held(self, server_id: int, first_day: str, last_day: str) -> dict[str, int]:
+        """How many rounds each game ran in the range, played or not (glitches: posted ones)."""
+        out = {}
+        for game, table, extra in (("decrypt", "word_rounds", ""), ("diskcheck", "diskcheck_rounds", ""),
+                                   ("recognizer", "recognizer_rounds", ""), ("trivia", "trivia_rounds", ""),
+                                   ("glitch", "glitches", " AND posted_at IS NOT NULL")):
+            row = await self._one(f"SELECT COUNT(*) AS n FROM {table} WHERE server_id = ? AND day >= ? AND day <= ?{extra}",
+                                  (server_id, first_day, last_day))
+            out[game] = row["n"]
+        row = await self._one("SELECT COUNT(*) AS n FROM heists WHERE server_id = ? AND week >= ? AND week <= ? "
+                              "AND status != 'open'", (server_id, first_day, last_day))
+        out["heist"] = row["n"]
+        return out
+
+    async def weekly_games(self, server_id: int, first_day: str, last_day: str) -> list[aiosqlite.Row]:
+        """Data Heists and Energy Surges whose week starts in the range, newest first, one shape for both."""
+        return await self._all(
+            "SELECT 'heist' AS game, week, status, "
+            "  (SELECT COUNT(*) FROM heist_stakes s WHERE s.heist_id = h.id AND s.amount > 0) AS people, "
+            "  (SELECT COALESCE(SUM(amount),0) FROM heist_stakes s WHERE s.heist_id = h.id) AS staked, "
+            "  payout_total AS paid, chance, roll, NULL AS kind, NULL AS target "
+            "FROM heists h WHERE server_id = ? AND week >= ? AND week <= ? "
+            "UNION ALL SELECT 'surge', week, CASE WHEN hit_at IS NOT NULL THEN 'hit' WHEN closed THEN 'missed' "
+            "  ELSE 'open' END, paid_count, NULL, paid_count * COALESCE(paid_reward, payout), NULL, NULL, kind, target "
+            "FROM surges WHERE server_id = ? AND week >= ? AND week <= ? ORDER BY week DESC",
+            (server_id, first_day, last_day, server_id, first_day, last_day))
+
+    async def shard_ledger_between(self, server_id: int, start_iso: str, end_iso: str) -> list[aiosqlite.Row]:
+        """Shard ledger rows (user_id, amount, reason) made between two UTC times."""
+        return await self._all(
+            "SELECT user_id, amount, reason FROM shard_ledger WHERE server_id = ? AND created_at >= ? AND created_at < ?",
+            (server_id, start_iso, end_iso))
+
     async def activity_totals(self, server_id: int, first_day: str, last_day: str) -> dict[str, int]:
         row = await self._one(
             "SELECT COALESCE(SUM(messages),0) AS messages, COALESCE(SUM(media),0) AS media, "

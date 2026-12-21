@@ -91,7 +91,7 @@ RANK_RAMP = (
 )
 TABS = (("dashboard", "Dashboard"), ("stats", "Overview"), ("stats_messages", "Messages"), ("stats_voice", "Voice"),
         ("stats_media", "Media"), ("stats_emoji", "Emoji"), ("stats_channels", "Channels"), ("stats_members", "Members"),
-        ("ranks", "Ranks"), ("members", "Members"), ("activity", "Energy"),
+        ("stats_games", "Games"), ("ranks", "Ranks"), ("members", "Members"), ("activity", "Energy"),
         ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("glitch", "Glitch Hunt"), ("surge", "Energy Surge"),
         ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("diskcheck", "Disc Check"), ("welcome", "Welcome"), ("status", "Bot status"), ("rewards", "Rewards"),
         ("commands", "Commands"), ("settings", "General"), ("audit", "Logs"), ("audit_ai", "AI Usage"),
@@ -100,7 +100,7 @@ TABS = (("dashboard", "Dashboard"), ("stats", "Overview"), ("stats_messages", "M
 # The top bar: (key, label, pages under it). A group's link opens its first page, which shows a sub tab bar.
 NAV = (("dashboard", "Dashboard", ()),
        ("stats", "Stats", ("stats", "stats_messages", "stats_voice", "stats_media", "stats_emoji", "stats_channels",
-                           "stats_members")),
+                           "stats_members", "stats_games")),
        ("members", "Members", ()), ("games", "Games", ("game", "glitch", "surge", "heist", "recognizer", "trivia",
                                                                      "diskcheck")),
        ("events", "Events", ("events_calendar", "events", "events_games", "events_settings")),
@@ -2041,6 +2041,9 @@ class WebApp:
 
     async def tab_stats_members(self, server, member, csrf, request) -> str:
         return await webstats.render(self.bot, server, "members", request)
+
+    async def tab_stats_games(self, server, member, csrf, request) -> str:
+        return await webstats.render(self.bot, server, "games", request)
 
     async def tab_ranks(self, server, member, csrf, request) -> tuple[str, str]:
         db = self.bot.db
