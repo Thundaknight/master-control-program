@@ -5,10 +5,15 @@ from types import SimpleNamespace
 import discord
 
 from mcpbot import web
+from mcpbot.cogs import decrypt as decrypt_cog
 from mcpbot.cogs import gamechannel
+from mcpbot.cogs import glitch as glitch_cog
+from mcpbot.cogs import heist as heist_cog
 from mcpbot.cogs import recognizer as recognizer_cog
+from mcpbot.cogs import surge as surge_cog
 from mcpbot.cogs import trivia as trivia_cog
 from tests.fakes import run
+from tests.test_decrypt import interaction
 from tests.test_games import QuizChannel, local, setup
 from tests.test_trivia import ai_reply, press
 
@@ -31,12 +36,12 @@ class RoundChannel(QuizChannel):
         self.gone = True
 
 
-async def temp_setup(game, fail=False):
+async def temp_setup(game, fail=False, enabled=None):
     bot, guild, games = await setup(QuizChannel)
     db = bot.db
     guild.add_channel(Category(90))
     news = guild.add_channel(QuizChannel(80, "announcements"))
-    await db.set_setting(guild.id, f"{game}_enabled", 1)
+    await db.set_setting(guild.id, enabled or f"{game}_enabled", 1)
     await db.set_setting(guild.id, f"{game}_category_id", 90)
     await db.set_setting(guild.id, f"{game}_announce_channel_id", 80)
     made = []
@@ -197,4 +202,144 @@ def test_sweep_only_touches_finished_temporary_rounds():
             pass
         assert await db.closed_temp_rounds("diskcheck_rounds", guild.id) == []
         await bot.db.close()
+    run(go())
+
+
+# ---- the games that got temporary channels on 2026-12-21 ----------------------------------------------------
+def test_every_game_has_the_two_settings_and_they_start_off():
+    async def go():
+        bot, guild, games = await setup(QuizChannel)
+        settings = await bot.db.get_settings(guild.id)
+        for game in ("decrypt", "glitch", "surge", "heist", "trivia", "recognizer", "diskcheck"):
+            assert settings[f"{game}_category_id"] is None
+            assert f"{game}_announce_channel_id" in settings
+            section = "game" if game == "decrypt" else game
+            keys = [k for k, *_ in web.SECTIONS[section]]
+            assert f"{game}_category_id" in keys and f"{game}_announce_channel_id" in keys, game
+        await bot.db.close()
+    run(go())
+
+
+def test_decrypt_round_gets_its_own_channel_deleted_at_the_next_round():
+    async def go():
+        bot, guild, games, news, made = await temp_setup("decrypt", enabled="game_enabled")
+        db = bot.db
+        await db.set_setting(guild.id, "decrypt_ai", 0)
+        await db.set_setting(guild.id, "decrypt_results", 1)
+        await db.set_setting(guild.id, "streak_enabled", 0)
+        await db.seed_words(guild.id, [("CIPHER", "Scrambles a message")])
+        game = decrypt_cog.Decrypt(bot)
+        said = await game.start_round(guild, today=datetime(2026, 12, 11).date())
+        assert "its own channel #decrypt-the-grid" in said
+        rnd = (await db.open_rounds())[0]
+        assert made[0].category_id == 90 and rnd["channel_id"] == made[0].id and rnd["temp_channel"] == 1
+        assert rnd["message_id"] in made[0].messages and not games.messages
+
+        player = guild.add_member(7, roles=[guild.get_role(1001)])
+        await db.ensure_member(guild.id, 7)
+        await game.handle_guess(interaction(guild, player), rnd["id"], "cipher")
+        assert news.sent[-1].title and "decrypted" in news.sent[-1].title.lower()     # winner post: announcements
+
+        await game.start_round(guild, today=datetime(2026, 12, 12).date())
+        assert made[0].gone and len(made) == 2 and not made[1].gone
+        old = await db.get_round(rnd["id"])
+        assert old["closed"] == 1 and old["message_id"] is None
+        assert any("results" in (getattr(m, "title", "") or "").lower() for m in news.sent)   # results outlive it
+        assert not games.messages
+        await db.close()
+    run(go())
+
+
+def test_decrypt_without_a_category_still_uses_the_game_channel():
+    async def go():
+        bot, guild, games = await setup(QuizChannel)
+        db = bot.db
+        await db.set_setting(guild.id, "game_enabled", 1)
+        await db.set_setting(guild.id, "decrypt_ai", 0)
+        await db.seed_words(guild.id, [("CIPHER", "Scrambles a message")])
+        game = decrypt_cog.Decrypt(bot)
+        assert (await game.start_round(guild, today=datetime(2026, 12, 11).date())) == \
+            "Round started in #games with a word from the list."
+        rnd = (await db.open_rounds())[0]
+        assert rnd["channel_id"] == games.id and rnd["temp_channel"] == 0
+        await db.close()
+    run(go())
+
+
+def test_heist_vault_gets_its_own_channel_for_the_week():
+    async def go():
+        bot, guild, games, news, made = await temp_setup("heist")
+        db = bot.db
+        cog = heist_cog.DataHeist(bot)
+        await cog.tick(guild, now=local(2026, 12, 14, 9, 5).astimezone(timezone.utc))
+        row = await db.heist_for_week(guild.id, "2026-12-14")
+        assert made[0].name == "data-heist" and row["channel_id"] == made[0].id and row["temp_channel"] == 1
+        assert row["message_id"] in made[0].messages and not games.messages
+        guild.add_member(7)
+        await db.change_shards(guild.id, 7, 40, "test")
+        await db.add_stake(guild.id, row["id"], 7, 20, 50)
+        await cog.tick(guild, now=local(2026, 12, 18, 18, 1).astimezone(timezone.utc),
+                       rng=SimpleNamespace(randint=lambda lo, hi: 1))
+        assert made[0].gone and "cracked" in news.sent[-1].title and not games.messages
+        await db.close()
+    run(go())
+
+
+def test_empty_heist_still_reports_before_its_channel_goes():
+    async def go():
+        bot, guild, games, news, made = await temp_setup("heist")
+        cog = heist_cog.DataHeist(bot)
+        await cog.tick(guild, now=local(2026, 12, 14, 9, 5).astimezone(timezone.utc))
+        await cog.tick(guild, now=local(2026, 12, 18, 18, 1).astimezone(timezone.utc))
+        assert made[0].gone and "closed" in news.sent[-1].title
+        await bot.db.close()
+    run(go())
+
+
+def test_surge_gets_its_own_channel_for_its_seven_days():
+    async def go():
+        bot, guild, games, news, made = await temp_setup("surge")
+        db = bot.db
+        await db.set_setting(guild.id, "surge_kind", "messages")
+        await db.set_setting(guild.id, "surge_messages", 10)
+        cog = surge_cog.EnergySurge(bot)
+        await cog.tick(guild, now=local(2026, 12, 14, 9, 5).astimezone(timezone.utc))
+        row = await db.surge_for_week(guild.id, "2026-12-14")
+        assert made[0].name == "energy-surge" and row["channel_id"] == made[0].id and row["temp_channel"] == 1
+        guild.add_member(7)
+        await db.add_activity(guild.id, 7, 60, "2026-12-15", messages=12, energy=36)
+        await cog.tick(guild, now=local(2026, 12, 16, 12).astimezone(timezone.utc))
+        assert any(getattr(m, "title", "") == "⚡ Surge goal reached!" for m in made[0].sent)   # in its channel
+        assert not made[0].gone
+        await cog.tick(guild, now=local(2026, 12, 21, 0, 5).astimezone(timezone.utc))
+        assert made[0].gone and "complete" in news.sent[-1].title and not games.messages
+        assert (await db.get_member(guild.id, 7))["cipher_shards"] == 10
+        await db.close()
+    run(go())
+
+
+def test_glitch_gets_its_own_channel_until_it_ends():
+    async def go():
+        bot, guild, games, news, made = await temp_setup("glitch")
+        db = bot.db
+        hunt = glitch_cog.GlitchHunt(bot)
+        said = await hunt.run_now(guild)
+        assert "#glitch-hunt" in said and made[0].category_id == 90
+        row = (await db.recent_glitches(guild.id, 1))[0]
+        assert row["channel_id"] == made[0].id and row["temp_channel"] == 1 and not games.messages
+        posted = datetime.fromisoformat(row["posted_at"])
+        await hunt.capture(interaction(guild, guild.add_member(7), row["message_id"]), now=posted)
+        assert "captured" in news.sent[-1].title and "<@7>" in news.sent[-1].description
+        assert not made[0].gone                         # the winner can still read their private reply
+        await hunt.tick(guild, now=posted + timedelta(minutes=1))
+        assert made[0].gone
+
+        # One that fades: its channel goes too, without an announcement.
+        before = len(news.sent)
+        await hunt.run_now(guild)
+        row = (await db.recent_glitches(guild.id, 1))[0]
+        await hunt.tick(guild, now=datetime.fromisoformat(row["expires_at"]) + timedelta(minutes=1))
+        await hunt.tick(guild, now=datetime.fromisoformat(row["expires_at"]) + timedelta(minutes=2))
+        assert made[1].gone and len(news.sent) == before
+        await db.close()
     run(go())

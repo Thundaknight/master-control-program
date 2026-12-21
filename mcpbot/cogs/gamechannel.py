@@ -1,6 +1,8 @@
 """Temporary game channels: a channel MCP makes for one round of a game and deletes when the round is over.
 
-A game uses one when its category setting (`<game>_category_id`) is set. The channel is made in that category with no
+Every game can use one (Thunder, 2026-12-21): Decrypt the Grid, Grid Trivia, Recognizer Patrol and Disc Check for a
+round, Glitch Hunt for one glitch (until it's captured or fades), Energy Surge for its seven days and Data Heist while
+the vault is open. A game uses one when its category setting (`<game>_category_id`) is set. The channel is made in that category with no
 permission overrides of its own, so Discord keeps it synced to the category's permissions. When the round ends, the
 game posts its result in the announcement channel (`<game>_announce_channel_id`, else the game channel) and then calls
 `remove`. MCP needs Manage Channels in the category. If it can't make the channel, the game posts in its usual channel.
@@ -24,9 +26,13 @@ def category_of(guild, settings, game: str):
     return channel if channel is not None and channel.type == discord.ChannelType.category else None
 
 
-async def open_channel(guild, settings, game: str, name: str) -> tuple[Optional[object], bool]:
+_USUAL = object()
+
+
+async def open_channel(guild, settings, game: str, name: str, fallback=_USUAL) -> tuple[Optional[object], bool]:
     """Where a new round of `game` posts: (channel, True) for a fresh temporary channel, else the game's usual
-    channel and False. (None, False) when there's nowhere to post."""
+    channel and False. (None, False) when there's nowhere to post. `fallback` is that usual channel for a game
+    without a `<game>_channel_id` setting (Decrypt uses the game channel, Glitch Hunt a random one of its list)."""
     category = category_of(guild, settings, game)
     if category is not None:
         try:
@@ -34,7 +40,9 @@ async def open_channel(guild, settings, game: str, name: str) -> tuple[Optional[
             return channel, True
         except discord.HTTPException as exc:
             log.warning("%s: couldn't make a channel in %s, using the usual channel: %s", game, category.name, exc)
-    return game_channel(guild, settings, f"{game}_channel_id"), False
+    if fallback is _USUAL:
+        fallback = game_channel(guild, settings, f"{game}_channel_id")
+    return fallback, False
 
 
 def announce_channel(guild, settings, game: str):

@@ -4,7 +4,8 @@ On the opening day and hour (Monday at 9 AM Pacific by default) the vault posts 
 channel (only on that day: turning the game on mid-week waits for the next opening day), with an "Add Ciphers" button. The
 button opens a pop-up for the amount; MCP takes the shards straight away and the post updates. On the crack day and
 hour (Friday at 6 PM by default) MCP rolls: a crack pays every crew member their share, a failure loses the stakes. The result is its own post,
-and the vault's button is greyed out. The button's custom_id is fixed, so it keeps working after a restart. Rules
+and the vault's button is greyed out. With a temporary channel category set (Thunder, 2026-12-21), the vault gets its
+own #data-heist channel for the week: the result posts in the announcement channel and the channel is deleted. The button's custom_id is fixed, so it keeps working after a restart. Rules
 live in ../heist.py.
 """
 from __future__ import annotations
@@ -21,7 +22,7 @@ from .. import grid
 from .. import heist as rules
 from ..common import NO_PINGS, post_embed
 from .. import surge as surge_rules
-from .surge import game_channel
+from . import gamechannel
 
 log = logging.getLogger("mcp")
 
@@ -170,6 +171,7 @@ class DataHeist(commands.Cog):
         for row in await db.open_heists(guild.id):
             if now >= crack_time(row, settings):
                 await self.crack(guild, row, rng)
+        await gamechannel.sweep(guild, db, "heists", "Data Heist")
         start = current_open(settings, now)
         # Only on the opening day itself (later that day if MCP was offline at the hour). Turning the game on
         # mid-week waits for the next opening day; the admin page's "Open this week's vault now" still opens one early.
@@ -191,20 +193,29 @@ class DataHeist(commands.Cog):
 
     async def open_vault(self, guild: discord.Guild, settings, monday: date) -> str:
         db = self.bot.db
-        channel = game_channel(guild, settings, "heist_channel_id")
-        if channel is None:
+        if gamechannel.category_of(guild, settings, "heist") is None \
+                and gamechannel.game_channel(guild, settings, "heist_channel_id") is None:
             return "Data Heist has no channel. Pick one on the admin page, or set the game channel."
         last = await db.last_heist_before(guild.id, monday.isoformat())
         carry = (last["carry_out"] or 0) if last is not None else 0
+        if await db.heist_for_week(guild.id, monday.isoformat()) is not None:
+            return "This week's vault is already open."
+        channel, temp = await gamechannel.open_channel(guild, settings, "heist", "data-heist")
+        if channel is None:
+            return "Data Heist couldn't make its channel and has no other channel to post in."
         heist_id = await db.create_heist(guild.id, monday.isoformat(), settings["heist_seed"], carry)
         if heist_id is None:
+            if temp:
+                await gamechannel.remove(guild, channel.id, "Data Heist")
             return "This week's vault is already open."
-        await db.update_heist(heist_id, crack_at=planned_crack(monday, settings).astimezone(timezone.utc)
+        await db.update_heist(heist_id, channel_id=channel.id, temp_channel=int(temp),
+                              crack_at=planned_crack(monday, settings).astimezone(timezone.utc)
                               .isoformat(timespec="seconds"))
         row = await db.get_heist(heist_id)
         message = await channel.send(embed=vault_embed(row, {}, settings), view=self.view, allowed_mentions=NO_PINGS)
-        await db.update_heist(heist_id, channel_id=channel.id, message_id=message.id)
-        return f"Data Heist vault opened in #{channel.name}."
+        await db.update_heist(heist_id, message_id=message.id)
+        where = f"its own channel #{channel.name}" if temp else f"#{channel.name}"
+        return f"Data Heist vault opened in {where}."
 
     async def crack(self, guild: discord.Guild, row, rng: Optional[random.Random] = None) -> Optional[str]:
         """Roll for the vault, pay out or not, and post the result. Returns the new status."""
@@ -237,6 +248,16 @@ class DataHeist(commands.Cog):
                 await db.update_heist(row["id"], chance=pct, roll=value, payout_total=0,
                                       carry_out=rules.carry_after_fail(vault, settings["heist_on_fail"]))
         row = await db.get_heist(row["id"])
+        if row["temp_channel"]:
+            # The vault's channel goes now, so the result (empty vaults too) goes to the announcement channel.
+            channel = gamechannel.announce_channel(guild, settings, "heist")
+            if channel is not None:
+                try:
+                    await channel.send(embed=vault_embed(row, stakes, settings, payouts), allowed_mentions=NO_PINGS)
+                except discord.HTTPException as exc:
+                    log.warning("Data Heist: couldn't post the result: %s", exc)
+            await gamechannel.remove(guild, row["channel_id"], "Data Heist")
+            return status
         channel = guild.get_channel(row["channel_id"]) if row["channel_id"] else None
         if channel is not None and row["message_id"]:
             try:

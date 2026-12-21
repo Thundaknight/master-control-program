@@ -3,7 +3,10 @@
 A day's glitch times are drawn when the day starts (or when the bot first runs that day) and kept in the database.
 At its time a glitch posts as an embed with a Capture button in a random channel from the admin's list (or the game
 channel). The first press wins its Cipher Shards; the post then shows who caught it. A glitch nobody catches fades
-after a few minutes. The button's custom_id is fixed, so it keeps working after a restart. Rules live in ../glitch.py.
+after a few minutes. With a temporary channel category set (Thunder, 2026-12-21), each glitch gets its own
+#glitch-hunt channel instead, which lives only while the glitch is up: a capture is announced in the announcement
+channel, and the channel is deleted on the next minute's check after the glitch is captured or fades (so the winner
+still sees their private reply). The button's custom_id is fixed, so it keeps working after a restart. Rules live in ../glitch.py.
 """
 from __future__ import annotations
 
@@ -19,6 +22,7 @@ from .. import glitch as rules
 from .. import grid
 from ..common import NO_PINGS, post_embed
 from ..trivia import parse_days
+from . import gamechannel
 
 log = logging.getLogger("mcp")
 
@@ -104,6 +108,7 @@ class GlitchHunt(commands.Cog):
             await self.draw_day(guild, settings, now, rng)
         await self.post_due(guild, settings, now, rng)
         await self.fade_expired(guild, now)
+        await gamechannel.sweep(guild, self.bot.db, "glitches", "Glitch Hunt")   # channels of glitches that ended
         await self.remove_old(guild, settings, now)
 
     async def run_now(self, guild: discord.Guild) -> str:
@@ -163,13 +168,15 @@ class GlitchHunt(commands.Cog):
             if not settings["glitch_enabled"] or late or row["day"] != grid.local_day(now).isoformat():
                 await db.update_glitch(row["id"], ended=1)       # missed while off or down: skip it
                 continue
-            channel = self.channel_for(guild, settings, flagged, rng)
+            channel, temp = await gamechannel.open_channel(guild, settings, "glitch", "glitch-hunt",
+                                                           fallback=self.channel_for(guild, settings, flagged, rng))
             if channel is None:
                 await db.update_glitch(row["id"], ended=1)
                 log.warning("Glitch Hunt: no channel to post in for %s", guild.id)
                 continue
             expires = now + timedelta(minutes=settings["glitch_minutes"])
-            await db.update_glitch(row["id"], posted_at=iso(now), expires_at=iso(expires), channel_id=channel.id)
+            await db.update_glitch(row["id"], posted_at=iso(now), expires_at=iso(expires), channel_id=channel.id,
+                                   temp_channel=int(temp))
             row = await db.get_glitch(row["id"])
             try:
                 message = await channel.send(embed=glitch_embed(row, now, settings["post_glitch"], settings["glitch_minutes"]),
@@ -177,6 +184,8 @@ class GlitchHunt(commands.Cog):
             except discord.HTTPException as exc:
                 log.warning("Glitch Hunt: couldn't post in #%s: %s", getattr(channel, "name", "?"), exc)
                 await db.update_glitch(row["id"], ended=1)
+                if temp:
+                    await gamechannel.remove(guild, channel.id, "Glitch Hunt")
                 continue
             await db.update_glitch(row["id"], message_id=message.id)
 
@@ -239,6 +248,20 @@ class GlitchHunt(commands.Cog):
         await interaction.response.send_message(
             f"⚡ Captured! You won **{row['reward']}** Cipher Shards. You now have **{balance}**.", ephemeral=True)
         await self.refresh(interaction.guild, row["id"])
+        if row["temp_channel"]:
+            await self.announce_capture(interaction.guild, row["id"])
+
+    async def announce_capture(self, guild: discord.Guild, glitch_id: int) -> None:
+        """A glitch in a temporary channel: its channel is about to go, so the capture posts in the announcement
+        channel. A glitch that fades isn't announced."""
+        settings = await self.bot.db.get_settings(guild.id)
+        channel = gamechannel.announce_channel(guild, settings, "glitch")
+        if channel is None:
+            return
+        try:
+            await channel.send(embed=glitch_embed(await self.bot.db.get_glitch(glitch_id)), allowed_mentions=NO_PINGS)
+        except discord.HTTPException as exc:
+            log.warning("Glitch Hunt: couldn't announce the capture of glitch %s: %s", glitch_id, exc)
 
 
 async def setup(bot):
