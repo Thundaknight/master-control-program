@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import discord
 
 from mcpbot import web
+from mcpbot.cogs import gamechannel
 from mcpbot.cogs import recognizer as recognizer_cog
 from mcpbot.cogs import trivia as trivia_cog
 from tests.fakes import run
@@ -141,3 +142,59 @@ def test_category_setting_only_takes_categories():
         raise AssertionError("a text channel was accepted as a category")
     except ValueError as exc:
         assert "category" in str(exc)
+
+
+def test_a_channel_left_behind_is_deleted_on_the_next_tick(monkeypatch):
+    """If deleting the round channel fails when the round ends, the game's loop keeps trying until it's gone."""
+    async def fake_gemini(prompt, **kw):
+        return ai_reply(7)
+    monkeypatch.setattr(trivia_cog, "gemini_text", fake_gemini)
+
+    async def go():
+        bot, guild, games, news, made = await temp_setup("trivia")
+        cog = trivia_cog.GridTrivia(bot)
+        await cog.tick(guild, now=local(2026, 12, 15, 15, 2).astimezone(timezone.utc))
+        channel = made[0]
+        real_delete, calls = channel.delete, []
+
+        async def flaky_delete(reason=None):
+            calls.append(reason)
+            if len(calls) == 1:
+                raise discord.HTTPException(SimpleNamespace(status=500, reason="Server Error"), "try again")
+            await real_delete(reason)
+        channel.delete = flaky_delete
+
+        await cog.tick(guild, now=local(2026, 12, 16, 0, 2).astimezone(timezone.utc))
+        assert not channel.gone and news.sent[-1].title == "🧠 Grid Trivia results"   # results posted, delete failed
+        await cog.tick(guild, now=local(2026, 12, 16, 0, 3).astimezone(timezone.utc))
+        assert channel.gone and len(calls) == 2
+        await cog.tick(guild, now=local(2026, 12, 16, 0, 4).astimezone(timezone.utc))
+        assert len(calls) == 2                                          # nothing left to sweep
+        await bot.db.close()
+    run(go())
+
+
+def test_remove_fetches_a_channel_the_cache_missed():
+    async def go():
+        bot, guild, games, news, made = await temp_setup("recognizer")
+        stray = RoundChannel(777, "disc-check")
+        stray.guild, stray.gone = guild, False
+        guild.uncached = {777: stray}
+        assert await gamechannel.remove(guild, 777, "Disc Check") and stray.gone
+        assert await gamechannel.remove(guild, 778, "Disc Check")      # already gone counts as removed
+        await bot.db.close()
+    run(go())
+
+
+def test_sweep_only_touches_finished_temporary_rounds():
+    async def go():
+        bot, guild, games, news, made = await temp_setup("trivia")
+        db = bot.db
+        try:
+            await db.closed_temp_rounds("members", guild.id)
+            raise AssertionError("any table name was accepted")
+        except ValueError:
+            pass
+        assert await db.closed_temp_rounds("diskcheck_rounds", guild.id) == []
+        await bot.db.close()
+    run(go())

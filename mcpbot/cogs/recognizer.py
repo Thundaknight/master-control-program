@@ -109,6 +109,10 @@ class RecognizerPatrol(commands.Cog):
     async def tick(self, guild: discord.Guild, now: Optional[datetime] = None) -> None:
         now = now or utcnow()
         db = self.bot.db
+        try:
+            await gamechannel.sweep(guild, db, "recognizer_rounds", "Recognizer Patrol")
+        except Exception:
+            log.exception("Recognizer Patrol: couldn't clear old round channels in %s", guild.id)
         for row in await db.open_quizzes():
             if row["server_id"] == guild.id and now >= datetime.fromisoformat(row["closes_at"]):
                 await self.reveal(guild, row)

@@ -8,6 +8,12 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-21, leftover game channels are cleaned up:** if a Grid Trivia, Recognizer Patrol or Disc Check
+  round ends but its temporary channel isn't deleted (Discord refuses or errors, the bot restarts at the wrong
+  moment, or the channel isn't in MCP's cache), the game's loop now tries again every tick (every minute, every
+  5 minutes for Recognizer Patrol) until the channel is gone. Deleting also asks Discord for a channel the cache
+  missed. Each deleted round channel is logged. Data Heist and the other games don't make temporary channels.
+  No schema change.
 - **2026-12-21, event polls can allow multiple picks:** Events, Settings has a new **Poll picks** switch,
   **Allow multiple selections** (off by default, so polls still take one pick each). When it's on, new game
   polls let each member pick as many games as they like. The game with the most votes still wins (a tie goes
@@ -692,6 +698,7 @@ the game channel otherwise. Every number below is a setting on its page under **
 - **Temporary channels (Grid Trivia, Recognizer Patrol, Disc Check):** with a **Temporary channel category** picked on
   the game's page, each round gets its own channel in that category, synced to the category's permissions.
   When the round ends the result posts in the **Announcement channel** and the round's channel is deleted.
+  If that delete fails, MCP keeps retrying on the game's next ticks (the 20 latest finished rounds are checked).
 
 ## Renames
 
@@ -874,6 +881,7 @@ doesn't pick up changes).
 
 | Symptom | Check |
 | --- | --- |
+| A game's temporary channel stays after the round | MCP retries each minute; if it stays, the log says `couldn't delete the round channel`. Give the MCP role **Manage Channels** in the category. |
 | Bot won't start: `PrivilegedIntentsRequired` | Turn on both privileged intents in the developer portal. |
 | Ranks don't change | `/mcp rank list`: is the next rank's role mapped? Is the MCP role above the rank roles? The audit channel shows a warning when Discord refuses a role change. |
 | Images don't earn the image Energy | Message Content Intent is off. |
