@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 39
+SCHEMA_VERSION = 40
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1111,6 +1111,16 @@ ALTER TABLE surges ADD COLUMN temp_channel INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE heists ADD COLUMN temp_channel INTEGER NOT NULL DEFAULT 0;
 """
 
+# v40: Energy Surge auto-adjust. With surge_auto_adjust on, each goal type follows its own last surge (raised 20%
+# when it was met, the same when it wasn't) and overcharge steps by that last goal. step / voice_step are the
+# overcharge steps a surge started with (messages or voice minutes, voice_step for a "both" week's voice goal); NULL
+# means the surge wasn't auto-adjusted and steps by its own goal, as before.
+_SCHEMA_V40 = """
+ALTER TABLE settings ADD COLUMN surge_auto_adjust INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE surges ADD COLUMN step INTEGER;
+ALTER TABLE surges ADD COLUMN voice_step INTEGER;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
@@ -1119,7 +1129,7 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               27: _SCHEMA_V27, 28: _SCHEMA_V28, 29: _SCHEMA_V29, 30: _SCHEMA_V30,
               31: _SCHEMA_V31, 32: _SCHEMA_V32, 33: _SCHEMA_V33,
               34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36, 37: _SCHEMA_V37,
-              38: _SCHEMA_V38, 39: _SCHEMA_V39}
+              38: _SCHEMA_V38, 39: _SCHEMA_V39, 40: _SCHEMA_V40}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1193,6 +1203,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "surge_min_energy": 20,
     "surge_overcharge": 0,
     "surge_overcharge_bonus": 10,
+    "surge_auto_adjust": 0,
     "heist_enabled": 0,
     "heist_channel_id": None,
     "heist_seed": 10,
@@ -2461,11 +2472,12 @@ class Database:
     # ---- Energy Surge ---------------------------------------------------------------------------
     async def create_surge(self, server_id: int, week: str, kind: str, target: int, payout: int,
                            min_energy: int, voice_target: Optional[int] = None,
-                           overcharge_bonus: int = 0) -> Optional[int]:
+                           overcharge_bonus: int = 0, step: Optional[int] = None,
+                           voice_step: Optional[int] = None) -> Optional[int]:
         cur = await self.conn.execute(
-            "INSERT INTO surges (server_id, week, kind, target, payout, min_energy, voice_target, overcharge_bonus) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-            (server_id, week, kind, target, payout, min_energy, voice_target, overcharge_bonus))
+            "INSERT INTO surges (server_id, week, kind, target, payout, min_energy, voice_target, overcharge_bonus, "
+            "step, voice_step) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            (server_id, week, kind, target, payout, min_energy, voice_target, overcharge_bonus, step, voice_step))
         await self.conn.commit()
         return cur.lastrowid if cur.rowcount else None
 

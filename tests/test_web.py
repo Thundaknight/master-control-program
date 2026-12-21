@@ -1,10 +1,12 @@
 """Admin web page: signing, access, CSRF, and that every tab renders and saves."""
 import time
+from datetime import timedelta
 from types import SimpleNamespace
 
 import discord
 from aiohttp.test_utils import TestClient, TestServer
 
+from mcpbot import grid
 from mcpbot import rewards as rewards_rules
 from mcpbot import web as w
 from tests.fakes import FakeChannel, FakeRole, make_bot, mapped_guild, run
@@ -532,4 +534,28 @@ def test_disk_check_page_saves_round_times_and_counts_the_library(tmp_path, monk
         resp = await client.post(f"/s/{guild.id}/save/diskcheck", data=bad, allow_redirects=False)
         assert "Guess%20multipliers" in resp.headers["Location"]
         assert (await bot.db.get_settings(guild.id))["diskcheck_hint_weights"] == "1,2,4,10"
+    run(go())
+
+
+def test_surge_page_shows_the_auto_adjusted_next_goal():
+    async def go():
+        from mcpbot.cogs import surge as surge_cog
+        bot, guild, client, csrf = await client_for()
+        cog = surge_cog.EnergySurge(bot)
+        bot.get_cog = lambda name: cog if name == "EnergySurge" else None
+        db = bot.db
+        await db.get_settings(guild.id)
+        await db.set_setting(guild.id, "surge_kind", "messages")
+        old = (grid.local_day() - timedelta(days=30)).isoformat()
+        sid = await db.create_surge(guild.id, old, "messages", 100, 10, 20)
+        await db.update_surge(sid, closed=1, hit_at="2026-01-01T00:00:00")
+        page = await (await client.get(f"/s/{guild.id}/surge")).text()
+        assert "Auto-adjust goal" in page and 'class="qtip"' in page and "Auto-adjust: the next" not in page
+        await db.set_setting(guild.id, "surge_auto_adjust", 1)
+        page = await (await client.get(f"/s/{guild.id}/surge")).text()
+        assert "Auto-adjust: the next surge" in page and "<strong>120 messages</strong>" in page
+        assert "overcharge every 100 messages" in page
+        assert "of 120 messages" in page                         # the preview shows the adjusted goal
+        await client.close()
+        await bot.db.close()
     run(go())
