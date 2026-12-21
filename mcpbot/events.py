@@ -286,6 +286,16 @@ def pick_winner(results: Sequence[tuple[str, int]]) -> Optional[tuple[str, int]]
     return best
 
 
+def vote_sentence(votes: int, total: int, multiple: bool = False) -> str:
+    """The winner post's vote line. With one pick each, total is all the votes; with several picks allowed it is how
+    many people voted, since one person's picks add up to more than one vote."""
+    if not total:
+        return ""
+    if multiple:
+        return f"Picked by {votes} of {total} voters."
+    return f"{votes} of {total} votes."
+
+
 def poll_hours(now: datetime, ends: datetime) -> int:
     """The poll's length for Discord, in whole hours (1 to 768). MCP ends it itself at the right time."""
     hours = math.ceil((ends - now).total_seconds() / 3600)

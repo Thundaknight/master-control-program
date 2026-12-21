@@ -187,7 +187,7 @@ VARIABLES: dict[str, tuple[tuple[str, str], ...]] = {
     ),
     "recognizer": (
         ("quote", "the old message, as a quote"),
-        ("sent", "the date it was sent"),
+        ("sent", "the month and year it was sent, like October 2026"),
         ("reward", "Cipher Shards for a right guess"),
         ("first_bonus", "extra Cipher Shards for the first right guess"),
         ("reveal", "when the answer is revealed (relative time)"),

@@ -168,6 +168,10 @@ class DiskCheck(commands.Cog):
     async def tick(self, guild: discord.Guild, now: Optional[datetime] = None) -> None:
         now = now or utcnow()
         db = self.bot.db
+        try:
+            await gamechannel.sweep(guild, db, "diskcheck_rounds", "Disc Check")
+        except Exception:
+            log.exception("Disc Check: couldn't clear old round channels in %s", guild.id)
         for row in await db.open_disk_rounds(guild.id):
             if now >= when(row, "closes_at"):
                 await self.close(guild, row)

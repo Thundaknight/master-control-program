@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 36
+SCHEMA_VERSION = 37
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1068,11 +1068,17 @@ ALTER TABLE settings ADD COLUMN diskcheck_hint_times TEXT NOT NULL DEFAULT '120,
 ALTER TABLE diskcheck_rounds ADD COLUMN hint_minutes TEXT;
 """
 
-# v36 (Thunder, 2026-12-21): Disc Check guess multipliers. Once hint N is out, each guess counts as
+# v36 (Thunder, 2026-12-21): event game polls can let each member pick more than one game (Events > Settings,
+# off by default = one pick, as before).
+_SCHEMA_V36 = """
+ALTER TABLE settings ADD COLUMN event_poll_multi INTEGER NOT NULL DEFAULT 0;
+"""
+
+# v37 (Thunder, 2026-12-21): Disc Check guess multipliers. Once hint N is out, each guess counts as
 # diskcheck_hint_weights[N-1] guesses ("2,3,4,8"). A round keeps the multipliers it started with in guess_weights
 # (NULL on older rounds = every guess counts 1). score is the weighted total the ranking uses; guesses stays the
 # plain count. Existing rows start with score = guesses.
-_SCHEMA_V36 = """
+_SCHEMA_V37 = """
 ALTER TABLE settings ADD COLUMN diskcheck_hint_weights TEXT NOT NULL DEFAULT '2,3,4,8';
 ALTER TABLE diskcheck_rounds ADD COLUMN guess_weights TEXT;
 ALTER TABLE diskcheck_guesses ADD COLUMN score INTEGER NOT NULL DEFAULT 0;
@@ -1086,7 +1092,7 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24, 25: _SCHEMA_V25, 26: _SCHEMA_V26,
               27: _SCHEMA_V27, 28: _SCHEMA_V28, 29: _SCHEMA_V29, 30: _SCHEMA_V30,
               31: _SCHEMA_V31, 32: _SCHEMA_V32, 33: _SCHEMA_V33,
-              34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36}
+              34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36, 37: _SCHEMA_V37}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1239,6 +1245,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "event_delay_who": "signed",
     "event_remember_plays": 2,
     "event_poll_answers": 10,
+    "event_poll_multi": 0,
     "event_signup_amount": 0,
     "event_signup_unit": "days",
     "event_suggest_unit": "hours",
@@ -2436,6 +2443,15 @@ class Database:
     async def quiz_by_message(self, message_id: int) -> Optional[aiosqlite.Row]:
         return await self._one("SELECT * FROM recognizer_rounds WHERE message_id = ?", (message_id,))
 
+    TEMP_ROUND_TABLES = ("trivia_rounds", "recognizer_rounds", "diskcheck_rounds")
+
+    async def closed_temp_rounds(self, table: str, server_id: int, limit: int = 20) -> list[aiosqlite.Row]:
+        """The latest finished rounds of a game that ran in a temporary channel, to make sure each channel is gone."""
+        if table not in self.TEMP_ROUND_TABLES:
+            raise ValueError(f"not a game round table: {table}")
+        return await self._all(f"SELECT id, channel_id FROM {table} WHERE server_id = ? AND closed = 1 "
+                               "AND temp_channel = 1 ORDER BY id DESC LIMIT ?", (server_id, limit))
+
     async def open_quizzes(self) -> list[aiosqlite.Row]:
         return await self._all("SELECT * FROM recognizer_rounds WHERE closed = 0 ORDER BY id")
 
@@ -2749,9 +2765,10 @@ class Database:
             await self._run("INSERT INTO event_posts (event_id, kind, text) VALUES (?, ?, ?) "
                             "ON CONFLICT(event_id, kind) DO UPDATE SET text = excluded.text", (event_id, kind, text))
 
-    async def add_event_date(self, event_id: int, server_id: int, starts_at: str) -> int:
+    async def add_event_date(self, event_id: int, server_id: int, starts_at: str,
+                             created_at: Optional[str] = None) -> int:
         return await self._run("INSERT INTO event_dates (event_id, server_id, starts_at, created_at) VALUES (?, ?, ?, ?)",
-                               (event_id, server_id, starts_at, now()))
+                               (event_id, server_id, starts_at, created_at or now()))
 
     async def get_event_date(self, date_id: int) -> Optional[aiosqlite.Row]:
         return await self._one("SELECT * FROM event_dates WHERE id = ?", (date_id,))
