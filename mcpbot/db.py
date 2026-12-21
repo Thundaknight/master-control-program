@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 41
+SCHEMA_VERSION = 42
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1127,6 +1127,19 @@ ALTER TABLE surges ADD COLUMN step INTEGER;
 ALTER TABLE surges ADD COLUMN voice_step INTEGER;
 """
 
+# v42: Energy Surge random length. With surge_random_days on, each surge runs 1 to 7 days (surges.days) and its goals
+# are that share of a full week's goal. surge_next_days is the next surge's length, drawn ahead and kept so a restart
+# or the admin page doesn't redraw it. weekly / voice_weekly are the full-week goals a surge was scaled from, which
+# auto-adjust follows; NULL on older surges, which ran seven days, so their goal is the weekly goal. Auto-adjust now
+# drops a missed goal back one raise instead of keeping it (no schema change for that).
+_SCHEMA_V42 = """
+ALTER TABLE settings ADD COLUMN surge_random_days INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN surge_next_days INTEGER;
+ALTER TABLE surges ADD COLUMN days INTEGER NOT NULL DEFAULT 7;
+ALTER TABLE surges ADD COLUMN weekly INTEGER;
+ALTER TABLE surges ADD COLUMN voice_weekly INTEGER;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
@@ -1135,7 +1148,7 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               27: _SCHEMA_V27, 28: _SCHEMA_V28, 29: _SCHEMA_V29, 30: _SCHEMA_V30,
               31: _SCHEMA_V31, 32: _SCHEMA_V32, 33: _SCHEMA_V33,
               34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36, 37: _SCHEMA_V37,
-              38: _SCHEMA_V38, 39: _SCHEMA_V39, 40: _SCHEMA_V40, 41: _SCHEMA_V41}
+              38: _SCHEMA_V38, 39: _SCHEMA_V39, 40: _SCHEMA_V40, 41: _SCHEMA_V41, 42: _SCHEMA_V42}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1211,6 +1224,8 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "surge_overcharge": 0,
     "surge_overcharge_bonus": 10,
     "surge_auto_adjust": 0,
+    "surge_random_days": 0,
+    "surge_next_days": None,
     "heist_enabled": 0,
     "heist_channel_id": None,
     "heist_seed": 10,
@@ -2489,11 +2504,14 @@ class Database:
     async def create_surge(self, server_id: int, week: str, kind: str, target: int, payout: int,
                            min_energy: int, voice_target: Optional[int] = None,
                            overcharge_bonus: int = 0, step: Optional[int] = None,
-                           voice_step: Optional[int] = None) -> Optional[int]:
+                           voice_step: Optional[int] = None, days: int = 7, weekly: Optional[int] = None,
+                           voice_weekly: Optional[int] = None) -> Optional[int]:
         cur = await self.conn.execute(
             "INSERT INTO surges (server_id, week, kind, target, payout, min_energy, voice_target, overcharge_bonus, "
-            "step, voice_step) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-            (server_id, week, kind, target, payout, min_energy, voice_target, overcharge_bonus, step, voice_step))
+            "step, voice_step, days, weekly, voice_weekly) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT DO NOTHING",
+            (server_id, week, kind, target, payout, min_energy, voice_target, overcharge_bonus, step, voice_step,
+             days, weekly, voice_weekly))
         await self.conn.commit()
         return cur.lastrowid if cur.rowcount else None
 

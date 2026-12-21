@@ -750,7 +750,8 @@ def test_surge_auto_adjust_rules():
     assert surge.auto_goal(500, None, False, False) == (500, 500)        # no earlier surge of this type
     assert surge.auto_goal(500, 100, False, False) == (120, 100)         # first auto run raises whatever happened
     assert surge.auto_goal(500, 120, True, True) == (144, 120)           # met: up 20%, steps by the last goal
-    assert surge.auto_goal(500, 120, True, False) == (120, 120)          # missed: the same goal
+    assert surge.auto_goal(500, 144, True, False) == (120, 144)          # missed: back to the goal before it
+    assert surge.auto_goal(500, 120, True, False) == (100, 120)          # and again, one raise lower each miss
     goals, steps = {"messages": 120}, {"messages": 100}
     assert surge.level_goals(goals, steps, 1) == {"messages": 120}
     assert surge.level_goals(goals, steps, 3) == {"messages": 320}
@@ -789,6 +790,82 @@ def test_surge_auto_adjust_follows_each_goal_type():
         assert goal(await run_week(weeks[4])) == ("voice", 864, 720)                    # 1000 met the 720
         sixth = date(2027, 1, 18)
         await cog.tick(guild, now=local(2027, 1, 18, 9, 5).astimezone(timezone.utc))
-        assert goal(await db.surge_for_week(guild.id, sixth.isoformat())) == ("messages", 120, 120)   # missed: same
+        assert goal(await db.surge_for_week(guild.id, sixth.isoformat())) == ("messages", 100, 120)   # missed: drops
+        await db.close()
+    run(go())
+
+
+def test_surge_random_length_rules():
+    assert [surge.scale("messages", 120, d) for d in (1, 2, 7)] == [17, 34, 120]
+    assert surge.scale("messages", 144, 7) == 144 and surge.scale("messages", 3, 1) == 1     # never below 1
+    assert surge.scale("voice", 2880, 2) == 840                       # 13.7 hours rounds to 14 whole hours
+    assert surge.scale("voice", 600, 1) == 60                         # at least one hour
+    assert [surge.lower_goal(g) for g in (144, 120, 2880)] == [120, 100, 2400]
+    assert all(surge.lower_goal(surge.raise_goal(g)) == g for g in range(1, 5000))
+    assert {surge.random_days(random.Random(i)) for i in range(300)} == set(range(1, 8))
+    assert surge.last_day(date(2026, 12, 16), 2) == date(2026, 12, 17)
+    assert surge.ends_at(date(2026, 12, 16), grid.ZONE, 2) == datetime(2026, 12, 18, 0, tzinfo=grid.ZONE)
+    assert surge.week_label(date(2026, 12, 16), 2) == "Dec 16 to 17"
+    assert surge.week_label(date(2026, 12, 16), 1) == "Dec 16"
+    after = {surge.random_next_start(local(2026, 12, 15, 12), 9, grid.ZONE, previous=date(2026, 12, 14),
+                                     rng=random.Random(i), previous_days=2) for i in range(200)}
+    assert min(after) == date(2026, 12, 16) and max(after) == date(2026, 12, 22)   # from the day after it ended
+
+
+def test_surge_random_length_scales_auto_adjusted_goals():
+    """Thunder's example: 7 days at 100 met, 2 days of 120 = 34 met, 7 days at 144 missed, 1 day of 120 = 17."""
+    async def go():
+        bot, guild, channel = await setup()
+        db = bot.db
+        for key, value in (("surge_enabled", 1), ("surge_kind", "messages"), ("surge_messages", 100),
+                           ("surge_auto_adjust", 1), ("surge_random_days", 1), ("surge_overcharge", 1)):
+            await db.set_setting(guild.id, key, value)
+        guild.add_member(7)
+        cog = surge_cog.EnergySurge(bot)
+        weeks = [date(2026, 12, 14) + timedelta(days=7 * i) for i in range(4)]
+
+        async def run_week(start, days, messages):
+            await db.set_setting(guild.id, "surge_next_days", days)
+            await cog.tick(guild, now=local(start.year, start.month, start.day, 9, 5).astimezone(timezone.utc))
+            await db.add_activity(guild.id, 7, 60, start.isoformat(), messages=messages, energy=50)
+            row = await db.surge_for_week(guild.id, start.isoformat())
+            end = surge.ends_at(start, grid.ZONE, days)
+            await cog.tick(guild, now=(end - timedelta(minutes=5)).astimezone(timezone.utc))
+            assert not (await db.get_surge(row["id"]))["closed"]           # still running on its last day
+            await cog.tick(guild, now=(end + timedelta(minutes=5)).astimezone(timezone.utc))
+            assert (await db.get_surge(row["id"]))["closed"]               # ends at midnight after its last day
+            return row["days"], row["target"], row["weekly"], row["step"]
+
+        assert await run_week(weeks[0], 7, 100) == (7, 100, 100, 100)
+        assert (await db.get_member(guild.id, 7))["cipher_shards"] == 10
+        assert await run_week(weeks[1], 2, 34) == (2, 34, 120, 29)          # 2/7 of 120; overcharge steps by 2/7 of 100
+        assert await run_week(weeks[2], 7, 100) == (7, 144, 144, 120)       # missed
+        assert await run_week(weeks[3], 1, 0) == (1, 17, 120, 21)           # back to 120 a week: 1/7 is 17
+        await cog.tick(guild, now=local(2027, 1, 7, 9, 5).astimezone(timezone.utc))
+        assert len(await db.recent_surges(guild.id)) == 4                   # no second surge in a short week
+        await db.close()
+    run(go())
+
+
+def test_surge_random_length_with_random_start_day():
+    async def go():
+        bot, guild, channel = await setup()
+        db = bot.db
+        for key, value in (("surge_enabled", 1), ("surge_start_day", surge.RANDOM_DAY), ("surge_random_days", 1)):
+            await db.set_setting(guild.id, key, value)
+        cog = surge_cog.EnergySurge(bot)
+        await db.set_setting(guild.id, "surge_next_start", "2026-12-16")
+        await db.set_setting(guild.id, "surge_next_days", 2)
+        await cog.tick(guild, now=local(2026, 12, 16, 9, 5).astimezone(timezone.utc))
+        row = (await db.open_surges(guild.id))[0]
+        assert row["days"] == 2
+        assert (await db.get_settings(guild.id))["surge_next_days"] is None      # drawn afresh for the next one
+        await cog.tick(guild, now=local(2026, 12, 18, 0, 5).astimezone(timezone.utc), rng=random.Random(3))
+        settings = await db.get_settings(guild.id)
+        nxt = date.fromisoformat(settings["surge_next_start"])
+        assert date(2026, 12, 18) <= nxt <= date(2026, 12, 24)                  # 0 to 6 days after it ended
+        assert 1 <= settings["surge_next_days"] <= 7
+        start, kind, days = await cog.next_surge(guild.id, settings)
+        assert (start, days) == (nxt, settings["surge_next_days"])
         await db.close()
     run(go())

@@ -8,6 +8,16 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-21, Energy Surge random length:** a new **Random length** switch (off by default, with a ? tooltip)
+  on the Energy Surge page. On, each surge runs a random number of full days, 1 to 7, and its goals are that
+  share of a full week's goal, rounded to whole messages or whole voice hours (2 days of 120 = 34). It works with
+  auto-adjust, which now tracks a full-week ("weekly") goal per surge and scales it to the days, and with
+  overcharge, which steps by the previous weekly goal cut to the same days. A fixed start day still starts each
+  surge on that day; a Random start day starts the next one 0 to 6 days after the last ends. The page shows the
+  next surge's dates, length and goal (admins only), the preview uses them, and Recent surges has a Days column.
+  **Auto-adjust change:** a missed goal now drops back to the goal it was raised from (144 missed -> 120) instead
+  of staying the same. Schema v42 adds `surge_random_days`, `surge_next_days` and the surges' `days`, `weekly`
+  and `voice_weekly`.
 - **2026-12-21, Energy Surge auto-adjust:** a new **Auto-adjust goal** switch (off by default, with a ? tooltip)
   on the Energy Surge page. On, each goal type follows its own last surge instead of the Messages and Voice hours
   goal settings, so alternating weeks don't mix messages and voice. The first auto-adjusted surge is 20% above
@@ -698,22 +708,30 @@ the game channel otherwise. Every number below is a setting on its page under **
   Telemetry Report congratulates the day's catchers. A day's times are drawn when the day starts, so changes apply from the next day.
   Glitches give Cipher Shards only: they aren't game wins and give no Energy.
 - **Energy Surge:** every week, on the start day and post hour picked on its page (Monday at 9 AM Pacific by
-  default), a goal for the next seven days posts. It alternates between messages (500) and voice hours (40),
+  default), a goal for the next seven days (fewer with Random length) posts. It alternates between messages (500) and voice hours (40),
   or can be fixed to one of them or to **both** (both goals in the same week). It counts only activity that
   earns Energy, so cooldowns and no-Energy channels apply. The post updates every 10 minutes and the channel
   hears when the goal is hit. The surge ends at midnight Pacific after its seventh day, and right then, if the
   goal was hit, everyone who earned at least 20 Energy that week gets 10 Cipher Shards. The page shows the last four weeks' averages to help pick goals. Moving the
-  start day lets the running surge finish its seven days, and the new schedule starts after it. With a
-  **Random** start day, each surge runs seven days and the next starts on a random day up to six days
+  start day lets the running surge finish its days, and the new schedule starts after it. With a
+  **Random** start day, each surge runs its days and the next starts on a random day up to six days
   after it closes (shown only on the admin page). With **Overcharge** on (off by default), the Grid can keep
   going past the goal: every further full goal (2x, 3x, 4x...) adds the **Overcharge bonus** (10) times that
   number to the payout, so x1 = 10, x2 = 10 + 20 = 30, x3 = 60, x4 = 100. The post shows the ladder and the
   next step, the channel hears each new level, and payouts use the level reached when the surge ends.
   With **Auto-adjust goal** on (off by default), each goal type follows its own last surge: the first
-  auto-adjusted surge is 20% above it, then the goal goes up 20% after a surge that met it and stays the same
-  after one that fell short. Overcharge then steps by the previous goal (120 after 100: x2 at 220, x3 at 320).
-  The page shows the next goal. Turned off, the fixed goal settings apply again; turned back on, it starts
-  from the last surge's goal.
+  auto-adjusted surge is 20% above it, then the goal goes up 20% after a surge that met it and drops back one
+  step (to the goal it was raised from: 144 -> 120) after one that fell short. Overcharge then steps by the
+  previous goal (120 after 100: x2 at 220, x3 at 320). The page shows the next goal. Turned off, the fixed goal
+  settings apply again; turned back on, it starts from the last surge's goal.
+  With **Random length** on (off by default), each surge runs a random number of full days, 1 to 7, and its
+  goal is that share of a full week's goal, rounded to whole messages or whole voice hours (2 days of 120
+  messages = 34, 1 day = 17). Auto-adjust raises and drops the full-week goal, then it's cut to the days, so a
+  short surge doesn't shrink the next one: 100 met (7 days) -> 2 days of 120 = 34, met -> 7 days of 144, missed
+  -> 1 day of 120 = 17. Overcharge steps by the previous full-week goal cut to the same days. With a fixed start
+  day, the surge still starts on that day each week and the rest of the week has no surge; with a Random start
+  day, the next one starts 0 to 6 days after the last one ends. The next length is drawn ahead and shown only on
+  the admin page, with the goal it gives, and the preview uses both. The 20 Energy "active" amount isn't scaled.
 - **Data Heist:** every week on its opening day and hour (Monday at 9 AM Pacific by default) a vault opens
   with 10 Cipher Shards from MCP. Members press **Add Ciphers** to stake up to 50 of their own each week
   (taken straight away). On the crack day and hour (Friday at 6 PM by default; a vault keeps the crack time
@@ -777,7 +795,7 @@ the game channel otherwise. Every number below is a setting on its page under **
 - **Temporary channels (every game):** with a **Temporary channel category** picked on the game's page, each round
   gets its own channel in that category, synced to the category's permissions. When the round ends the result
   posts in the **Announcement channel** and the round's channel is deleted. A "round" is a Decrypt round (until
-  the next round time), one glitch (until it's captured or fades, plus up to a minute), a surge's seven days, or a
+  the next round time), one glitch (until it's captured or fades, plus up to a minute), a surge's run, or a
   Data Heist vault from opening to the crack roll.
   If that delete fails, MCP keeps retrying on the game's next ticks (the 20 latest finished rounds are checked).
 

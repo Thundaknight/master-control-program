@@ -53,7 +53,7 @@ from .cogs.heist import current_open as heist_current_open
 from .cogs.heist import planned_crack as heist_planned_crack
 from .cogs.heist import vault_embed
 from .cogs.recognizer import quiz_embed
-from .cogs.surge import steps_of as surge_steps_of, surge_embed
+from .cogs.surge import days_of as surge_days_of, steps_of as surge_steps_of, surge_embed
 from .cogs.trivia import round_embed as trivia_embed
 from .cogs.rewards import shop_embed
 from . import rewards as reward_rules
@@ -888,20 +888,23 @@ def sample_glitch(settings, now: datetime):
 
 
 def sample_surge(settings, now: datetime):
-    """With auto-adjust on, the page puts the next surge's start, type and goals in settings["_surge_plan"] (the
-    EnergySurge cog's next_surge and plan), so the preview shows the goal that will really post."""
+    """With auto-adjust or Random length on, the page puts the next surge's start, type, length and goals in
+    settings["_surge_plan"] (the EnergySurge cog's next_surge and plan), so the preview shows the surge that will
+    really post."""
     planned = settings.get("_surge_plan")
+    days = surge_rules.FULL_DAYS
     if planned:
-        start, kind, plan = planned
+        start, kind, days, plan = planned
     else:
         day = settings["surge_start_day"]
         start = surge_rules.current_start(now, 0 if day == surge_rules.RANDOM_DAY else day, settings["surge_hour"],
                                           grid.ZONE)
         kind = surge_rules.next_kind(settings["surge_kind"], start)
-        plan = {u: (surge_rules.target_for(u, settings["surge_messages"], settings["surge_voice_hours"]), None, None)
-                for u in (("messages", "voice") if kind == "both" else (kind,))}
+        plan = {u: (surge_rules.target_for(u, settings["surge_messages"], settings["surge_voice_hours"]), None, None,
+                    None) for u in (("messages", "voice") if kind == "both" else (kind,))}
     first = "messages" if kind == "both" else kind
-    row = {"week": start.isoformat(), "kind": kind, "closed": 0, "paid_count": 0, "payout": settings["surge_payout"],
+    row = {"week": start.isoformat(), "days": days, "kind": kind, "closed": 0, "paid_count": 0,
+           "payout": settings["surge_payout"],
            "min_energy": settings["surge_min_energy"],
            "target": plan[first][0], "step": plan[first][1],
            "voice_target": plan["voice"][0] if kind == "both" else None,
@@ -1100,7 +1103,7 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
          "each surge still runs seven days, and the next one starts on a random day in the week after.",
          "weekday_random"),
         ("surge_hour", "Post hour", "Pacific, 0 to 23. 9 means 9 AM. The surge posts then. It ends, and pays out "
-         "if the goal was hit, at midnight after its seventh day.", "int:0:23"),
+         "if the goal was hit, at midnight after its last day.", "int:0:23"),
         ("surge_kind", "Goal", "alternate switches between messages and voice hours each week; both needs both goals "
          "in the same week.",
          "choice:" + "|".join(surge_rules.SETTING_KINDS)),
@@ -1121,6 +1124,13 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
          "stays the same when it fell short. Overcharge then steps by the previous goal: with a 120 goal after 100, "
          "x2 is at 220 and x3 at 320. With no earlier surge of a type, the goal above is used. Applies from the next "
          "surge.", "bool"),
+        ("surge_random_days", "Random length", "Each surge runs a random number of full days, 1 to 7, and its goal "
+         "is that share of a full week's goal, rounded to whole messages or voice hours: 2 days of a 120 message goal "
+         "is 34. Works with auto-adjust, which raises or drops the full-week goal (after a met 100: 120, so a 2 day "
+         "surge needs 34; a missed goal drops back to the one before it) and overcharge, which steps by the previous "
+         "full-week goal cut to the same days. With a fixed start day the surge still starts on that day each week "
+         "and the rest of the week has no surge. With a Random start day the next surge starts 0 to 6 days after "
+         "the last one ends. Members don't see the next length until it posts. Applies from the next surge.", "bool"),
     ],
     "heist": [
         ("heist_enabled", "Data Heist", "Open a vault every week and crack it on the day and hour below.", "bool"),
@@ -1271,7 +1281,7 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
 
 
 # Settings whose help is too long to sit under the name, so it goes in a ? tooltip beside it.
-QTIP_FIELDS = {"surge_auto_adjust"}
+QTIP_FIELDS = {"surge_auto_adjust", "surge_random_days"}
 
 WEEKDAY_OPTIONS = list(enumerate(surge_rules.DAY_NAMES))
 
@@ -1999,7 +2009,8 @@ class WebApp:
             if running:
                 cur = running[-1]
                 start = datetime.fromisoformat(cur["week"]).date()
-                totals = await db.activity_totals(sid, start.isoformat(), surge_rules.last_day(start).isoformat())
+                totals = await db.activity_totals(sid, start.isoformat(),
+                                                  surge_rules.last_day(start, surge_days_of(cur)).isoformat())
                 progress = {"messages": totals["messages"], "voice": totals["voice_minutes"]}
                 goals = surge_rules.goals_for(cur["kind"], cur["target"], cur["voice_target"])
                 lines = [f"{e(surge_rules.amount_text(u, progress.get(u, 0)))} of {e(surge_rules.goal_text(u, t))} "
@@ -2430,23 +2441,32 @@ class WebApp:
                 level = surge_rules.overcharge_level(progress, goals, surge_steps_of(current))
                 parts.append(f"overcharge x{level}, paying "
                              f"{surge_rules.overcharge_reward(current['payout'], current['overcharge_bonus'], level)} each")
-            now_text = f"<p>This surge ({e(surge_rules.week_label(datetime.fromisoformat(current['week']).date()))}): {e(', '.join(parts))}.</p>"
+            label = surge_rules.week_label(datetime.fromisoformat(current["week"]).date(), surge_days_of(current))
+            now_text = f"<p>This surge ({e(label)}): {e(', '.join(parts))}.</p>"
         else:
             now_text = f"<p class='muted'>No surge running. The next one posts {e(when)}.</p>"
         auto_text = ""
         settings = dict(settings)
-        if settings["surge_auto_adjust"] and cog is not None:
-            start, kind, plan = settings["_surge_plan"] = await self.surge_plan(cog, server, settings)
+        random_days = settings["surge_random_days"]
+        if (settings["surge_auto_adjust"] or random_days) and cog is not None:
+            start, kind, days, plan = settings["_surge_plan"] = await self.surge_plan(cog, server, settings)
             parts = []
-            for unit, (goal, step, pending) in plan.items():
+            for unit, (goal, step, pending, weekly) in plan.items():
                 text = f"<strong>{e(surge_rules.goal_text(unit, goal))}</strong>"
+                if random_days and weekly and weekly != goal:
+                    text += f" ({days}/7 of {e(surge_rules.goal_text(unit, weekly))} a week)"
                 if step and step != goal:
                     text += f" (overcharge every {e(surge_rules.goal_text(unit, step))} past it)"
                 if pending:
                     text += f", or {e(surge_rules.goal_text(unit, pending))} if the running surge hits its goal"
                 parts.append(text)
-            auto_text = (f"<p>Auto-adjust: the next surge (week of {e(surge_rules.week_label(start))}) aims for "
-                         f"{' and '.join(parts)}.</p>")
+            if random_days:
+                head = (f"Next surge: {e(surge_rules.week_label(start, days))}, "
+                        f"<strong>{e(surge_rules.length_text(days))}</strong> (drawn at random; members don't see "
+                        f"this), aims for ")
+            else:
+                head = f"Auto-adjust: the next surge (week of {e(surge_rules.week_label(start))}) aims for "
+            auto_text = f"<p>{head}{' and '.join(parts)}.</p>"
         first = monday - timedelta(days=28)
         totals = await db.activity_totals(server.id, first.isoformat(), (monday - timedelta(days=1)).isoformat())
         avg = (f"<p class='muted'>The last four full weeks averaged {totals['messages'] // 4:,} messages and "
@@ -2458,30 +2478,33 @@ class WebApp:
             if r["closed"] and r["hit_at"] and (r["overcharge_level"] or 0) >= 2 and r["overcharge_bonus"]:
                 state = f"overcharged x{r['overcharge_level']}, {r['paid_count'] or 0} paid"
             pay = r["paid_reward"] if r["paid_reward"] is not None else r["payout"]
-            rows.append([(e(r["week"]), r["week"]), (e(surge_rules.goals_text(surge_rules.goals_for(r["kind"], r["target"], r["voice_target"]))), r["target"]),
+            run_days = surge_days_of(r)
+            rows.append([(e(r["week"]), r["week"]), (str(run_days), run_days),
+                         (e(surge_rules.goals_text(surge_rules.goals_for(r["kind"], r["target"], r["voice_target"]))), r["target"]),
                          (e(state), state), (str(pay), pay)])
         return (self.with_preview(
                     self.settings_form(server, "surge", settings, csrf)
                     + self.run_button(server, csrf, "surge_start", "Post this week's surge now"),
                     self.preview(server, sample_surge(settings, datetime.now(timezone.utc)),
-                                 ("How the next surge looks when it posts, with its auto-adjusted goal. The bars "
-                                  "fill as the week goes on." if settings["surge_auto_adjust"] else
+                                 ("How the next surge looks when it posts, with its length and goal. The bars "
+                                  "fill as the surge goes on." if settings["surge_auto_adjust"] or random_days else
                                   "How a new surge looks when it posts, with today's goal settings. The bars fill as "
                                   "the week goes on."), channel_key="surge_channel_id", settings=settings, game="surge",
                                  where="#energy-surge (temporary)" if settings["surge_category_id"] else None,
                                  csrf=csrf))
                 + now_text + auto_text + avg
                 + "<p class='muted'>Goal changes apply from the next surge. Payouts are made the moment a surge "
-                  "ends (midnight Pacific after its seventh day), if it hit its goal. If you move the start day, the surge already running finishes its seven days first, "
+                  "ends (midnight Pacific after its last day), if it hit its goal. If you move the start day, the surge already running finishes its days first, "
                   "and the new schedule starts after it.</p><h2>Recent surges</h2>"
-                + table("surges", [("Week of", "text"), ("Goal", None), ("Result", None), ("Payout", "num")], rows,
+                + table("surges", [("Week of", "text"), ("Days", "num"), ("Goal", None), ("Result", None),
+                                   ("Payout", "num")], rows,
                         "No surges yet.", search=False))
 
     @staticmethod
     async def surge_plan(cog, server, settings) -> tuple:
-        """(start day, goal type, plan) of the next surge, for the auto-adjusted preview and next-goal line."""
-        start, kind = await cog.next_surge(server.id, settings)
-        return start, kind, await cog.plan(server.id, settings, start, kind)
+        """(start day, goal type, days, plan) of the next surge, for the preview and next-surge line."""
+        start, kind, days = await cog.next_surge(server.id, settings)
+        return start, kind, days, await cog.plan(server.id, settings, start, kind, days)
 
     async def tab_heist(self, server, member, csrf, request) -> str:
         db = self.bot.db
@@ -3440,7 +3463,7 @@ class WebApp:
         settings = dict(await self.bot.db.get_settings(server.id))
         settings[posttext.setting_key(game)] = text if text.strip() else None
         cog = self.bot.get_cog("EnergySurge")
-        if game == "surge" and settings["surge_auto_adjust"] and cog is not None:
+        if game == "surge" and (settings["surge_auto_adjust"] or settings["surge_random_days"]) and cog is not None:
             settings["_surge_plan"] = await self.surge_plan(cog, server, settings)
         embed, extra, posted = SAMPLES[game](settings, datetime.now(timezone.utc))
         body = {"html": embed_html(embed, server, extra.get("buttons", ()), now=posted, menu=extra.get("menu")),

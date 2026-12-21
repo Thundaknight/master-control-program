@@ -556,6 +556,12 @@ def test_surge_page_shows_the_auto_adjusted_next_goal():
         assert "Auto-adjust: the next surge" in page and "<strong>120 messages</strong>" in page
         assert "overcharge every 100 messages" in page
         assert "of 120 messages" in page                         # the preview shows the adjusted goal
+        await db.set_setting(guild.id, "surge_random_days", 1)
+        await db.set_setting(guild.id, "surge_next_days", 2)
+        page = await (await client.get(f"/s/{guild.id}/surge")).text()
+        assert "Random length" in page and "<strong>2 days</strong>" in page
+        assert "<strong>34 messages</strong> (2/7 of 120 messages a week)" in page
+        assert "of 34 messages" in page                          # the preview is cut to the drawn length
         await client.close()
         await bot.db.close()
     run(go())
