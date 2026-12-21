@@ -10,10 +10,10 @@ generic private reply; three blocked tries in 24 hours lock /rename for that mem
 Members who can change their own nickname can still do that; it ends the rename (logged as "changed").
 
 Name changes MCP can't make itself (the member's roles are above MCP's, MCP lacks Manage Nicknames, or Discord
-refuses) go to the admins instead: MCP posts the request in the audit channel, pinging the
-MCP admin role and the Administrator roles, with Complete and Cancel buttons. The admin changes the nickname by
+refuses) go to the admins instead: MCP posts the request in the approval channel (the audit channel when none is set),
+pinging the MCP admin role and the Administrator roles, with Complete and Cancel buttons. The admin changes the nickname by
 hand and presses Complete; only then are the Cipher Shards charged and the rename started. Undos and the name
-restore when a rename ends work the same way. With no audit channel set, MCP refuses as before.
+restore when a rename ends work the same way. With neither channel set, MCP refuses as before.
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from .. import namefilter
-from ..common import NO_PINGS, BotError, audit, check_reward_rank, is_admin
+from ..common import NO_PINGS, BotError, audit, check_reward_rank, is_admin, request_channel
 from ..telemetry import gemini_text
 
 log = logging.getLogger("mcp")
@@ -84,7 +84,7 @@ def nick_text(nick: Optional[str]) -> str:
 
 class RequestButton(discord.ui.DynamicItem[discord.ui.Button],
                     template=r"mcp:namereq:(?P<action>done|cancel):(?P<id>[0-9]+)"):
-    """Complete or Cancel on a name change request in the audit channel."""
+    """Complete or Cancel on a name change request in the approval channel."""
 
     def __init__(self, action: str, request_id: int):
         done = action == "done"
@@ -169,7 +169,7 @@ class Rename(commands.Cog):
         immune = settings["rename_immune_role_id"]
         if immune and any(r.id == immune for r in target.roles):
             return f"{target.mention} is immune to renames."
-        if settings["audit_channel_id"] or self.can_edit(guild, target):
+        if request_channel(guild, settings) is not None or self.can_edit(guild, target):
             return None     # the admins get the ones MCP can't change itself
         if not guild.me.guild_permissions.manage_nicknames:
             return "I need the Manage Nicknames permission to rename anyone."
@@ -355,11 +355,11 @@ class Rename(commands.Cog):
     async def ask_admins(self, guild: discord.Guild, kind: str, requester_id: Optional[int], target,
                          new_nick: Optional[str], original: Optional[str], cost: int = 0, days: int = 0,
                          rename_id: Optional[int] = None, why: str = "") -> bool:
-        """Post a name change request in the audit channel, pinging the admins. False if it couldn't be posted
-        (no audit channel, or Discord refused), and then nothing is saved."""
+        """Post a name change request in the approval channel (or the audit channel), pinging the admins. False
+        if it couldn't be posted (no channel for it, or Discord refused), and then nothing is saved."""
         db = self.bot.db
         settings = await db.get_settings(guild.id)
-        channel = guild.get_channel(settings["audit_channel_id"]) if settings["audit_channel_id"] else None
+        channel = request_channel(guild, settings)
         if channel is None:
             return False
         request_id = await db.add_name_request(guild.id, kind, requester_id, target.id, new_nick, original, cost,

@@ -8,6 +8,14 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-21, Approval channel and request bell:** Settings, Rewards, Shop has a new **Approval channel**.
+  Custom reward requests, and renames, undos and name restores MCP can't do itself, are posted there (pinging
+  the admins, with Complete and Cancel) instead of the busy audit channel. Empty means the audit channel, as
+  before, and if the picked channel is deleted MCP falls back to the audit channel. The admin page header has a
+  **bell** with a count of requests still waiting; clicking it lists each one (the reward or name change, who
+  asked, how long ago) with an **Approve in Discord** link to its post. The page checks every minute, and a
+  request your browser hasn't shown yet pops up once in the bottom corner. Recent requests links open requests
+  to their post too. Schema v40 (`settings.reward_request_channel_id`).
 - **2026-12-21, comment tidy:** removed six block labels in the Stats > Games page code that only repeated
   the card titles under them, and the "(Thunder, date)" tags from code comments and docstrings (the dates are in
   this changelog and git). Migration notes in `db.py` are unchanged. No behaviour change.
@@ -765,11 +773,11 @@ the game channel otherwise. Every number below is a setting on its page under **
 - `/rename @member name` costs 25 Cipher Shards and lasts 7 days, or until someone else renames that
   member (a fresh 7 days starts). One rename per member per day. The owner, bots and the immune role
   can't be renamed.
-- **Members with roles above MCP** (or any rename Discord refuses): MCP posts the request in the audit
-  channel, pinging the admins, with **Complete** and **Cancel**. Change the nickname by hand, then press
+- **Members with roles above MCP** (or any rename Discord refuses): MCP posts the request in the approval
+  channel (Settings, Rewards, Shop; the audit channel when that's empty), pinging the admins, with **Complete** and **Cancel**. Change the nickname by hand, then press
   Complete: that takes the buyer's Cipher Shards and starts the rename. Undos and putting the old name back
   when the rename ends work the same way (putting it back costs nothing). Only MCP admins can press the
-  buttons. Without an audit channel, MCP refuses these renames.
+  buttons. With neither channel set, MCP refuses these renames.
 - The renamed member can pay 10 shards with `/unrename`. When a rename ends, the nickname they had
   before the first rename comes back.
 - **Tip:** members who have Change Nickname can simply change it themselves, which ends the rename.
@@ -805,14 +813,17 @@ the game channel otherwise. Every number below is a setting on its page under **
 - **Gift Ciphers:** pick a member and type an amount. Each member can gift up to the daily limit in any
   24 hours.
 - **Custom rewards** (Settings, Rewards, Custom): rewards admins make, with their own button text,
-  description, cost and on/off switch (up to 15 on at once). Buying one sends a request to the audit channel
-  with Complete and Cancel; the admin gives the member the reward by hand, then presses Complete, which takes
-  the Cipher Shards. Cancel charges nothing. Needs an audit channel. The Custom page has a tab per reward, plus
-  New and Recent requests.
+  description, cost and on/off switch (up to 15 on at once). Buying one sends a request to the approval channel
+  (the audit channel when none is set) with Complete and Cancel; the admin gives the member the reward by hand,
+  then presses Complete, which takes the Cipher Shards. Cancel charges nothing. Needs an approval or audit
+  channel. The Custom page has a tab per reward, plus New and Recent requests.
+- **Approval channel** (Settings, Rewards, Shop): where requests that need an admin go, so they don't get lost
+  in the audit channel. The bell at the top of the admin page counts the ones still waiting and links to each
+  post.
 - A custom reward's **fields** (up to 5, on its tab) are what the member fills in when they redeem it: text, an
   image upload or a media upload (image, sound or video), each with a name and what's requested. Uploads are
   checked by name, type and contents; anything else (.exe, .iso, documents, archives) is refused. The answers and uploads come with the
-  request in the audit channel. With no fields, the member can add an optional note instead.
+  request. With no fields, the member can add an optional note instead.
 - **Who can buy:** any reward except Undo rename can be limited to some ranks with the rank checkboxes on its
   tab. None ticked means every rank. Other ranks are refused privately before anything is charged.
 - Renames, mutes, shields, gifts and completed custom rewards are announced in the announcement channel (if
@@ -950,6 +961,7 @@ doesn't pick up changes).
 
 | Symptom | Check |
 | --- | --- |
+| Reward requests don't show in the approval channel | MCP needs View Channel, Send Messages and Embed Links there. If that channel was deleted, requests go to the audit channel instead. The admin page bell still counts them. |
 | A game's temporary channel stays after the round | MCP retries each minute; if it stays, the log says `couldn't delete the round channel`. Give the MCP role **Manage Channels** in the category. |
 | Bot won't start: `PrivilegedIntentsRequired` | Turn on both privileged intents in the developer portal. |
 | Ranks don't change | `/mcp rank list`: is the next rank's role mapped? Is the MCP role above the rank roles? The audit channel shows a warning when Discord refuses a role change. |
