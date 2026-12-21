@@ -55,6 +55,9 @@ def test_poll_options_remembered_first_then_most_suggested():
     assert names == ["Minecraft", "Lethal", "Among Us"]
     assert [o.name for o in rules.poll_options(remembered, sugg, 2, 2, True)] == ["Minecraft", "Lethal"]
     assert rules.pick_winner([("A", 1), ("B", 3)]) == ("B", 3)
+    assert rules.vote_sentence(3, 4) == "3 of 4 votes."
+    assert rules.vote_sentence(3, 4, multiple=True) == "Picked by 3 of 4 voters."
+    assert rules.vote_sentence(0, 0, multiple=True) == ""
     assert rules.game_key("Lethal Company!") == "lethalcompany"
 
 
@@ -291,6 +294,58 @@ def test_admin_actions_and_edit_moves_date():
     run(go())
 
 
+def test_poll_multiple_picks_counts_voters_once():
+    """Thunder (2026-12-21): with Allow multiple selections on, the Discord poll lets members pick several games;
+    the most-voted game still wins and the winner post counts people, not votes."""
+    async def go():
+        bot, guild, cog, plan, voice = await setup_guild()
+        await bot.db.set_setting(guild.id, "event_poll_multi", 1)
+        eid = await make_event(bot, guild, poll_enabled=1, suggest_close_hours=24, poll_end_hours=1)
+        await cog.tick(guild, START - timedelta(days=2))
+        row = await bot.db.open_event_date(eid)
+        await bot.db.add_suggestion(row["id"], 2, "minecraft", "Minecraft")
+        await bot.db.add_suggestion(row["id"], 3, "amongus", "Among Us")
+        await cog.tick(guild, START - timedelta(hours=23))
+        poll_msg = next(p for p in plan.posts if "poll" in p.kwargs)
+        assert poll_msg.kwargs["poll"].multiple is True
+
+        class Answer:
+            def __init__(self, text, users):
+                self.text, self.users, self.vote_count = text, users, len(users)
+
+            async def voters(self):
+                for u in self.users:
+                    yield SimpleNamespace(id=u)
+        # members 2 and 3 pick both games, member 4 picks only Among Us: 5 votes from 3 people
+        done = SimpleNamespace(poll=SimpleNamespace(answers=[Answer("Minecraft", [2, 3]), Answer("Among Us", [2, 3, 4])],
+                                                    is_finalized=lambda: True, multiple=True))
+
+        async def fetch_message(mid):
+            return done
+        plan.fetch_message = fetch_message
+        await cog.tick(guild, START - timedelta(minutes=59))
+        row = await bot.db.get_event_date(row["id"])
+        assert row["winner_game"] == "Among Us"
+        winner = next(p for p in plan.posts if "embed" in p.kwargs and "Among Us" in (p.kwargs["embed"].title or ""))
+        assert "Picked by 3 of 3 voters." in winner.kwargs["embed"].description
+    run(go())
+
+
+def test_poll_single_pick_by_default():
+    async def go():
+        bot, guild, cog, plan, voice = await setup_guild()
+        assert (await bot.db.get_settings(guild.id))["event_poll_multi"] == 0
+        eid = await make_event(bot, guild, poll_enabled=1, suggest_close_hours=24, poll_end_hours=1)
+        await cog.tick(guild, START - timedelta(days=2))
+        row = await bot.db.open_event_date(eid)
+        await bot.db.add_suggestion(row["id"], 2, "minecraft", "Minecraft")
+        await bot.db.add_suggestion(row["id"], 3, "amongus", "Among Us")
+        await cog.tick(guild, START - timedelta(hours=23))
+        poll_msg = next(p for p in plan.posts if "poll" in p.kwargs)
+        assert poll_msg.kwargs["poll"].multiple is False
+    run(go())
+
+
 # ---- the Events tab -------------------------------------------------------------------------------------------------
 def test_events_tab_create_render_and_save():
     from tests.test_web import client_for, patch_roles
@@ -348,13 +403,17 @@ def test_events_tab_create_render_and_save():
         resp = await client.post(f"/s/{sid}/events/settings", data=sform, allow_redirects=False)
         s = await bot.db.get_settings(sid)
         assert s["event_repeat"] == "biweekly" and s["event_start_time"] == "18:30" and s["event_on_final"] == 0
-        assert s["event_length_minutes"] == 120 and s["event_delay_who"] == "admins"
+        assert s["event_length_minutes"] == 120 and s["event_delay_who"] == "admins" and s["event_poll_multi"] == 0
+        resp = await client.post(f"/s/{sid}/events/settings", data=dict(sform, event_poll_multi="1"),
+                                 allow_redirects=False)
+        assert (await bot.db.get_settings(sid))["event_poll_multi"] == 1
         await bot.db.add_game_play(sid, "mc", "MC", "2026-12-18")
         resp = await client.post(f"/s/{sid}/events/game", data={"csrf": csrf, "game": "mc", "action": "rename",
                                                                 "name": "Minecraft"}, allow_redirects=False)
         assert (await bot.db.get_event_game(sid, "minecraft"))["name"] == "Minecraft"
         page = await (await client.get(f"/s/{sid}/events_settings")).text()
         assert "New Event Defaults" in page and "Default Times" in page
+        assert 'name="event_poll_multi" value="1" checked' in page and "Allow multiple selections" in page
         games = await (await client.get(f"/s/{sid}/events_games")).text()
         assert "Not remembered yet" in games and "Minecraft" in games
         await bot.db.add_game_play(sid, "minecraft", "Minecraft", "2026-12-19")

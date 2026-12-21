@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 35
+SCHEMA_VERSION = 36
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1068,6 +1068,12 @@ ALTER TABLE settings ADD COLUMN diskcheck_hint_times TEXT NOT NULL DEFAULT '120,
 ALTER TABLE diskcheck_rounds ADD COLUMN hint_minutes TEXT;
 """
 
+# v36 (Thunder, 2026-12-21): event game polls can let each member pick more than one game (Events > Settings,
+# off by default = one pick, as before).
+_SCHEMA_V36 = """
+ALTER TABLE settings ADD COLUMN event_poll_multi INTEGER NOT NULL DEFAULT 0;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
@@ -1075,7 +1081,7 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24, 25: _SCHEMA_V25, 26: _SCHEMA_V26,
               27: _SCHEMA_V27, 28: _SCHEMA_V28, 29: _SCHEMA_V29, 30: _SCHEMA_V30,
               31: _SCHEMA_V31, 32: _SCHEMA_V32, 33: _SCHEMA_V33,
-              34: _SCHEMA_V34, 35: _SCHEMA_V35}
+              34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1228,6 +1234,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "event_delay_who": "signed",
     "event_remember_plays": 2,
     "event_poll_answers": 10,
+    "event_poll_multi": 0,
     "event_signup_amount": 0,
     "event_signup_unit": "days",
     "event_suggest_unit": "hours",

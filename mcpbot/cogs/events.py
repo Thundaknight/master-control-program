@@ -112,9 +112,10 @@ def poll_question(guild, event, date_row, texts) -> str:
     return (embed.title or embed.description or f"What are we playing at {event['name']}?")[:300]
 
 
-def winner_embed(guild, event, date_row, game: str, votes: int, total: int, texts) -> discord.Embed:
+def winner_embed(guild, event, date_row, game: str, votes: int, total: int, texts,
+                 multiple: bool = False) -> discord.Embed:
     values = {**base_values(guild, event, date_row), "game": game,
-              "votes": f"{votes} of {total} votes." if total else ""}
+              "votes": rules.vote_sentence(votes, total, multiple)}
     return post_embed("ev_winner", texts.get("ev_winner"), values, WIN_COLOUR)
 
 
@@ -490,7 +491,8 @@ class Events(commands.Cog):
             await self.refresh_posts(guild, event, row)
             return
         poll = discord.Poll(question=poll_question(guild, event, row, texts),
-                            duration=timedelta(hours=rules.poll_hours(now, rules.event_poll_ends(event, start))))
+                            duration=timedelta(hours=rules.poll_hours(now, rules.event_poll_ends(event, start))),
+                            multiple=bool(settings["event_poll_multi"]))
         for o in options:
             poll.add_answer(text=o.name)
         message = await self.send(channel, poll=poll, allowed_mentions=NO_PINGS)
@@ -517,20 +519,40 @@ class Events(commands.Cog):
         except discord.HTTPException as exc:
             log.warning("Events: couldn't read the poll for %s: %s", event["name"], exc)
             return
-        answers = [(a.text, a.vote_count or 0) for a in (message.poll.answers if message.poll else [])]
+        poll = message.poll
+        answers = [(a.text, a.vote_count or 0) for a in (poll.answers if poll else [])]
         best = rules.pick_winner(answers)
         if best is None:
             return
-        await self.record_winner(guild, event, row, best[0], best[1], sum(v for _t, v in answers),
-                                 await db.event_post_texts(event["id"]))
+        multiple = bool(getattr(poll, "multiple", False))
+        total = sum(v for _t, v in answers)
+        if multiple:
+            total = await self.voter_count(poll, total)
+        await self.record_winner(guild, event, row, best[0], best[1], total,
+                                 await db.event_post_texts(event["id"]), multiple)
 
-    async def record_winner(self, guild, event, row, game: str, votes: int, total: int, texts) -> None:
+    async def voter_count(self, poll, fallback: int) -> int:
+        """How many people voted on a poll that allows several picks: each answer's voters, counted once each.
+        Falls back to the vote total if Discord won't list them."""
+        voters: set[int] = set()
+        try:
+            for answer in poll.answers:
+                if answer.vote_count:
+                    async for user in answer.voters():
+                        voters.add(user.id)
+        except (discord.HTTPException, discord.ClientException) as exc:
+            log.warning("Events: couldn't list poll voters: %s", exc)
+            return fallback
+        return len(voters) or fallback
+
+    async def record_winner(self, guild, event, row, game: str, votes: int, total: int, texts,
+                            multiple: bool = False) -> None:
         db = self.bot.db
         await db.update_event_date(row["id"], winner_game=game)
         day = rules.date_start(row).astimezone(grid.ZONE).date().isoformat()
         await db.add_game_play(guild.id, rules.game_key(game), game, day)
         row = await db.get_event_date(row["id"])
-        await self.send(self.planning(guild, event, row), embed=winner_embed(guild, event, row, game, votes, total, texts),
+        await self.send(self.planning(guild, event, row), embed=winner_embed(guild, event, row, game, votes, total, texts, multiple),
                         allowed_mentions=NO_PINGS)
 
     # ---- start, cancel, finish --------------------------------------------------------------------------------------
