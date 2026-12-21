@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+
+import discord
 from types import SimpleNamespace
 
 from mcpbot.db import Database
@@ -112,6 +114,13 @@ class FakeGuild:
 
     def get_channel(self, id):
         return self.channels_by_id.get(id)
+
+    async def fetch_channel(self, id):
+        """Like Discord's: channels the cache missed (`uncached`) are found, anything else is Unknown Channel."""
+        channel = getattr(self, "uncached", {}).get(id)
+        if channel is None:
+            raise discord.NotFound(SimpleNamespace(status=404, reason="Not Found"), "Unknown Channel")
+        return channel
 
 
 async def make_bot():

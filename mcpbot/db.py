@@ -2424,6 +2424,15 @@ class Database:
     async def quiz_by_message(self, message_id: int) -> Optional[aiosqlite.Row]:
         return await self._one("SELECT * FROM recognizer_rounds WHERE message_id = ?", (message_id,))
 
+    TEMP_ROUND_TABLES = ("trivia_rounds", "recognizer_rounds", "diskcheck_rounds")
+
+    async def closed_temp_rounds(self, table: str, server_id: int, limit: int = 20) -> list[aiosqlite.Row]:
+        """The latest finished rounds of a game that ran in a temporary channel, to make sure each channel is gone."""
+        if table not in self.TEMP_ROUND_TABLES:
+            raise ValueError(f"not a game round table: {table}")
+        return await self._all(f"SELECT id, channel_id FROM {table} WHERE server_id = ? AND closed = 1 "
+                               "AND temp_channel = 1 ORDER BY id DESC LIMIT ?", (server_id, limit))
+
     async def open_quizzes(self) -> list[aiosqlite.Row]:
         return await self._all("SELECT * FROM recognizer_rounds WHERE closed = 0 ORDER BY id")
 
