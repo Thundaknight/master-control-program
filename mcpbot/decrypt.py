@@ -336,6 +336,61 @@ def guesses_phrase(guesses) -> str:
     return f" in **{guesses}** guesses"
 
 
+# ---- the round's results post (Thunder, 2026-12-21) ------------------------------------------------------------
+RESULTS_TOP = 5
+RESULT_MARKS = ("🥇", "🥈", "🥉", "4.", "5.")
+
+
+def hints_out(started_at: datetime, solved_at: datetime, offsets: list[int],
+              bought: Iterable[tuple[int, datetime]] = ()) -> int:
+    """How many hints a solver had out when they decrypted it: the public hints due by then, or the highest hint
+    they'd bought by then, whichever is more."""
+    public = hints_due(started_at, solved_at, offsets)
+    own = max((hint for hint, at in bought if at <= solved_at), default=0)
+    return min(max(public, own), len(offsets)) if offsets else own
+
+
+def rank_solvers(solvers: Iterable[dict]) -> list[dict]:
+    """Solvers by fewest guesses, ties to whoever solved it first. A solve with no guess count (older rounds) goes last."""
+    return sorted(solvers, key=lambda s: (s["guesses"] is None, s["guesses"] or 0, s["solved_at"]))
+
+
+def guess_count_text(guesses) -> str:
+    if not guesses:
+        return "guesses not counted"
+    return f"{guesses} guess{'es' if guesses != 1 else ''}"
+
+
+def hint_count_text(hints: int) -> str:
+    if not hints:
+        return "no hints"
+    return f"{hints} hint{'s' if hints != 1 else ''}"
+
+
+def result_line(solver: dict, mark: str = "") -> str:
+    """One member's line: mention, guesses and hints out. Mentions in an embed never ping."""
+    start = f"{mark} " if mark else ""
+    return f"{start}<@{solver['user_id']}>: {guess_count_text(solver['guesses'])}, {hint_count_text(solver['hints'])}"
+
+
+def results_values(solvers: list[dict], word: str, started_at: datetime, players: int) -> dict[str, str]:
+    """The {values} for the results post. `solvers` are dicts with user_id, guesses, solved_at, first and hints.
+    {top} is the five fewest-guess solvers; {first} is the first solver's line, empty (so its section is dropped)
+    when they're already in the five."""
+    ranked = rank_solvers(solvers)
+    top = ranked[:RESULTS_TOP]
+    first = next((s for s in solvers if s.get("first")), None)
+    return {
+        "top": ("\n".join(result_line(s, RESULT_MARKS[i]) for i, s in enumerate(top)) if top
+                else "Nobody decrypted it this round."),
+        "first": result_line(first) if first is not None and all(s is not first for s in top) else "",
+        "word": word,
+        "started": f"<t:{int(started_at.timestamp())}:f>",
+        "solvers": str(len(solvers)),
+        "players": str(players),
+    }
+
+
 def rank_multiplier(rank: int) -> int:
     """x1 for Ranks 1-2, one more for every two ranks after, up to x5."""
     return max(1, min(MAX_MULTIPLIER, (rank + 1) // 2))

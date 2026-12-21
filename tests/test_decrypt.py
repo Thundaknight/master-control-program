@@ -642,3 +642,80 @@ def test_streak_can_need_every_round_of_a_day():
         assert await db.solved_days(guild.id, "2026-12-14", "2026-12-20", "all") == {"2026-12-15"}
         await db.close()
     run(go())
+
+
+# ---- the round results post (Thunder, 2026-12-21) -------------------------------------------------------------------
+def test_results_rank_by_fewest_guesses_and_add_a_slow_first_solver():
+    start = datetime(2026, 12, 21, 20, 0, tzinfo=timezone.utc)
+    at = lambda m: start + timedelta(minutes=m)                        # noqa: E731
+    solvers = [{"user_id": 1, "guesses": 9, "solved_at": at(5), "first": True, "hints": 0}]
+    solvers += [{"user_id": uid, "guesses": g, "solved_at": at(m), "first": False, "hints": h}
+                for uid, g, m, h in ((2, 3, 10, 1), (3, 2, 30, 2), (4, 3, 8, 0), (5, 4, 40, 3), (6, 8, 50, 4),
+                                     (7, None, 60, 0))]
+    values = rules.results_values(solvers, "CIPHER", start, 12)
+    lines = values["top"].split("\n")
+    assert lines == ["🥇 <@3>: 2 guesses, 2 hints", "🥈 <@4>: 3 guesses, no hints", "🥉 <@2>: 3 guesses, 1 hint",
+                     "4. <@5>: 4 guesses, 3 hints", "5. <@6>: 8 guesses, 4 hints"]
+    assert values["first"] == "<@1>: 9 guesses, no hints"
+    assert values["word"] == "CIPHER" and values["solvers"] == "7" and values["players"] == "12"
+    # The first solver in the five gets no extra line, so its section is dropped.
+    quick = rules.results_values(solvers[:3], "CIPHER", start, 3)
+    assert quick["first"] == "" and "<@1>: 9 guesses" in quick["top"]
+    embed = cog.results_embed(quick)
+    assert [f.name for f in embed.fields] == ["Fewest guesses"] and "**CIPHER**" in embed.description
+    assert rules.results_values([], "CIPHER", start, 4)["top"] == "Nobody decrypted it this round."
+    assert cog.results_embed(quick, "# Done\n{top}\n## First\n{first}").description.startswith("🥇")
+
+
+def test_hints_out_counts_public_and_bought_hints_at_the_solve():
+    start = datetime(2026, 12, 21, 20, 0, tzinfo=timezone.utc)
+    offsets = [120, 240, 360, 600]
+    assert rules.hints_out(start, start + timedelta(minutes=250), offsets) == 2
+    bought = [(1, start + timedelta(minutes=5)), (2, start + timedelta(minutes=6)), (3, start + timedelta(minutes=99))]
+    assert rules.hints_out(start, start + timedelta(minutes=10), offsets, bought) == 2   # hint 3 was bought later
+    assert rules.hints_out(start, start + timedelta(minutes=700), offsets, bought) == 4
+
+
+def test_round_end_posts_results_to_the_announcement_channel_when_on():
+    async def go():
+        bot, guild, channel, game = await setup_game()
+        news = guild.add_channel(GameChannel(61, "announcements"))
+        await bot.db.set_setting(guild.id, "decrypt_announce_channel_id", 61)
+        await game.start_round(guild, today=date(2026, 12, 11))
+        rnd = (await bot.db.open_rounds())[0]
+        for uid in (7, 8, 9):
+            guild.add_member(uid, roles=[guild.get_role(1001)])
+            await bot.db.ensure_member(guild.id, uid)
+        await bot.db.change_shards(guild.id, 9, 10, "test")
+
+        async def guess(uid, word):
+            game.cooldowns.clear()
+            await game.handle_guess(interaction(guild, guild.get_member(uid)), rnd["id"], word)
+
+        for word in ("wrongs", "wrongs", "cipher"):          # 7 wins in 3 guesses
+            await guess(7, word)
+        await guess(8, "cipher")                              # 8 in 1
+        await game.buy_hint(guild, guild.get_member(9), 5)
+        await guess(9, "wrongs")
+        await guess(9, "cipher")                              # 9 in 2, with the hint they bought
+        await game.start_round(guild, today=date(2026, 12, 12))
+        assert len(news.messages) == 0                        # off by default: no results post
+        rnd = (await bot.db.open_rounds())[0]
+        await bot.db.set_setting(guild.id, "decrypt_results", 1)
+        for uid, words in ((8, ("a", "b", "c", "d", "cipher")), (7, ("cipher",))):
+            for word in words:
+                await guess(uid, word)
+        await game.buy_hint(guild, guild.get_member(9), 5)
+        await guess(9, "cipher")
+        await game.start_round(guild, today=date(2026, 12, 13))
+        posts = [m.embed for m in news.messages.values() if m.embed.title.endswith("round results")]
+        assert len(posts) == 1
+        top = posts[0].fields[0].value.split("\n")
+        assert top == ["🥇 <@7>: 1 guess, no hints", "🥈 <@9>: 1 guess, 1 hint", "🥉 <@8>: 5 guesses, no hints"]
+        assert len(posts[0].fields) == 1                      # the first solver (8) is in the top five
+        assert "**CIPHER**" in posts[0].description
+        assert news.sent and all(m.embed.title != "🏆 Grid decrypted" for m in news.messages.values())
+        for task in game.edit_tasks.values():
+            task.cancel()
+        await bot.db.close()
+    run(go())

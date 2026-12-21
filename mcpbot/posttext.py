@@ -9,7 +9,8 @@ Admins rewrite a game's post on its admin page. The text is one block, written l
     ### Reward                            <- "### Name" starts a small side-by-side box
 
 Only the post as it is while the game is running uses this text; the solved, closed and result posts keep their
-built-in wording. A section whose text comes out empty (say {streak} with no streak running) is left out.
+built-in wording, except Decrypt the Grid's round results post ("decrypt_results"), which has its own text.
+A section whose text comes out empty (say {streak} with no streak running) is left out.
 Pure logic: no Discord calls.
 """
 from __future__ import annotations
@@ -32,8 +33,8 @@ class Post:
     fields: list[tuple[str, str, bool]] = field(default_factory=list)   # (name, value, side by side)
 
 
-GAMES = ("decrypt", "glitch", "surge", "heist", "recognizer", "trivia", "diskcheck")
-NAMES = {"decrypt": "Decrypt the Grid", "glitch": "Glitch Hunt", "surge": "Energy Surge", "heist": "Data Heist",
+GAMES = ("decrypt", "decrypt_results", "glitch", "surge", "heist", "recognizer", "trivia", "diskcheck")
+NAMES = {"decrypt": "Decrypt the Grid", "decrypt_results": "Decrypt the Grid results", "glitch": "Glitch Hunt", "surge": "Energy Surge", "heist": "Data Heist",
          "recognizer": "Recognizer Patrol", "trivia": "Grid Trivia", "diskcheck": "Disc Check"}
 
 
@@ -62,6 +63,12 @@ An encrypted transmission was intercepted. Decrypt the key word before anyone el
 {hints}
 ## Cipher Streak
 {streak}""",
+    "decrypt_results": """# 🏁 Decrypt the Grid: round results
+The transmission from {started} has closed. The key was **{word}**.
+## Fewest guesses
+{top}
+## First to decrypt
+{first}""",
     "glitch": """# ⚠️ Glitch detected
 {flavour}
 
@@ -149,6 +156,14 @@ VARIABLES: dict[str, tuple[tuple[str, str], ...]] = {
         ("hints", "how many hints are out and when the next one posts"),
         ("next_round", "when the next round starts (relative time)"),
         ("streak", "the Cipher Streak line, empty when the streak is off"),
+    ),
+    "decrypt_results": (
+        ("top", "the five who decrypted it in the fewest guesses, each with their guesses and the hints they had out"),
+        ("first", "the first solver's line, empty when they're already in the top five"),
+        ("word", "the key word (the round is over, so it's no secret now)"),
+        ("started", "when the round started"),
+        ("solvers", "how many decrypted it"),
+        ("players", "how many guessed at all"),
     ),
     "glitch": (
         ("flavour", "a random line about the glitch"),

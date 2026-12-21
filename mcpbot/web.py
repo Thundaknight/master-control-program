@@ -45,7 +45,7 @@ from . import diskcheck as disk_rules
 from . import auditlog, grid, namefilter, posttext, slash, thoughts, webai, webevents, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
                      rank_role_name, render_welcome)
-from .cogs.decrypt import round_embed
+from .cogs.decrypt import results_embed, round_embed
 from .cogs.diskcheck import round_post as disk_post
 from .cogs.glitch import glitch_embed
 from .cogs.heist import crack_time as heist_crack_time
@@ -936,6 +936,20 @@ def sample_decrypt(settings, now: datetime):
             rules.iso_to_dt(rnd["started_at"]))
 
 
+def sample_decrypt_results(settings, now: datetime):
+    """A made-up round's results post: six solvers, the first of them slow enough to miss the top five, so the
+    preview shows the First to decrypt line."""
+    rnd = sample_round(now, settings)
+    started = rules.iso_to_dt(rnd["started_at"])
+    ends = rules.iso_to_dt(rnd["ends_at"])
+    picks = ((9, 40, True, 0), (3, 95, False, 1), (4, 130, False, 1), (2, 250, False, 2), (6, 300, False, 3),
+             (5, 410, False, 3))
+    solvers = [{"user_id": 900 + i, "guesses": g, "solved_at": started + timedelta(minutes=m), "first": first,
+                "hints": hints} for i, (g, m, first, hints) in enumerate(picks)]
+    values = rules.results_values(solvers, rnd["word"], started, 11)
+    return results_embed(values, settings["post_decrypt_results"]), {}, ends
+
+
 def sample_barcode() -> str:
     """Made-up stripes for the Disc Check preview, as an inline SVG (a real round shows a film's barcode)."""
     rng = random.Random(1982)
@@ -964,9 +978,9 @@ def sample_diskcheck(settings, now: datetime, library: int = 0):
 
 
 # Each game's preview, by posttext game name, and the admin page tab it lives on.
-SAMPLES = {"decrypt": sample_decrypt, "glitch": sample_glitch, "surge": sample_surge, "heist": sample_heist,
+SAMPLES = {"decrypt": sample_decrypt, "decrypt_results": sample_decrypt_results, "glitch": sample_glitch, "surge": sample_surge, "heist": sample_heist,
            "recognizer": sample_quiz, "trivia": sample_trivia, "diskcheck": sample_diskcheck}
-GAME_TABS = {"decrypt": "game", "glitch": "glitch", "surge": "surge", "heist": "heist", "recognizer": "recognizer",
+GAME_TABS = {"decrypt": "game", "decrypt_results": "game", "glitch": "glitch", "surge": "surge", "heist": "heist", "recognizer": "recognizer",
              "trivia": "trivia", "diskcheck": "diskcheck"}
 
 
@@ -1021,6 +1035,9 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
          "post"),
         ("decrypt_announce_channel_id", "Announcement channel", "Where the \"Grid decrypted\" post goes when someone "
          "wins: who won and how many guesses it took, never the word. Empty means the game channel.", "post"),
+        ("decrypt_results", "Round results post", "When a round ends, post the five members who decrypted it in the "
+         "fewest guesses, with the hints each had out, plus the first solver if they aren't among them. Goes to the "
+         "announcement channel. Nobody is pinged.", "bool"),
         ("decrypt_late_shards", "Reward after the first solve", "Cipher Shards for each member who decrypts it after "
          "someone else won. No rank multiplier.", "int:0:1000"),
         ("decrypt_late_energy_pct", "Energy after the first solve", "Percent of a win's Energy those members get. "
@@ -2222,10 +2239,16 @@ class WebApp:
         return (views + self.with_preview(
                     self.settings_form(server, "game", settings, csrf, tips=True)
                     + self.run_button(server, csrf, "game_start", "Start a round now"),
-                    self.preview(server, sample, f"How the {rules.slot_label(sample_round(now, settings)['slot'])} round "
+                    '<div>' + self.preview(server, sample, f"How the {rules.slot_label(sample_round(now, settings)['slot'])} round "
                                  "looks when it posts. Hint and next-round times follow each round's length. The word "
                                  "is a sample.",
-                                 settings=settings, game="decrypt", csrf=csrf))
+                                 settings=settings, game="decrypt", csrf=csrf)
+                    + self.preview(server, sample_decrypt_results(settings, now),
+                                   "The results post when a round ends"
+                                   + ("" if settings["decrypt_results"] else " (off: turn on Round results post)")
+                                   + ". The members are samples.",
+                                   channel_key="decrypt_announce_channel_id", settings=settings,
+                                   game="decrypt_results", csrf=csrf) + '</div>')
                 + '<p class="muted">Rewards: a base of 4 Cipher Shards (3 after the first letter, 2 after the clue, '
                   '1 after the last letter and still 1 after the scrambled middle letters) times the winner\'s rank '
                   'multiplier: x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from Rank 9. A third win in '
@@ -2270,9 +2293,11 @@ class WebApp:
                 f'<p class="perr" role="status" aria-live="polite"></p>'
                 f'<h3>Values</h3><ul class="chips">{chips}</ul>'
                 f'<div class="pbtns"><button name="action" value="save">Save text</button>{reset}</div>'
-                '<p class="muted">Only the post while the game is running uses this text. Solved, closed and result '
-                'posts keep their own wording. A post already up picks up the new text the next time it updates.</p>'
-                '</form></details>')
+                + ('<p class="muted">Each round\'s results post uses this text when the round ends.</p>'
+                   if game == "decrypt_results" else
+                   '<p class="muted">Only the post while the game is running uses this text. Solved, closed and result '
+                   'posts keep their own wording. A post already up picks up the new text the next time it updates.</p>')
+                + '</form></details>')
 
     def with_preview(self, left: str, preview: str) -> str:
         return f'<div class="split"><div>{left}</div>{preview}</div>'

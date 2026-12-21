@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 35
+SCHEMA_VERSION = 36
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1068,6 +1068,15 @@ ALTER TABLE settings ADD COLUMN diskcheck_hint_times TEXT NOT NULL DEFAULT '120,
 ALTER TABLE diskcheck_rounds ADD COLUMN hint_minutes TEXT;
 """
 
+# v36: Decrypt the Grid can post each round's results to the announcement channel when the round ends (Thunder,
+# 2026-12-21): the five members who decrypted it in the fewest guesses, with the hints they had out, and a line for the
+# first solver if they aren't in it. decrypt_results turns it on (off by default); post_decrypt_results is its editable
+# text (posttext, NULL = built-in).
+_SCHEMA_V36 = """
+ALTER TABLE settings ADD COLUMN decrypt_results INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN post_decrypt_results TEXT;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
@@ -1075,7 +1084,7 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               22: _SCHEMA_V22, 23: _SCHEMA_V23, 24: _SCHEMA_V24, 25: _SCHEMA_V25, 26: _SCHEMA_V26,
               27: _SCHEMA_V27, 28: _SCHEMA_V28, 29: _SCHEMA_V29, 30: _SCHEMA_V30,
               31: _SCHEMA_V31, 32: _SCHEMA_V32, 33: _SCHEMA_V33,
-              34: _SCHEMA_V34, 35: _SCHEMA_V35}
+              34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1106,6 +1115,8 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "decrypt_times": "12:00",
     "decrypt_hint_mode": "spread",
     "decrypt_extra_pct": 50,
+    "decrypt_results": 0,
+    "post_decrypt_results": None,
     "game_channel_id": None,
     "rename_enabled": 0,
     "rename_channel_id": None,
@@ -1794,6 +1805,30 @@ class Database:
             "SELECT 1 AS x FROM word_rounds WHERE id = ? AND winner_id = ? UNION ALL "
             "SELECT 1 FROM word_solves WHERE round_id = ? AND user_id = ? LIMIT 1", (round_id, user_id, round_id, user_id))
         return row is not None
+
+    async def round_solvers(self, round_id: int) -> list[dict]:
+        """Everyone who decrypted the round: the winner first, then later solvers in order. Each is a dict with
+        user_id, guesses (None for rounds from before guesses were counted), solved_at and first."""
+        rnd = await self.get_round(round_id)
+        out = []
+        if rnd is not None and rnd["winner_id"]:
+            out.append({"user_id": rnd["winner_id"], "guesses": rnd["winner_guesses"], "solved_at": rnd["solved_at"],
+                        "first": True})
+        for row in await self._all("SELECT user_id, guesses, solved_at FROM word_solves WHERE round_id = ? "
+                                   "ORDER BY solved_at, rowid", (round_id,)):
+            out.append({"user_id": row["user_id"], "guesses": row["guesses"], "solved_at": row["solved_at"],
+                        "first": False})
+        return out
+
+    async def round_guessers(self, round_id: int) -> int:
+        """How many members guessed in the round at all."""
+        row = await self._one("SELECT COUNT(*) AS n FROM word_guesses WHERE round_id = ?", (round_id,))
+        return int(row["n"])
+
+    async def round_hint_buys(self, round_id: int) -> list[aiosqlite.Row]:
+        """Every hint bought for the round: user_id, hint and created_at."""
+        return await self._all("SELECT user_id, hint, created_at FROM hint_buys WHERE round_id = ? ORDER BY id",
+                               (round_id,))
 
     async def late_solves(self, round_id: int) -> int:
         """How many members decrypted the round after its winner."""
