@@ -17,9 +17,10 @@ from typing import Any, Iterable, Optional
 import aiosqlite
 
 from . import auditlog
+from .events import join_tags, parse_tags
 from .grid import ZONE
 
-SCHEMA_VERSION = 45
+SCHEMA_VERSION = 46
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1163,6 +1164,17 @@ ALTER TABLE reward_requests ADD COLUMN mute_id INTEGER;
 ALTER TABLE reward_requests ADD COLUMN why TEXT NOT NULL DEFAULT '';
 """
 
+# v46: tags on events and on remembered games (comma lists), so a tagged event's poll only draws on remembered games
+# that share a tag. Single or multiple choice moves from one server-wide switch to each event; events that already
+# exist keep what the switch said, and the switch is now the default for new events.
+_SCHEMA_V46 = """
+ALTER TABLE events ADD COLUMN tags TEXT NOT NULL DEFAULT '';
+ALTER TABLE event_games ADD COLUMN tags TEXT NOT NULL DEFAULT '';
+ALTER TABLE events ADD COLUMN poll_multi INTEGER NOT NULL DEFAULT 0;
+UPDATE events SET poll_multi = COALESCE(
+    (SELECT event_poll_multi FROM settings WHERE settings.server_id = events.server_id), 0);
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
@@ -1172,7 +1184,7 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               31: _SCHEMA_V31, 32: _SCHEMA_V32, 33: _SCHEMA_V33,
               34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36, 37: _SCHEMA_V37,
               38: _SCHEMA_V38, 39: _SCHEMA_V39, 40: _SCHEMA_V40, 41: _SCHEMA_V41, 42: _SCHEMA_V42,
-              43: _SCHEMA_V43, 44: _SCHEMA_V44, 45: _SCHEMA_V45}
+              43: _SCHEMA_V43, 44: _SCHEMA_V44, 45: _SCHEMA_V45, 46: _SCHEMA_V46}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -2940,7 +2952,7 @@ class Database:
                     "autostart_window", "cancel_enabled", "poll_enabled", "suggest_close_hours", "poll_end_hours",
                     "poll_answers", "poll_remembered", "reward_enabled", "reward_energy", "reward_shards",
                     "reward_minutes", "paused", "signup_open_amount", "signup_open_unit",
-                    "suggest_close_unit", "poll_end_unit")
+                    "suggest_close_unit", "poll_end_unit", "tags", "poll_multi")
     DATE_FIELDS = ("starts_at", "status", "delay_minutes", "delayed_by", "discord_event_id", "channel_id",
                    "signup_message_id", "suggest_message_id", "poll_message_id", "poll_closed", "winner_game",
                    "started_at", "ended_at", "rewarded_at", "note")
@@ -3122,7 +3134,8 @@ class Database:
             (server_id, game_key, name, plays, day))
 
     async def rename_event_game(self, server_id: int, game_key: str, new_key: str, name: str) -> None:
-        """Rename a game, or merge it into another (when `new_key` is already a game): plays add up."""
+        """Rename a game, or merge it into another (when `new_key` is already a game): plays add up and the
+        tags of both are kept."""
         old = await self.get_event_game(server_id, game_key)
         if old is None:
             return
@@ -3132,12 +3145,18 @@ class Database:
             return
         other = await self.get_event_game(server_id, new_key)
         last = max(filter(None, [old["last_played"], other["last_played"] if other else None]), default=None)
+        tags = join_tags(parse_tags(f'{other["tags"] if other else ""},{old["tags"]}'))
         await self.conn.execute(
-            "INSERT INTO event_games (server_id, game_key, name, plays, last_played) VALUES (?, ?, ?, ?, ?) "
+            "INSERT INTO event_games (server_id, game_key, name, plays, last_played, tags) VALUES (?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(server_id, game_key) DO UPDATE SET plays = plays + excluded.plays, name = excluded.name, "
-            "last_played = excluded.last_played", (server_id, new_key, name, old["plays"], last))
+            "last_played = excluded.last_played, tags = excluded.tags",
+            (server_id, new_key, name, old["plays"], last, tags))
         await self.conn.execute("DELETE FROM event_games WHERE server_id = ? AND game_key = ?", (server_id, game_key))
         await self.conn.commit()
+
+    async def set_event_game_tags(self, server_id: int, game_key: str, tags: str) -> None:
+        await self._run("UPDATE event_games SET tags = ? WHERE server_id = ? AND game_key = ?",
+                        (tags, server_id, game_key))
 
     async def forget_event_game(self, server_id: int, game_key: str) -> int:
         return await self._count("DELETE FROM event_games WHERE server_id = ? AND game_key = ?", (server_id, game_key))

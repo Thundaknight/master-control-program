@@ -11,6 +11,14 @@ For a short overview and quick install, see [README.md](README.md); every comman
 - **2026-12-22, mutes on the owner and Administrators:** these were still refused with "Server owners and admins
   can't be muted". They now post a request in the approval channel (or the audit channel), like mutes on members
   above MCP's role. Bots, the immune role and shielded members still can't be muted. No schema change.
+- **2026-12-22, tags for events and games, poll choice per event:** an event has a **Tags** box (Event tab), and
+  each game on Events, Games has one too. An event with tags only recommends remembered games that share at least
+  one of them, both on the suggestions post and in the poll, so a "guest night" event only offers games tagged
+  "guest night". Members can still suggest anything. An event with no tags uses every remembered game, as before.
+  Merging two games keeps both games' tags. Each event also has its own **Poll choice** (Options, Game poll):
+  **Single choice** or **Multiple choice**. The switch in Events, Settings is now **Default poll choice** for new
+  events; existing events keep what it was set to. Schema v46 adds `events.tags`, `events.poll_multi` and
+  `event_games.tags`.
 - **2026-12-22, mutes on higher roles go to the admins:** buying a **Mute** on a member whose roles are above MCP's
   (or when MCP lacks Mute Members, or Discord refuses) now posts a request in the approval channel (the audit
   channel when none is set) instead of failing. An admin server mutes them by hand and presses **Complete**, which
@@ -914,9 +922,13 @@ the game channel otherwise. Every number below is a setting on its page under **
   **Use remembered games** on, up to half its answers are remembered games (games that won the set number of
   polls): the 2 that won most recently, then random ones. The rest are the most suggested, up to 10 answers in
   all. When the poll ends the winner is posted and counted as a win. **Events, Games** lists the remembered
-  games and can rename, merge or forget them. Each member picks one game, unless **Allow multiple
-  selections** is on in Events, Settings; then they can pick several, the most-voted game wins, and the winner
-  post counts voters rather than votes.
+  games and can tag, rename, merge or forget them. **Poll choice** is set per event: with **Single choice** each
+  member picks one game; with **Multiple choice** they can pick several, the most-voted game wins, and the winner
+  post counts voters rather than votes. New events start from **Default poll choice** in Events, Settings.
+- **Tags:** give an event a tag (such as "guest night") and give the same tag to games on **Events, Games**. That
+  event then only recommends remembered games sharing one of its tags. Capitals don't matter. The event page
+  lists the matching games. A tagged game still has to win enough polls to be remembered first. Members'
+  suggestions aren't filtered, and an event with no tags uses every remembered game.
 - **Auto start:** Discord never starts a voice event by itself. MCP starts it when someone signed up is in
   the voice channel inside the window (30 minutes either side by default, from the delayed time). If the
   window passes with nobody, the date is cancelled (or left to finish, with cancel off). Discord ends a live
