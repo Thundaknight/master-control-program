@@ -233,8 +233,7 @@ class Stats:
     new_members: int = 0
     rank_ups: list[tuple[int, str]] = field(default_factory=list)   # (user id, new rank's role name)
     demotions: int = 0
-    streams: int = 0
-    streamers: int = 0
+    streamers: int = 0        # members who went live, however many times each
     decrypts: list[DecryptRound] = field(default_factory=list)
     discs: list[DiscRound] = field(default_factory=list)
     trivia: list[TriviaRound] = field(default_factory=list)
@@ -329,9 +328,8 @@ def build_lines(stats: Stats, thresholds: tuple[int, ...] = DEFAULT_THRESHOLDS, 
     if monday and stats.demotions:
         lines.append(Line("demotions", f"⬇️ **{stats.demotions}** {'program' if stats.demotions == 1 else 'programs'} "
                                        "lost signal in the weekly check", stats.demotions))
-    if stats.streams:
-        who = f" by {programs(stats.streamers)}" if stats.streamers > 1 else ""
-        lines.append(Line("streams", f"🔴 **{plural(stats.streams, 'live stream')}**{who}", stats.streams))
+    if stats.streamers:
+        lines.append(Line("streams", f"🔴 **{programs(stats.streamers)}** went live in voice", stats.streamers))
     groups: dict[int, list[WatchCount]] = {}
     for w in stats.watches:
         groups.setdefault(w.target_id, []).append(w)

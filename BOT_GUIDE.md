@@ -8,6 +8,10 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-22, live streams in the Telemetry Report:** new switch **Live streams** on the Telemetry page, off by
+  default, so the line is gone until you turn it on. While it's off, Go Live starts aren't recorded for the report.
+  The line now counts people, like "🔴 **1 program** went live in voice". It used to count every start, so one person
+  restarting a share or changing voice channel showed as several streams. Schema v48.
 - **2026-12-22, every game in the Telemetry Report:** the report only showed one Decrypt the Grid round and the
   day's glitches. It now lists every Decrypt round, each with its start time, and adds results for Disc Check, Grid
   Trivia, Recognizer Patrol, Energy Surge, Data Heist and the Cipher Streak. A round goes in one report only: a
@@ -708,7 +712,7 @@ Dec 18):
   activity unit is a message or five minutes in voice; the bands start at 40, 100, 200 and 350 units
   (`/mcp report thresholds`).
 - New members, voice (people, total time, busiest channel, peak), rank upgrades, Monday's demotions,
-  Go Live streams, sector watches, the busiest channel and the most reacted message. Lines with nothing to say are
+  members who went live in voice (if **Live streams** is on), sector watches, the busiest channel and the most reacted message. Lines with nothing to say are
   left out; a day with nothing posts nothing.
 - **Games**, each only when it had a result:
   - Decrypt the Grid: every round solved, or ended unsolved, since the last report, with the winner, how long it

@@ -8,6 +8,7 @@ import pytest
 
 from mcpbot import telemetry as t
 from mcpbot.cogs import telemetry as cog
+from mcpbot.cogs.voice import VoiceTracker
 from tests.fakes import FakeGuild, make_bot, run
 
 PACIFIC = t.ZONE
@@ -45,7 +46,7 @@ def test_bands_and_load():
 def test_lines_skip_empty_and_use_no_digits_in_ai_facts():
     assert t.build_lines(t.Stats()) == []
     stats = t.Stats(messages=120, voice_seconds=3600, voice_people=3, voice_peak=2, new_members=1,
-                    rank_ups=[(5, "Tracer")], streams=2, streamers=2, busiest=(9, 80),
+                    rank_ups=[(5, "Tracer")], streamers=2, busiest=(9, 80),
                     decrypts=[t.DecryptRound(START, "CIPHER", 5, 42)], channel_names={9: "general"})
     lines = t.build_lines(stats, monday=False)
     keys = [line.key for line in lines]
@@ -166,7 +167,12 @@ def test_gather_reads_rank_ups_streams_and_decrypt():
         await bot.db._run("UPDATE word_rounds SET started_at = ?, solved_at = ? WHERE id = ?",
                           (t.utc_iso(START + timedelta(hours=12)), t.utc_iso(START + timedelta(hours=12, minutes=30)), rnd))
         stats = await cog.gather(bot, g, s, START, START + timedelta(days=1))
-        assert (stats.streams, stats.streamers) == (2, 1)
+        assert stats.streamers == 0                         # the switch is off by default
+        await bot.db.set_setting(g.id, "report_streams", 1)
+        s = await bot.db.get_settings(g.id)
+        stats = await cog.gather(bot, g, s, START, START + timedelta(days=1))
+        assert stats.streamers == 1                         # one person going live twice is one
+        assert t.build_lines(stats)[0].text == "🔴 **1 program** went live in voice"
         began = START + timedelta(hours=12)
         assert stats.decrypts == [t.DecryptRound(began, None, 7, 30)]   # still open until the next noon: no word
         await bot.db.update_round(rnd, closed=1)
@@ -375,3 +381,27 @@ def test_game_line_wording():
     assert "tripped the alarm" in t.heist_line(t.HeistResult(False, 2)).text
     many = t.decrypt_line([t.DecryptRound(START, "WORD")] * (t.MAX_ROUNDS + 2)).text
     assert many.count("\n") == t.MAX_ROUNDS + 1 and many.endswith("and 2 more")
+
+
+def test_go_live_is_only_recorded_when_switched_on():
+    async def go():
+        bot = await make_bot()
+        g = gather_guild()
+        await bot.db.get_settings(g.id)
+        room = Room(40, "Lounge", kind=discord.ChannelType.voice, guild=g)
+        member = SimpleNamespace(id=5, bot=False, guild=g)
+        quiet = SimpleNamespace(self_stream=False, channel=room)
+        live = SimpleNamespace(self_stream=True, channel=room)
+        tracker = VoiceTracker(bot)
+
+        async def starts():
+            return len(await bot.db.stream_starts_between(g.id, "2000", "3000"))
+
+        await tracker.on_voice_state_update(member, quiet, live)
+        assert await starts() == 0
+        await bot.db.set_setting(g.id, "report_streams", 1)
+        await tracker.on_voice_state_update(member, quiet, live)
+        await tracker.on_voice_state_update(member, live, live)      # a mute mid-stream isn't a new one
+        assert await starts() == 1
+        await bot.db.close()
+    run(go())

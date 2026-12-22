@@ -20,7 +20,7 @@ from . import auditlog
 from .events import join_tags, parse_tags
 from .grid import ZONE
 
-SCHEMA_VERSION = 47
+SCHEMA_VERSION = 48
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1186,6 +1186,11 @@ CREATE TABLE word_checks (
 );
 """
 
+# v48: the Telemetry report's live stream line gets its own switch. Off, Go Live starts aren't recorded either.
+_SCHEMA_V48 = """
+ALTER TABLE settings ADD COLUMN report_streams INTEGER NOT NULL DEFAULT 0;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
@@ -1196,7 +1201,7 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36, 37: _SCHEMA_V37,
               38: _SCHEMA_V38, 39: _SCHEMA_V39, 40: _SCHEMA_V40, 41: _SCHEMA_V41, 42: _SCHEMA_V42,
               43: _SCHEMA_V43, 44: _SCHEMA_V44, 45: _SCHEMA_V45, 46: _SCHEMA_V46,
-              47: _SCHEMA_V47}
+              47: _SCHEMA_V47, 48: _SCHEMA_V48}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1217,6 +1222,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "report_enabled": 0,
     "report_channel_id": None,
     "report_ai": 1,
+    "report_streams": 0,
     "report_thresholds": "40,100,200,350",
     "report_member_role_id": None,
     "report_last_posted": None,

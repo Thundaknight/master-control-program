@@ -215,9 +215,9 @@ async def gather(bot, guild: discord.Guild, settings, start: datetime, end: date
         stats.busiest = max(per_channel.items(), key=lambda item: item[1])
     await add_voice_time(bot, guild, stats, start, end, excluded, roles)
     s_iso, e_iso = utc_iso(start), utc_iso(end)
-    streams = await db.stream_starts_between(guild.id, s_iso, e_iso)
-    stats.streams = len(streams)
-    stats.streamers = len({r["user_id"] for r in streams})
+    if settings["report_streams"]:
+        # People, not starts: restarting a share or moving channel mid-stream logs another start.
+        stats.streamers = len({r["user_id"] for r in await db.stream_starts_between(guild.id, s_iso, e_iso)})
     await add_rank_changes(bot, guild, stats, s_iso, e_iso)
     await add_games(bot, guild, stats, start, end)
     catches: dict[int, int] = {}
