@@ -10,7 +10,17 @@ from tests.test_web import client_for, patch_roles
 
 
 def test_rules():
-    assert [rankbonus.multiplier(n) for n in range(1, 13)] == [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 5, 5]
+    default = dict(SETTINGS_DEFAULTS)
+    assert [rankbonus.multiplier(default, n) for n in range(1, 13)] == [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 5, 5]
+    assert rankbonus.describe(default).endswith("x4 for Ranks 7-8 and x5 from Rank 9")
+    mine = {**default, "rank_bonus_values": "1,2,2,8"}
+    assert rankbonus.multiplier(mine, 4) == 8 and rankbonus.multiplier(mine, 9) == 8
+    assert rankbonus.describe(mine) == "x1 for Rank 1, x2 for Ranks 2-3 and x8 from Rank 4"
+    assert rankbonus.phrase("trivia", rankbonus.span({**mine, "rank_bonus_games": "trivia"}, "trivia")) == \
+        ", times your rank multiplier (x1 to x8)"
+    flat = {**default, "rank_bonus_values": "1,1,1"}
+    assert rankbonus.span(flat, "decrypt") is None and rankbonus.describe(flat) == "x1 for every rank"
+    assert rankbonus.values({"rank_bonus_values": "1,0,x"})[-1] == 5       # unreadable: the defaults
     assert rankbonus.parse("trivia,heist,,decrypt") == {"trivia", "decrypt"}
     assert rankbonus.store(["surge", "decrypt", "heist"]) == "decrypt,surge"
     assert rankbonus.parse(SETTINGS_DEFAULTS["rank_bonus_games"]) == {"decrypt", "diskcheck"}
@@ -96,7 +106,7 @@ def test_trivia_and_recognizer_pay_by_rank():
         await db.answer_trivia(row["id"], 7, 0, 1, True, now.isoformat())
         await trivia.close(guild, row)
         assert (await db.get_member(guild.id, 7))["cipher_shards"] == 4          # one right at 2, times x2
-        embed = recognizer_cog.quiz_embed("hello", now, 3, 2, now, rank_bonus=True)
+        embed = recognizer_cog.quiz_embed("hello", now, 3, 2, now, rank_bonus=(1, 5))
         assert "2** more, times your rank multiplier (x1 to x5)." in str(embed.to_dict())
         await db.close()
     run(go())
@@ -107,7 +117,7 @@ def test_ranks_page_shows_and_saves_the_bonus():
         bot, guild, client, csrf = await client_for()
         patch_roles(guild)
         page = await (await client.get(f"/s/{guild.id}/ranks")).text()
-        assert "Rank bonus" in page and '<strong>x3</strong>' in page
+        assert "Rank bonus" in page and 'name="bonus_5" value="3"' in page
         assert 'name="rank_bonus_decrypt" value="1" checked' in page
         assert 'name="rank_bonus_trivia" value="1">' in page and "rank_bonus_heist" not in page
         await bot.db.set_setting(guild.id, "post_trivia", "# Trivia\nWin {reward}")
@@ -123,4 +133,36 @@ def test_ranks_page_shows_and_saves_the_bonus():
         assert (await bot.db.get_settings(guild.id))["rank_bonus_games"] == ""
         await client.close()
         await bot.db.close()
+    run(go())
+
+
+def test_rank_bonuses_can_be_edited():
+    async def go():
+        bot, guild, client, csrf = await client_for()
+        patch_roles(guild)
+        db = bot.db
+        ranks = await db.list_ranks(guild.id)
+        last = ranks[-1]["rank_number"]
+        form = {"csrf": csrf}
+        for r in ranks:
+            n = r["rank_number"]
+            form |= {f"role_{n}": str(r["role_id"] or ""), f"min_messages_{n}": str(r["min_messages"]),
+                     f"min_energy_{n}": str(r["min_energy"]), f"min_wins_{n}": str(r["min_wins"]),
+                     f"weekly_upkeep_{n}": str(r["weekly_upkeep"]), f"bonus_{n}": "2"}
+        form |= {"bonus_1": "1", f"bonus_{last}": "9"}
+        resp = await client.post(f"/s/{guild.id}/ranks", data=form, allow_redirects=False)
+        assert resp.status in (302, 303)
+        settings = await db.get_settings(guild.id)
+        assert rankbonus.values(settings) == [1] + [2] * (last - 2) + [9]
+        game = await (await client.get(f"/s/{guild.id}/game")).text()
+        assert "(x1 to x9)" in game and f"x9 from Rank {last}" in game
+
+        resp = await client.post(f"/s/{guild.id}/ranks", data={**form, "bonus_2": "0"}, allow_redirects=False)
+        assert "Rank%202%20bonus" in resp.headers["Location"]
+        assert rankbonus.values(await db.get_settings(guild.id))[1] == 2         # a bad number changes nothing
+
+        await db.remove_rank(guild.id, last)
+        assert rankbonus.values(await db.get_settings(guild.id)) == [1] + [2] * (last - 2)
+        await client.close()
+        await db.close()
     run(go())

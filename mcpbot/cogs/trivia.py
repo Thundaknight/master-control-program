@@ -43,7 +43,7 @@ def iso(at: datetime) -> str:
     return at.astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
-def round_embed(row, players: int, template: Optional[str] = None, rank_bonus: bool = False) -> discord.Embed:
+def round_embed(row, players: int, template: Optional[str] = None, rank_bonus: Optional[tuple[int, int]] = None) -> discord.Embed:
     """The round's post. `template` is the admin's text for an open round (posttext), None for the built-in."""
     questions = rules.load(row["questions"])
     closes = datetime.fromisoformat(row["closes_at"])
@@ -212,7 +212,7 @@ class GridTrivia(commands.Cog):
         await db.update_trivia(round_id, channel_id=channel.id, temp_channel=int(temp))
         row = await db.get_trivia(round_id)
         sent = await channel.send(embed=round_embed(row, 0, settings["post_trivia"],
-                                                  rankbonus.applies(settings, "trivia")), view=self.view, allowed_mentions=NO_PINGS)
+                                                  rankbonus.span(settings, "trivia")), view=self.view, allowed_mentions=NO_PINGS)
         await db.update_trivia(round_id, message_id=sent.id)
         made = {"gemini": "Gemini", "builtin": "the built-in list", "mixed": "Gemini and the built-in list"}[source]
         where = f"its own channel #{channel.name}" if temp else f"#{channel.name}"
@@ -233,7 +233,7 @@ class GridTrivia(commands.Cog):
         try:
             settings = await self.bot.db.get_settings(row["server_id"])
             await message.edit(embed=round_embed(row, players, settings["post_trivia"],
-                                                 rankbonus.applies(settings, "trivia")), view=closed_view() if row["closed"] else self.view)
+                                                 rankbonus.span(settings, "trivia")), view=closed_view() if row["closed"] else self.view)
         except discord.HTTPException as exc:
             log.warning("Grid Trivia: couldn't edit round %s: %s", round_id, exc)
 

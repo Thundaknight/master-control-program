@@ -51,7 +51,7 @@ def display(guild, uid: int) -> str:
 
 def quiz_embed(text: str, sent_at: datetime, reward: int, first_bonus: int, closes: datetime,
                template: Optional[str] = None, hours: Optional[int] = None,
-               rank_bonus: bool = False) -> discord.Embed:
+               rank_bonus: Optional[tuple[int, int]] = None) -> discord.Embed:
     """The quiz post. `template` is the admin's text (posttext), None for the built-in."""
     embed = post_embed("recognizer", template, {
         "quote": rules.quote_block(text), "sent": rules.sent_month(sent_at), "reward": reward,
@@ -231,7 +231,7 @@ class RecognizerPatrol(commands.Cog):
         await db.update_quiz(quiz_id, channel_id=channel.id, temp_channel=int(temp))
         embed = quiz_embed(message.content, message.created_at, settings["recognizer_reward"],
                            settings["recognizer_first_bonus"], closes, settings["post_recognizer"],
-                           settings["recognizer_open_hours"], rankbonus.applies(settings, "recognizer"))
+                           settings["recognizer_open_hours"], rankbonus.span(settings, "recognizer"))
         sent = await channel.send(embed=embed, view=pick_view(self, guild, ids), allowed_mentions=NO_PINGS)
         await db.update_quiz(quiz_id, message_id=sent.id)
         where = f"its own channel #{channel.name}" if temp else f"#{channel.name}"

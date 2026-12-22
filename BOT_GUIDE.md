@@ -8,6 +8,10 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-22, editable rank bonuses:** the **Rank bonus** column on Settings, Ranks is now a box per rank (whole
+  numbers, 1 to 20) saved with **Save ranks**. The defaults are the same x1 to x5 as before. Payouts, game posts and
+  the page's own explanations use your numbers. A new rank starts with the highest rank's bonus, and removing the
+  highest rank removes its bonus. Schema v44 adds `settings.rank_bonus_values`.
 - **2026-12-22, rank bonus on the Ranks page:** Settings, Ranks now shows each rank's bonus (x1 to x5) in a **Rank
   bonus** column, and a **Rank bonus** section below with a switch per game for which ones multiply the Cipher
   Shards a member wins by it. Decrypt the Grid and Disc Check are on, as before; Grid Trivia, Recognizer Patrol,
@@ -643,8 +647,8 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ### Rank bonus
 
-Higher ranks can win more Cipher Shards: x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8 and x5 from Rank 9.
-Settings, Ranks lists each rank's bonus, and the switches under **Rank bonus** pick the games that use it. Decrypt
+Higher ranks can win more Cipher Shards. By default it's x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8 and x5
+from Rank 9. Change each rank's number (1 to 20) in the **Rank bonus** column on Settings, Ranks, and the switches under **Rank bonus** pick the games that use it. Decrypt
 the Grid and Disc Check start on; the others start off. Energy is never multiplied. A change counts for every payout
 from then on, including rounds already running. Data Heist can't have it: its payout is the crew's own stakes.
 
@@ -699,7 +703,7 @@ Dec 18):
   after the first solve** (percent of a win's Energy, 0 for none) and **Count it as a win**. Members who
   already decrypted it can't guess again or buy hints for it.
 - The first right guess wins a base of **4** Cipher Shards (3 after the first hint, 2 after the second,
-  1 after the third or fourth) times the winner's rank multiplier (see Rank bonus under How ranks work): x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8
+  1 after the third or fourth) times the winner's rank multiplier (see Rank bonus under How ranks work), by default x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8
   and x5 from Rank 9 (with no hints: 4, 8, 12, 16 or 20 shards), plus **5** on a member's third win in
   one Monday to Sunday week. A win also gives 20
   Energy and counts toward Rank 8's three wins.

@@ -41,7 +41,7 @@ def iso(at: datetime) -> str:
 
 
 def glitch_embed(row, now: Optional[datetime] = None, template: Optional[str] = None,
-                 minutes: Optional[int] = None, rank_bonus: bool = False) -> discord.Embed:
+                 minutes: Optional[int] = None, rank_bonus: Optional[tuple[int, int]] = None) -> discord.Embed:
     """The glitch post in any state: up, caught or faded. `template` is the admin's text for a glitch that's up
     (posttext), None for the built-in."""
     if row["winner_id"]:
@@ -181,7 +181,7 @@ class GlitchHunt(commands.Cog):
             row = await db.get_glitch(row["id"])
             try:
                 message = await channel.send(embed=glitch_embed(row, now, settings["post_glitch"], settings["glitch_minutes"],
-                                                                  rankbonus.applies(settings, "glitch")),
+                                                                  rankbonus.span(settings, "glitch")),
                                                view=self.view, allowed_mentions=NO_PINGS)
             except discord.HTTPException as exc:
                 log.warning("Glitch Hunt: couldn't post in #%s: %s", getattr(channel, "name", "?"), exc)
@@ -231,7 +231,7 @@ class GlitchHunt(commands.Cog):
         try:
             settings = await self.bot.db.get_settings(guild.id)
             embed = glitch_embed(row, template=settings["post_glitch"], minutes=settings["glitch_minutes"],
-                                 rank_bonus=rankbonus.applies(settings, "glitch"))
+                                 rank_bonus=rankbonus.span(settings, "glitch"))
             await channel.get_partial_message(row["message_id"]).edit(embed=embed, view=view)
         except discord.HTTPException as exc:
             log.warning("Glitch Hunt: couldn't edit glitch %s: %s", glitch_id, exc)

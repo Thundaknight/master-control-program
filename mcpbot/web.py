@@ -884,7 +884,7 @@ def sample_glitch(settings, now: datetime):
     expires = now + timedelta(minutes=settings["glitch_minutes"])
     row = {"id": 1, "winner_id": None, "ended": 0, "reward": (low + high) // 2, "expires_at": expires.isoformat()}
     embed = glitch_embed(row, now, settings["post_glitch"], settings["glitch_minutes"],
-                         rankbonus.applies(settings, "glitch"))
+                         rankbonus.span(settings, "glitch"))
     return embed, {"buttons": (("⚡ Capture", "danger"),)}, now
 
 
@@ -914,7 +914,7 @@ def sample_surge(settings, now: datetime):
            "overcharge_level": 0, "paid_reward": None}
     posted = surge_rules.posts_at(start, settings["surge_hour"], grid.ZONE)
     return surge_embed(row, {}, settings["surge_hour"], settings["post_surge"],
-                       rankbonus.applies(settings, "surge")), {}, posted
+                       rankbonus.span(settings, "surge")), {}, posted
 
 
 def sample_heist(settings, now: datetime):
@@ -933,7 +933,7 @@ def sample_quiz(settings, now: datetime):
     sent = posted - timedelta(days=max(settings["recognizer_min_age_days"], 30) + 47)
     embed = quiz_embed(SAMPLE_QUOTE, sent, settings["recognizer_reward"], settings["recognizer_first_bonus"], closes,
                        settings["post_recognizer"], settings["recognizer_open_hours"],
-                       rankbonus.applies(settings, "recognizer"))
+                       rankbonus.span(settings, "recognizer"))
     return embed, {"menu": "Who sent it?"}, posted
 
 
@@ -944,13 +944,13 @@ def sample_trivia(settings, now: datetime):
     row = {"questions": trivia_rules.dump(questions), "closed": 0, "seconds": settings["trivia_seconds"],
            "reward": settings["trivia_reward"], "perfect_bonus": settings["trivia_perfect_bonus"],
            "started_at": posted.isoformat(), "closes_at": trivia_rules.close_at(day, grid.ZONE).isoformat()}
-    return trivia_embed(row, 0, settings["post_trivia"], rankbonus.applies(settings, "trivia")), {"buttons": ("🧠 Start trivia",)}, posted
+    return trivia_embed(row, 0, settings["post_trivia"], rankbonus.span(settings, "trivia")), {"buttons": ("🧠 Start trivia",)}, posted
 
 
 def sample_decrypt(settings, now: datetime):
     rnd = sample_round(now, settings)
     return (round_embed(rnd, now, template=settings["post_decrypt"], late_shards=settings["decrypt_late_shards"],
-                        rank_bonus=rankbonus.applies(settings, "decrypt")),
+                        rank_bonus=rankbonus.span(settings, "decrypt")),
             {"buttons": ("🔐 Transmit guess",)},
             rules.iso_to_dt(rnd["started_at"]))
 
@@ -2163,7 +2163,7 @@ class WebApp:
             body.append(f"<tr><td>{n}</td><td>{select(f'role_{n}', roles(server), r['role_id'], 'no role')}</td>"
                         + "".join(f"<td>{number(f'{k}_{n}', values[k])}</td>"
                                   for k in ("min_messages", "min_energy", "min_wins", "weekly_upkeep"))
-                        + f'<td><strong>x{rankbonus.multiplier(n)}</strong></td></tr>')
+                        + f'<td><label style="white-space:nowrap">x {number(f"bonus_{n}", rankbonus.multiplier(settings, n), 1, rankbonus.MOST)}</label></td></tr>')
         return (
             "Role names always come from Discord. Ranks 1 to 5 are permanent once reached; ranks with "
             f'weekly upkeep drop one rank on Monday if it was missed, never below Rank {settings["demotion_floor"]}. '
@@ -2185,7 +2185,7 @@ class WebApp:
             f'<div class="field"><div class="tipname"><strong>{e(name)}</strong>{qtip(covers)}</div>'
             f'<div>{toggle(f"rank_bonus_{game}", game in on)}</div></div>' for game, name, covers in rankbonus.GAMES)
         return ('<h2 id="rank-bonus">Rank bonus</h2><p class="muted">In these games, the Cipher Shards a member wins '
-                'are multiplied by their rank: x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8 and x5 from Rank 9. '
+                'are multiplied by the Rank bonus in the table above. '
                 'Energy is never multiplied. A change counts for every payout from then on, rounds already running '
                 'included. Data Heist can\'t have it, because its payout is the crew\'s own stakes.</p>'
                 f'<form class="settings" method="post" action="/s/{server.id}/save/rank_bonus">{self.hidden(csrf)}'
@@ -2357,8 +2357,7 @@ class WebApp:
                                    game="decrypt_results", csrf=csrf) + '</div>')
                 + '<p class="muted">Rewards: a base of 4 Cipher Shards (3 after the first letter, 2 after the clue, '
                   '1 after the last letter and still 1 after the scrambled middle letters)'
-                + (' times the winner\'s rank multiplier: x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from '
-                   'Rank 9' if rankbonus.applies(settings, "decrypt") else ', with no rank bonus')
+                + (f' times the winner\'s rank multiplier: {rankbonus.describe(settings)}' if rankbonus.span(settings, "decrypt") else ', with no rank bonus')
                 + f' (<a href="/s/{server.id}/ranks#rank-bonus">change</a>). A third win in '
                   'one week adds 5. Every win also gives Energy. Wins from the day\'s second round on pay the Reward '
                   'in later rounds percent. When every day from Monday to Sunday is solved, the Cipher Streak pays '
@@ -3323,6 +3322,19 @@ class WebApp:
                     new_roles.append(server.get_role(role_id))
                 await db.upsert_rank(server.id, n, **fields)
                 changed.append(f"Rank {n}")
+        settings = await db.get_settings(server.id)
+        bonuses = {n: rankbonus.multiplier(settings, n) for n in range(1, max((r["rank_number"] for r in ranks), default=0) + 1)}
+        before = dict(bonuses)
+        for n in bonuses:
+            if form.get(f"bonus_{n}") is None:
+                continue
+            try:
+                bonuses[n] = parse_value(server, f"int:1:{rankbonus.MOST}", form.get(f"bonus_{n}"))
+            except ValueError as exc:
+                problems.append(f"Rank {n} bonus: {exc}")
+        if bonuses != before:
+            await db.set_setting(server.id, rankbonus.VALUES, ",".join(map(str, bonuses.values())))
+            changed.append("Rank bonus (" + ", ".join(f"Rank {n} x{v}" for n, v in bonuses.items() if v != before[n]) + ")")
         if changed:
             await self.log(server, member, "Ranks updated", details=", ".join(changed))
         warnings = hierarchy_warnings(server, new_roles) if new_roles else []
