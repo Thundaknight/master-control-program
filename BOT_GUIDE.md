@@ -8,6 +8,9 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-22, mutes on the owner and Administrators:** these were still refused with "Server owners and admins
+  can't be muted". They now post a request in the approval channel (or the audit channel), like mutes on members
+  above MCP's role. Bots, the immune role and shielded members still can't be muted. No schema change.
 - **2026-12-22, tags for events and games, poll choice per event:** an event has a **Tags** box (Event tab), and
   each game on Events, Games has one too. An event with tags only recommends remembered games that share at least
   one of them, both on the suggestions post and in the poll, so a "guest night" event only offers games tagged
@@ -873,8 +876,8 @@ the game channel otherwise. Every number below is a setting on its page under **
 - **Rename / Undo rename:** the same rules as `/rename` and `/unrename` (pick a member, then type the name).
 - **Mute:** pick a member who is in a voice channel, then confirm. MCP server mutes them in voice for the set
   minutes (text chat isn't affected), then unmutes them; if they left voice before it ended, they're
-  unmuted when they next join. Owners, admins, bots, the immune role and shielded members can't be muted. A member
-  above MCP's role is muted by an admin instead: the request goes to the approval channel, and the Cipher Shards
+  unmuted when they next join. Bots, the immune role and shielded members can't be muted. The server
+  owner, Administrators and members above MCP's role are muted by an admin instead: the request goes to the approval channel, and the Cipher Shards
   are taken and the time starts when the admin presses **Complete**. A buyer waits the set hours between mutes, and the same member can't be muted
   again for the set protection hours. Admins can unmute early in Discord (no refund).
 - **Shield:** blocks new renames and mutes on the buyer for the set days. A rename already running keeps
@@ -1071,7 +1074,7 @@ doesn't pick up changes).
 | A custom reward says it can't be bought right now | Set an audit log channel on Settings, General. Custom reward requests go there. |
 | A reward request is in the audit channel | A member bought a custom reward. Give it to them, then press **Complete** (that takes the Cipher Shards). If Complete says they no longer have enough, or it can't be done, press **Cancel**. |
 | A member's upload for a custom reward was refused | Uploads take only images, sounds and video (by extension, type and the file's contents), up to the server's upload size for bots. Ask them to send a PNG, JPG, MP3, MP4 or similar. |
-| Mute says it can't mute someone, or every mute goes to the admins | Give MCP's role Mute Members in Server Settings, Roles. Members above MCP's role need an approval (or audit) channel, where an admin mutes them by hand. Server owners and Administrators can never be muted. |
+| Mute says it can't mute someone, or every mute goes to the admins | Give MCP's role Mute Members in Server Settings, Roles. The server owner, Administrators and members above MCP's role need an approval (or audit) channel, where an admin mutes them by hand. |
 | A mute request is in the approval channel | MCP couldn't mute that member itself. While they're in voice, right-click them and pick Server Mute, then press **Complete**. If they've left voice, wait until they're back or press **Cancel**. |
 | A member is still server muted after their mute ended | They left voice before it ended. MCP unmutes them when they next join voice, or an admin can unmute them by hand. |
 | Shop buttons say "This interaction failed" | The bot was offline when pressed, or the post is from an old version: press Post shop again. |

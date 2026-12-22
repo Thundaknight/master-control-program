@@ -96,7 +96,9 @@ def test_who_cannot_be_muted():
         bot, g, announce, rename, cog = await setup()
         buyer = g.get_member(2)
         g.members_by_id[5] = MuteMember(5, g, admin=True)
-        for target, message in ((buyer, "yourself"), (g.get_member(1), "owners"), (g.get_member(5), "admins")):
+        # With nowhere to send a request, the owner and Administrators are refused.
+        for target, message in ((buyer, "yourself"), (g.get_member(1), "own the server"),
+                                (g.get_member(5), "Administrator")):
             with pytest.raises(BotError, match=message):
                 await cog.do_mute(g, buyer, target)
         await bot.db.set_setting(g.id, "mute_enabled", 0)
@@ -501,6 +503,18 @@ def test_mute_on_a_higher_role_goes_to_the_approval_channel():
         assert (await bot.db.get_member(g.id, 2))["cipher_shards"] == 60
         assert (await bot.db.active_mute(g.id, 5))["minutes"] == 5 and "🔇" in announce.sent[-1]
         assert "Completed by" in str(approvals.posts[-1].edited["embed"].to_dict())
+        await bot.db.close()
+    run(go())
+
+
+def test_mutes_on_the_owner_and_administrators_go_to_the_approval_channel():
+    async def go():
+        bot, g, announce, approvals, cog, boss, press = await manual_mute_setup()
+        low_admin = g.members_by_id[7] = MuteMember(7, g, admin=True)           # below MCP, still asks first
+        for buyer, target, why in ((2, g.get_member(1), "own the server"), (4, low_admin, "Administrator")):
+            assert "asked the admins" in await cog.do_mute(g, g.get_member(buyer), target)
+            assert target.mutes == [] and why in str(approvals.posts[-1].kwargs["embed"].to_dict())
+        assert len(await bot.db.open_requests(g.id)) == 2
         await bot.db.close()
     run(go())
 
