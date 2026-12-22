@@ -66,6 +66,39 @@ def test_match_numbers_and_alternate_titles():
     assert dc.is_match("le fabuleux destin damelie poulain", amelie)
 
 
+def test_first_film_title_never_wins_a_sequel_round():
+    red2 = film(146216, "RED 2", 2013, alternate_titles=["RED 2: Retired, Extremely Dangerous", "RED リターンズ",
+                                                         "Red II", "RED: The Legend", "赤焰战场2"])
+    red = film(39514, "RED", 2010, alternate_titles=["RED: Retired, Extremely Dangerous", "레드"])
+    for lib in ([red2], [red, red2]):
+        assert not dc.is_match("Red", red2, lib)
+        assert dc.is_match("red 2", red2, lib) and dc.is_match("Red II", red2, lib)
+        assert dc.is_match("red リターンズ", red2, lib)                  # the Japanese title itself still counts
+    assert dc.is_match("red", red, [red, red2]) and not dc.is_match("red 2", red, [red, red2])
+    scary = film(3, "Scary Movie 5", 2013, alternate_titles=["Scary MoVie"])
+    assert not dc.is_match("Scary Movie", scary) and dc.is_match("scary movie 5", scary)
+    part = film(4, "Back to the Future Part II", 1989, alternate_titles=["Back to the Future", "Back to the Future 2"])
+    assert not dc.is_match("back to the future", part) and dc.is_match("back to the future 2", part)
+    assert dc.is_match("1917", film(5, "1917", 2019)) and dc.is_match("se7en", film(6, "Seven", 1995,
+                                                                                   alternate_titles=["Se7en"]))
+
+
+def test_roman_numerals_are_numbers():
+    mi2 = film(1, "Mission: Impossible II", 2000)
+    assert dc.is_match("mission impossible 2", mi2)
+    assert not dc.is_match("mission impossible", mi2) and not dc.is_match("mission impossible iii", mi2)
+    assert dc.normalize("Rocky V") == "rocky 5" and dc.normalize("V for Vendetta") == "v for vendetta"
+    assert dc.normalize("X") == "x"
+
+
+def test_hint_rows():
+    rows = dc.hint_rows(12, "spread", None, [2, 3, 4, 8])
+    assert [r[1] for r in rows] == ["At the start", "2 h in", "4 h in", "6 h in", "10 h in"]
+    assert [r[3] for r in rows] == [1, 2, 3, 4, 8] and "actor" in rows[2][2]
+    late = dc.hint_rows(6, "fixed", "30,90,300,400", [2, 3, 4, 8])
+    assert late[1][1] == "30 min in" and late[4][1].startswith("Won't post") and late[4][3] == 0
+
+
 def test_closer_film_in_library_wins():
     alien, aliens = film(1, "Alien", 1979), film(2, "Aliens", 1986)
     lib = [alien, aliens]
