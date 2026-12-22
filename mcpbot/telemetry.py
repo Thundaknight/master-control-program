@@ -444,9 +444,10 @@ GEMINI_RETRY_DELAYS = (3.0, 10.0)           # seconds to wait before the 2nd and
 
 async def gemini_text(prompt: str, *, temperature: float = 1.0, json_reply: bool = True,
                       session: Optional[aiohttp.ClientSession] = None, label: str = "Gemini",
-                      retry_delays: tuple[float, ...] = GEMINI_RETRY_DELAYS) -> Optional[str]:
+                      retry_delays: tuple[float, ...] = GEMINI_RETRY_DELAYS, timeout: float = 30) -> Optional[str]:
     """One Gemini call over plain REST, tried again after `retry_delays` when Gemini is busy or down (HTTP 429/5xx,
-    a dropped connection or a timeout). None on no key, any other error, or every try failing. Each try has 30 s.
+    a dropped connection or a timeout). None on no key, any other error, or every try failing. Each try has `timeout`
+    seconds (a `session` passed in keeps its own).
     Never logs the key. AI Usage gets one row per try."""
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
@@ -457,7 +458,7 @@ async def gemini_text(prompt: str, *, temperature: float = 1.0, json_reply: bool
         config["responseMimeType"] = "application/json"
     body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": config}
     own = session is None
-    http = session or aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30))
+    http = session or aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout))
     try:
         for attempt in range(len(retry_delays) + 1):
             if attempt:

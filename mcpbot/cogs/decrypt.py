@@ -44,6 +44,7 @@ CLOSED_COLOUR = 0x3A3F55
 HINT_COLOUR = 0xFFB000
 WIN_COLOUR = 0xFFD700
 RESULTS_COLOUR = 0x00F0FF
+WORD_CHECK_TIMEOUT = 8  # seconds: a member is waiting on the answer, so one short try and no retries
 EDIT_DELAY = 3          # seconds: guesses close together share one embed edit
 
 
@@ -249,6 +250,7 @@ class Decrypt(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.view = GuessView(self)
+        self.builtin_words = {word for word, _ in rules.load_words()}
         self.cooldowns: dict[tuple[int, int], float] = {}
         self.edit_tasks: dict[int, asyncio.Task] = {}
         self.locks: dict[int, asyncio.Lock] = {}
@@ -742,9 +744,26 @@ class Decrypt(commands.Cog):
             await interaction.response.send_message("✅ You've already decrypted today's key.", ephemeral=True)
             return
         guess = rules.normalize(text)
+        reply = interaction.response.send_message
+        # A guess of the wrong length only hears the length, so it gives nothing away and isn't worth a Gemini call.
+        if guess != rnd["word"] and len(guess) == len(rnd["word"]) \
+                and (await db.get_settings(guild.id))["decrypt_word_check"]:
+            real = await self.known_word(guild.id, guess)
+            if real is None:
+                await interaction.response.defer(ephemeral=True, thinking=True)     # Discord only waits 3 seconds
+                reply = interaction.followup.send
+                real = await self.ask_word(guess)
+                rnd = await db.get_round(round_id)
+                if rnd is None or rnd["closed"]:
+                    await reply("Too late: this transmission has closed.", ephemeral=True)
+                    return
+            if not real:
+                await reply(f"⚠️ `{guess}` isn't a word I know, so it wasn't counted as a guess. Try a real word "
+                            f"<t:{int(clock.time() + self.cooldown_left(guild.id, user.id)) + 1}:R>.", ephemeral=True)
+                return
         mine = await db.count_guess(round_id, user.id)
         if guess != rnd["word"]:
-            await interaction.response.send_message(
+            await reply(
                 f"❌ Decryption failed. `{guess or '?'}` isn't the key. {rules.letter_feedback(guess, rnd['word'])}",
                 ephemeral=True)
             self.refresh_soon(guild, round_id)
@@ -768,6 +787,26 @@ class Decrypt(commands.Cog):
             await self.check_streak(guild, rnd)
         except Exception:
             log.exception("Decrypt the Grid: Cipher Streak check failed for round %s", round_id)
+
+    async def known_word(self, guild_id: int, guess: str) -> Optional[bool]:
+        """Whether a guess is a real word, from what's known without asking Gemini. None when it has to be asked. The
+        server's word list comes before the saved answers, so an admin can add a word Gemini got wrong."""
+        if rules.repeated_letter(guess):
+            return False
+        if guess in self.builtin_words or await self.bot.db.in_word_list(guild_id, guess):
+            return True
+        return await self.bot.db.word_check(guess)
+
+    async def ask_word(self, guess: str) -> bool:
+        """Gemini's answer on a guess, saved so each word is asked once. No clear answer (no key, an error, too slow)
+        lets the guess through and isn't saved: Gemini being down mustn't stop the game."""
+        text = await gemini_text(rules.guess_prompt(guess), temperature=0, label="Decrypt guess", retry_delays=(),
+                                 timeout=WORD_CHECK_TIMEOUT)
+        real = rules.parse_guess_reply(text)
+        if real is None:
+            return True
+        await self.bot.db.save_word_check(guess, real)
+        return real
 
     async def announce_winner(self, guild: discord.Guild, user, rnd, win: Win) -> None:
         """The public "Grid decrypted" post, in the announcement channel if one is set, else the game channel. It

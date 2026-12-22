@@ -1054,6 +1054,10 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("decrypt_ai", "Gemini words", "Gemini picks each round's word (any word, 5 to 10 letters) and its clue. It "
          "only gets the words used in the last 90 days, to skip them. The word list is used when this is off or "
          "Gemini can't answer.", "bool"),
+        ("decrypt_word_check", "Real words only", "A guess has to be a real word, so nobody can send AAAAA to find "
+         "letters. Gemini checks guesses of the right length and gets only the guessed letters. A guess that isn't a "
+         "word doesn't count, but the 30 second wait still applies. If Gemini can't answer, the guess is allowed. "
+         "Words on the word list always pass.", "bool"),
         ("game_channel_id", "Game channel", "Also where the other games post unless they have their own channel.",
          "post"),
         ("decrypt_category_id", "Temporary channel category", "Pick a category and MCP makes a decrypt-the-grid "

@@ -26,7 +26,7 @@ admin web page so most settings can be changed without typing commands.
 - **Admin web page** with Discord login: a dashboard, server stats with charts and CSV export, member
   management, game settings with live previews of each post, and a tagged, searchable audit log and Gemini AI token usage.
 - **Privacy by design.** Only counts and ids are stored, never message text. The optional Gemini
-  integration never receives usernames or messages.
+  integration never receives usernames or messages; puzzle guesses go to it as single words, with no name attached.
 
 ## Requirements
 
@@ -63,7 +63,7 @@ Edit `.env`. Only `DISCORD_TOKEN` is required.
 | `DISCORD_TOKEN` | (required) | The bot token. |
 | `DB_PATH` | `/data/mcp.db` | Where the SQLite database is kept. |
 | `LOG_LEVEL` | `INFO` | Logging detail. |
-| `GEMINI_API_KEY` | (empty) | Optional. Report quips, puzzle clues, trivia questions, a second check on renames and the bot's daily status. Built-in text is used without it. |
+| `GEMINI_API_KEY` | (empty) | Optional. Report quips, puzzle clues, a real word check on puzzle guesses, trivia questions, a second check on renames and the bot's daily status. Built-in text is used without it. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model. |
 | `WEB_BASE_URL` | (empty) | Public address of the admin page, such as `https://bot.example.com`. |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | (empty) | From the application's **OAuth2** page. |
