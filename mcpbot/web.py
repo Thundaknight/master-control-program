@@ -357,6 +357,7 @@ button.chip:hover{border-color:var(--accent);filter:none;color:var(--ink)}
 .embed{margin-top:6px;background:#2B2D31;border-left:4px solid;border-radius:4px;padding:12px 16px 14px;font:15px/1.4 system-ui,sans-serif;color:#DBDEE1;max-width:520px}
 .embed .etitle{font-weight:700;color:#F2F3F5;margin-bottom:6px}
 .embed .ef{margin-top:10px;min-width:0} .embed .ef>b{display:block;color:#F2F3F5;font-weight:700;margin-bottom:2px;font-size:14px}
+.field:has(.places){grid-template-columns:1fr;gap:4px}
 .places{display:grid;grid-template-columns:repeat(2,auto);gap:8px 16px;justify-content:start}
 .places label{display:flex;align-items:center;gap:8px;white-space:nowrap} .places input{width:84px}
 .embed .eimg{display:block;margin-top:12px;max-width:100%;border-radius:4px}
@@ -2364,10 +2365,11 @@ class WebApp:
                   'everyone at Rank 2 and up.</p>')
 
     def preview(self, server, sample, note: str, where: Optional[str] = None, channel_key: Optional[str] = None,
-                settings=None, game: Optional[str] = None, csrf: str = "") -> str:
+                settings=None, game: Optional[str] = None, csrf: str = "", below: str = "") -> str:
         """The "Preview in #channel" column: a game's post drawn as Discord shows it. `sample` is what a
         sample_* function returns; the channel is `channel_key`'s, else the game channel. With `game`, an Edit text
-        box under it rewrites the post (posttext), and the preview follows as you type."""
+        box under it rewrites the post (posttext), and the preview follows as you type. `below` is html to
+        put between the note and that box."""
         embed, extra, posted = sample
         if where is None:
             cid = (settings[channel_key] if channel_key else None) or settings["game_channel_id"]
@@ -2377,7 +2379,7 @@ class WebApp:
         editor = self.post_editor(server, game, settings, csrf) if game else ""
         return (f'<div><h2 style="margin-top:0">Preview in {e(where)}</h2><div class="discord"><div class="av"></div>'
                 '<div class="dmsg"><b>Master Control Program</b><div class="drawn">' + drawn + '</div></div></div>'
-                f'<p class="muted">{e(note)}</p>{editor}</div>')
+                f'<p class="muted">{e(note)}</p>{below}{editor}</div>')
 
     def post_editor(self, server, game: str, settings, csrf: str) -> str:
         """The Edit text box under a game's preview."""
@@ -2653,6 +2655,14 @@ class WebApp:
         when = (f"Next round: {e(disk_rules.slot_label(nxt.weekday(), nxt.strftime('%H:%M')))} Pacific "
                 f"({e(nxt.date().isoformat())})." if nxt and settings["diskcheck_enabled"] else
                 "Disc Check is off." if not settings["diskcheck_enabled"] else "No round times are on.")
+        weights = disk_rules.parse_weights(settings["diskcheck_hint_weights"])
+        hints = ("<h2>Hints in each round</h2>" + table(
+            "diskhints", [("Hint", None), ("When", None), ("What it shows", None), ("A guess counts as", None, "n")],
+            [[(e(name), ""), (e(at), ""), (e(what), ""), (str(weight) if weight else "—", "")] for name, at, what, weight
+             in disk_rules.hint_rows(settings["diskcheck_hours"], settings["diskcheck_hint_mode"],
+                                     settings["diskcheck_hint_times"], weights)], "", search=False)
+            + "<p class='muted'>Times are from the start of the round and follow your saved Hours open and Hint "
+              "timing.</p>")
         rows = []
         for r in await db.recent_disk_rounds(server.id):
             players = await db.disk_guesses(r["id"])
@@ -2680,7 +2690,7 @@ class WebApp:
                                  "film's barcode, every moment of the film left to right.",
                                  channel_key="diskcheck_channel_id",
                                  where="#disc-check (temporary)" if settings["diskcheck_category_id"] else None,
-                                 settings=settings, game="diskcheck", csrf=csrf))
+                                 settings=settings, game="diskcheck", csrf=csrf, below=hints))
                 + status
                 + f"<p class='muted'>{when} Members guess as often as they like, once every "
                   f"{disk_rules.GUESS_COOLDOWN} seconds, and only see private replies. Each guess adds 1 to their "

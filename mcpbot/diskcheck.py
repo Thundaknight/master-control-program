@@ -22,6 +22,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, tzinfo
+from functools import lru_cache
 from pathlib import Path
 from typing import Iterable, Optional, Sequence
 
@@ -46,6 +47,9 @@ LEADING = ("the ", "a ", "an ")
 NUMBER_WORDS = {w: str(n) for n, w in enumerate(
     "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
     "eighteen nineteen twenty".split())}
+SEQUEL = re.compile(r"(?: (?:part|chapter|volume|vol|episode))? \d+$")
+ROMAN = {"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9"}
+ROMAN_LAST = {"v": "5", "x": "10"}      # only as the last word: "Rocky V", but not "V for Vendetta"
 SLOT = re.compile(r"^(-?)([0-6])@([0-2]\d):([0-5]\d)$")
 
 
@@ -70,10 +74,13 @@ class Film:
         return f"{self.title} ({self.year})" if self.year else self.title
 
     def names(self) -> list[str]:
-        """Every title a guess may match."""
-        out = []
-        for name in [self.title, self.original_title, *self.alternate_titles]:
-            if name and name not in out:
+        """Every title a guess may match. An alternate title that is just the title without its sequel number
+        ("Red" for "RED 2") is left out: it names the first film."""
+        first_film = SEQUEL.sub("", normalize(self.title))
+        out = [self.title]
+        for name in [self.original_title, *self.alternate_titles]:
+            if name and name not in out and (first_film == normalize(self.title)
+                                             or normalize(name) != first_film):
                 out.append(name)
         return out
 
@@ -159,14 +166,19 @@ def pick_film(library: Sequence[Film], used: Iterable[int], skips: Iterable[str]
 
 
 # ---- matching a guess -----------------------------------------------------------------------------------------------
+@lru_cache(maxsize=32768)       # a guess is compared with every title in the library
 def normalize(text: str) -> str:
-    """Lower case, no accents or punctuation, "&" as "and", number words as digits ("Ten" is "10"), no leading
-    "the", "a" or "an"."""
+    """Lower case, no accents or punctuation, "&" as "and", number words and Roman numerals as digits ("Ten" is
+    "10", "II" is "2"), no leading "the", "a" or "an". Letters of every script are kept: dropping them would leave a
+    foreign title such as "RED リターンズ" (RED 2) as plain "red"."""
     text = unicodedata.normalize("NFKD", text or "")
-    text = "".join(c for c in text if not unicodedata.combining(c)).lower()
+    text = unicodedata.normalize("NFC", "".join(c for c in text if not unicodedata.combining(c))).lower()
     text = text.replace("&", " and ").replace("'", "").replace("’", "")
-    text = re.sub(r"[^a-z0-9]+", " ", text).strip()
-    text = " ".join(NUMBER_WORDS.get(word, word) for word in text.split())
+    text = re.sub(r"[\W_]+", " ", text).strip()
+    words = [NUMBER_WORDS.get(word) or ROMAN.get(word, word) for word in text.split()]
+    if len(words) > 1:
+        words[-1] = ROMAN_LAST.get(words[-1], words[-1])
+    text = " ".join(words)
     for lead in LEADING:
         if text.startswith(lead) and len(text) > len(lead):
             text = text[len(lead):]
@@ -322,6 +334,21 @@ def hint_text(film: Film, n: int) -> str:
             return f"Studio: {film.studio}"
         return "No studio on file"
     return f"`{title_pattern(film.title)}`"
+
+
+def hint_rows(hours: int, mode: str, times: Optional[str], weights: Sequence[int]) -> list[tuple[str, str, str, int]]:
+    """The admin page's hint list: (hint, when, what it shows, what a guess counts as from then on)."""
+    details = ("Runtime and age rating", "A main actor (the top-billed one)",
+               "The film's series if it's in one, otherwise its studio", "The title with all but first letters blanked")
+    rows = [("On the post", "At the start", "Release year and genre", 1)]
+    planned = parse_hint_times(times) if mode == "fixed" else hint_minutes(hours)
+    posts = len(hint_plan(hours, mode, times))
+    for i, (minutes, what) in enumerate(zip(planned, details), 1):
+        if i <= posts:
+            rows.append((f"Hint {i}", f"{duration_text(minutes)} in", what, guess_weight(weights, i)))
+        else:
+            rows.append((f"Hint {i}", f"Won't post ({duration_text(minutes)} is after the close)", what, 0))
+    return rows
 
 
 def year_text(film: Optional[Film]) -> str:
