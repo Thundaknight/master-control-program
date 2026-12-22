@@ -50,7 +50,8 @@ class VoiceTracker(commands.Cog):
         if after.self_stream and not (before.self_stream and before.channel == after.channel) \
                 and trackable(after.channel):
             try:   # a Go Live started: counted in the report's stream line
-                await self.bot.db.add_stream_start(member.guild.id, member.id, after.channel.id, now_iso())
+                if (await self.bot.db.get_settings(member.guild.id))["report_streams"]:
+                    await self.bot.db.add_stream_start(member.guild.id, member.id, after.channel.id, now_iso())
             except Exception:
                 log.exception("Voice time: couldn't log a stream in %s", member.guild.id)
         if before.channel == after.channel:

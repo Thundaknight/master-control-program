@@ -12,18 +12,19 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
 
 import discord
 from discord.ext import commands, tasks
 
-from .. import grid
+from .. import grid, surge, trivia
 from ..common import NO_PINGS, rank_role_name
 from ..telemetry import (
-    Stats, WatchCount, build_embed, build_lines, builtin_quips, gemini_quips, merge_quips, report_window, REPORT_HOUR,
-    thresholds_of, utc_iso,
+    DecryptRound, DiscRound, HeistResult, RecognizerRound, Stats, SurgeResult, TriviaRound, WatchCount, build_embed,
+    build_lines, builtin_quips, gemini_quips, merge_quips, report_window, REPORT_HOUR, thresholds_of, utc_iso,
 )
+from .surge import days_of, goals_of
 
 __all__ = ["Telemetry", "gather", "make_report", "peak_people"]
 
@@ -214,24 +215,61 @@ async def gather(bot, guild: discord.Guild, settings, start: datetime, end: date
         stats.busiest = max(per_channel.items(), key=lambda item: item[1])
     await add_voice_time(bot, guild, stats, start, end, excluded, roles)
     s_iso, e_iso = utc_iso(start), utc_iso(end)
-    streams = await db.stream_starts_between(guild.id, s_iso, e_iso)
-    stats.streams = len(streams)
-    stats.streamers = len({r["user_id"] for r in streams})
+    if settings["report_streams"]:
+        # People, not starts: restarting a share or moving channel mid-stream logs another start.
+        stats.streamers = len({r["user_id"] for r in await db.stream_starts_between(guild.id, s_iso, e_iso)})
     await add_rank_changes(bot, guild, stats, s_iso, e_iso)
-    rnd = await db.round_for_day(guild.id, start.date().isoformat())
-    if rnd is not None and (rnd["winner_id"] or rnd["closed"]):   # an open, unsolved round would spoil the word
-        minutes = None
-        if rnd["winner_id"] and rnd["solved_at"]:
-            minutes = int((datetime.fromisoformat(rnd["solved_at"]) - datetime.fromisoformat(rnd["started_at"]))
-                          .total_seconds() // 60)
-        # A solved round stays open until the next noon (later solvers get 1 shard), so the word only shows once it's
-        # closed.
-        stats.decrypt = (rnd["word"] if rnd["closed"] else None, rnd["winner_id"], minutes)
+    await add_games(bot, guild, stats, start, end)
     catches: dict[int, int] = {}
     for row in await db.glitches_caught_between(guild.id, s_iso, e_iso):
         catches[row["winner_id"]] = catches.get(row["winner_id"], 0) + 1
     stats.glitch_catchers = list(catches.items())          # dicts keep order: first catch of the day first
     return stats
+
+
+async def add_games(bot, guild, stats: Stats, start: datetime, end: datetime) -> None:
+    """The results of every game round that finished in [start, end). A round goes in one report only: a solved
+    Decrypt round in the report covering its solve, anything else in the one covering its end. Rounds nobody played
+    are left out, apart from Decrypt's, which show as uncracked."""
+    db = bot.db
+    s_iso, e_iso = utc_iso(start), utc_iso(end)
+    for r in await db.word_results_between(guild.id, s_iso, e_iso):
+        started = datetime.fromisoformat(r["started_at"])
+        minutes = None
+        if r["winner_id"]:
+            minutes = int((datetime.fromisoformat(r["solved_at"]) - started).total_seconds() // 60)
+        # A solved round stays open until the next one (later solvers still get paid), so its word only shows
+        # once it's closed.
+        stats.decrypts.append(DecryptRound(started, r["word"] if r["closed"] else None, r["winner_id"], minutes,
+                                           await db.late_solves(r["id"])))
+    for r in await db.closed_rounds_between("diskcheck_rounds", guild.id, s_iso, e_iso):
+        players = await db.disk_guesses(r["id"])
+        if players:
+            film = f"{r['title']} ({r['year']})" if r["year"] else r["title"]
+            stats.discs.append(DiscRound(film, len(players), sum(1 for p in players if p["solved_at"]),
+                                         next((p["user_id"] for p in players if p["place"] == 1), None)))
+    for r in await db.closed_rounds_between("trivia_rounds", guild.id, s_iso, e_iso):
+        scores = [(p["user_id"], p["correct"]) for p in await db.trivia_results(r["id"])]
+        if scores:
+            stats.trivia.append(TriviaRound(len(trivia.load(r["questions"])), scores))
+    for r in await db.closed_rounds_between("recognizer_rounds", guild.id, s_iso, e_iso):
+        guesses = [g for g in await db.quiz_guesses(r["id"]) if g["user_id"] != r["author_id"]]
+        if guesses:
+            stats.recognizers.append(RecognizerRound(len(guesses), sum(1 for g in guesses if g["correct"]),
+                                                     r["first_id"]))
+    for r in reversed(await db.recent_surges(guild.id)):
+        ended = surge.ends_at(date.fromisoformat(r["week"]), grid.ZONE, days_of(r))
+        goal = surge.goals_text(goals_of(r))
+        if r["closed"] and start <= ended < end:
+            stats.surges.append(SurgeResult(goal, bool(r["hit_at"] or r["paid_count"]), paid=r["paid_count"] or 0,
+                                            level=r["overcharge_level"]))
+        elif r["hit_at"] and s_iso <= r["hit_at"] < e_iso:
+            stats.surges.append(SurgeResult(goal, True, closed=False))
+    for r in await db.heists_resolved_between(guild.id, s_iso, e_iso):
+        stats.heists.append(HeistResult(r["status"] == "cracked", len(await db.heist_stakes(r["id"])),
+                                        r["payout_total"] or 0))
+    streak = await db.streak_paid_between(guild.id, s_iso, e_iso)
+    stats.streak_paid = streak["paid_count"] if streak else None
 
 
 async def add_rank_changes(bot, guild, stats: Stats, start: str, end: str) -> None:

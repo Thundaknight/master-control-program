@@ -369,6 +369,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
         lines = [
             "Channel: " + (f"<#{s['report_channel_id']}>" if s["report_enabled"] and s["report_channel_id"] else "off"),
             f"Gemini quips: {'on' if s['report_ai'] else 'off'}",
+            f"Live streams: {'on' if s['report_streams'] else 'off'}",
             f"Thresholds: {s['report_thresholds']}",
             "Member role: " + (f"<@&{s['report_member_role_id']}>" if s["report_member_role_id"] else "none"),
             "Excluded: " + (", ".join(f"<#{c}>" for c in sorted(excluded)) or "none"),

@@ -1037,6 +1037,9 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("report_enabled", "Daily report", "Post the Telemetry Report every day at 9:00 AM Pacific.", "bool"),
         ("report_channel_id", "Report channel", "", "post"),
         ("report_ai", "Gemini quips", "Use Gemini for the opener, summary and sign-off. Built-in quips otherwise.", "bool"),
+        ("report_streams", "Live streams", "Count how many members shared their screen or a game with Go Live in voice, "
+         "and show it in the report. Counts from when it's turned on. Off: nothing about streams is recorded for the "
+         "report.", "bool"),
         ("report_thresholds", "Grid status thresholds", "Activity units where IDLE, STABLE, ENERGIZED and POWER SURGE "
          "start. One unit is a message or five minutes in voice.", "thresholds"),
         ("report_member_role_id", "Member role", "Channels this role can see count as public (named in the report).", "role"),
