@@ -36,6 +36,9 @@ above MCP's, or Discord refuses), `/rename`, `/unrename` and the shop post it in
 admins. An MCP admin changes the nickname by hand and presses **Complete** (charges the Cipher Shards and
 starts or ends the rename) or **Cancel** (nothing charged).
 
+**Mute requests** work the same way: a mute on a member above MCP's role goes to the approval channel (the audit
+channel when none is set). An MCP admin server mutes the member by hand and presses **Complete** or **Cancel**.
+
 ## `/mcp rank`
 
 | Command | What it does |

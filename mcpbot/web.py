@@ -1241,7 +1241,7 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("rename_channel_id", "Announcement channel", "Where renames, mutes, shields, gifts and custom rewards are announced. Empty "
          "means none.", "post"),
         ("reward_request_channel_id", "Approval channel", "Where rewards that need an admin are posted, pinging "
-         "the admins, with Complete and Cancel: custom rewards, and renames MCP can't make itself. Empty means the "
+         "the admins, with Complete and Cancel: custom rewards, and renames and mutes MCP can't make itself. Empty means the "
          "audit log channel.", "post"),
         ("rename_immune_role_id", "Immune role", "Members with this role can't be renamed or muted.", "role"),
     ],
@@ -1256,7 +1256,8 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
     ],
     "reward_mute": [
         ("mute_enabled", "Mutes", "Sell voice mutes in the shop: a server mute for a member who is in a voice "
-         "channel. Text chat isn't affected. MCP needs the Mute Members permission.", "bool"),
+         "channel. Text chat isn't affected. MCP needs the Mute Members permission. Members above MCP's role go to "
+         "the approval channel for an admin to mute by hand.", "bool"),
         ("mute_ranks", "Who can buy", "Ranks that can buy mutes. None ticked means every rank.", "ranks"),
         ("mute_cost", "Mute cost", "Cipher Shards a mute costs.", "int:0:10000"),
         ("mute_minutes", "Mute length", "Minutes a mute lasts. MCP unmutes them when it's over.", "int:1:1440"),
@@ -2775,7 +2776,8 @@ class WebApp:
                  (f"{m['minutes']} min", m["minutes"]), (str(m["cost"]), m["cost"]), (pacific(m["started_at"]), m["started_at"])]
                 for m in await self.bot.db.recent_mutes(server.id, 20)]
         warn = ("" if server.me.guild_permissions.mute_members else
-                '<div class="box bad">MCP doesn\'t have the Mute Members permission, so mutes will fail.</div>')
+                '<div class="box bad">MCP doesn\'t have the Mute Members permission, so every mute goes to the '
+                'approval channel for an admin to do by hand (or is refused when there\'s no channel).</div>')
         return (warn + self.settings_form(server, "reward_mute", settings, csrf)
                 + "<h2>Recent mutes</h2>" + table("mutes", [("Member", None), ("By", None), ("Length", None),
                                                            ("Ciphers", None), ("When (Pacific)", None)], rows,

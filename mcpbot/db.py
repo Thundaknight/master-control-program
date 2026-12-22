@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 44
+SCHEMA_VERSION = 45
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1153,6 +1153,16 @@ _SCHEMA_V44 = """
 ALTER TABLE settings ADD COLUMN rank_bonus_values TEXT NOT NULL DEFAULT '1,1,2,2,3,3,4,4,5,5';
 """
 
+# v45: a mute MCP can't make (or lift) itself becomes a reward request too. kind is custom, mute or unmute. target_id
+# and minutes are the mute asked for, mute_id the running mute an unmute request ends, why the reason MCP couldn't.
+_SCHEMA_V45 = """
+ALTER TABLE reward_requests ADD COLUMN kind TEXT NOT NULL DEFAULT 'custom';
+ALTER TABLE reward_requests ADD COLUMN target_id INTEGER;
+ALTER TABLE reward_requests ADD COLUMN minutes INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE reward_requests ADD COLUMN mute_id INTEGER;
+ALTER TABLE reward_requests ADD COLUMN why TEXT NOT NULL DEFAULT '';
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
@@ -1162,7 +1172,7 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               31: _SCHEMA_V31, 32: _SCHEMA_V32, 33: _SCHEMA_V33,
               34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36, 37: _SCHEMA_V37,
               38: _SCHEMA_V38, 39: _SCHEMA_V39, 40: _SCHEMA_V40, 41: _SCHEMA_V41, 42: _SCHEMA_V42,
-              43: _SCHEMA_V43, 44: _SCHEMA_V44}
+              43: _SCHEMA_V43, 44: _SCHEMA_V44, 45: _SCHEMA_V45}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -2050,6 +2060,23 @@ class Database:
             "INSERT INTO reward_requests (server_id, reward_id, label, cost, buyer_id, note, answers, created_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (server_id, reward_id, label, cost, buyer_id, note, json.dumps(answers or []), now()))
+
+    async def add_mute_request(self, server_id: int, kind: str, label: str, buyer_id: int, target_id: int, why: str,
+                               cost: int = 0, minutes: int = 0, mute_id: Optional[int] = None) -> int:
+        """A mute (kind "mute") or the end of one (kind "unmute") an admin has to do by hand."""
+        return await self._run(
+            "INSERT INTO reward_requests (server_id, kind, label, cost, buyer_id, target_id, minutes, mute_id, why, "
+            "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (server_id, kind, label, cost, buyer_id, target_id, minutes, mute_id, why, now()))
+
+    async def open_mute_request(self, server_id: int, kind: str, buyer_id: Optional[int] = None,
+                                target_id: Optional[int] = None) -> Optional[aiosqlite.Row]:
+        where, args = "server_id = ? AND kind = ? AND status = 'open'", [server_id, kind]
+        for column, value in (("buyer_id", buyer_id), ("target_id", target_id)):
+            if value is not None:
+                where += f" AND {column} = ?"
+                args.append(value)
+        return await self._one(f"SELECT * FROM reward_requests WHERE {where} ORDER BY id DESC LIMIT 1", tuple(args))
 
     async def get_reward_request(self, request_id: int) -> Optional[aiosqlite.Row]:
         return await self._one("SELECT * FROM reward_requests WHERE id = ?", (request_id,))

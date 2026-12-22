@@ -443,3 +443,134 @@ def test_rank_limits_are_checked_when_buying():
         assert (await bot.db.get_member(g.id, 2))["cipher_shards"] == 75   # nothing taken by refused buys
         await bot.db.close()
     run(go())
+
+
+# ---- mutes MCP can't make itself -----------------------------------------------------------------------
+async def manual_mute_setup():
+    from tests.test_rename import AuditChannel
+    bot, g, announce, rename, cog = await setup()
+    approvals = g.add_channel(AuditChannel(81))
+    await bot.db.set_setting(g.id, "reward_request_channel_id", 81)
+    g.add_role(900, "MCP Admin")
+    await bot.db.set_setting(g.id, "admin_role_id", 900)
+    admin = g.members_by_id[6] = MuteMember(6, g, roles=[g.get_role(900)])
+    boss = g.members_by_id[5] = MuteMember(5, g, nick="Boss", position=60)      # above MCP
+
+    async def press(request, action="done", who=admin):
+        interaction = SimpleNamespace(guild=g, user=who, message=approvals.posts[-1])
+        return await cog.press_request(interaction, request["id"], action)
+    return bot, g, announce, approvals, cog, boss, press
+
+
+def refuse(status):
+    import discord
+
+    async def edit(**kwargs):
+        raise discord.HTTPException(SimpleNamespace(status=status, reason="No"), "Missing Permissions")
+    return edit
+
+
+async def end_mutes(bot):
+    past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(timespec="seconds")
+    await bot.db._run("UPDATE mutes SET ends_at = ?", (past,))
+
+
+def test_mute_on_a_higher_role_goes_to_the_approval_channel():
+    async def go():
+        bot, g, announce, approvals, cog, boss, press = await manual_mute_setup()
+        buyer = g.get_member(2)
+        assert "asked the admins" in await cog.do_mute(g, buyer, boss)
+        assert boss.mutes == [] and (await bot.db.get_member(g.id, 2))["cipher_shards"] == 100
+        embed = str(approvals.posts[-1].kwargs["embed"].to_dict())
+        assert "<@&900>" in approvals.posts[-1].content and "<@5>" in embed and "roles are above mine" in embed
+        [row] = await bot.db.open_requests(g.id)
+        assert row["kind"] == "mute" and row["label"] == "Mute Boss" and row["channel_id"] == 81
+        with pytest.raises(BotError, match="already have a mute waiting"):
+            await cog.do_mute(g, buyer, g.get_member(3))
+        with pytest.raises(BotError, match="already has a mute waiting"):
+            await cog.do_mute(g, g.get_member(4), boss)
+
+        with pytest.raises(BotError, match="administrators"):
+            await press(row, who=buyer)
+        with pytest.raises(BotError, match="isn't server muted"):          # Complete before muting them
+            await press(row)
+        assert (await bot.db.get_reward_request(row["id"]))["status"] == "open"
+        assert await bot.db.active_mute(g.id, 5) is None
+        boss.voice.mute = True
+        assert "40 Cipher Shards" in await press(row)
+        assert (await bot.db.get_member(g.id, 2))["cipher_shards"] == 60
+        assert (await bot.db.active_mute(g.id, 5))["minutes"] == 5 and "🔇" in announce.sent[-1]
+        assert "Completed by" in str(approvals.posts[-1].edited["embed"].to_dict())
+        await bot.db.close()
+    run(go())
+
+
+def test_mute_request_cancel_and_short_of_shards():
+    async def go():
+        bot, g, announce, approvals, cog, boss, press = await manual_mute_setup()
+        with pytest.raises(BotError, match="costs"):
+            await cog.do_mute(g, g.get_member(3), boss)                    # 15 < 40
+        assert approvals.posts == []
+        await cog.do_mute(g, g.get_member(2), boss)
+        [row] = await bot.db.open_requests(g.id)
+        boss.voice.mute = True
+        await bot.db.change_shards(g.id, 2, -90, "spent")
+        with pytest.raises(BotError, match="Cancel"):
+            await press(row)
+        assert await bot.db.active_mute(g.id, 5) is None
+        assert "Nothing was charged" in await press(row, "cancel")
+        assert (await bot.db.get_member(g.id, 2))["cipher_shards"] == 10
+        await bot.db.set_setting(g.id, "reward_request_channel_id", None)
+        boss.voice.mute = False
+        with pytest.raises(BotError, match="roles are above mine"):        # nowhere to ask
+            await cog.do_mute(g, g.get_member(4), boss)
+        await bot.db.close()
+    run(go())
+
+
+def test_discord_refusing_a_mute_asks_the_admins_but_other_errors_do_not():
+    async def go():
+        bot, g, announce, approvals, cog, boss, press = await manual_mute_setup()
+        target = g.get_member(4)
+        target.edit = refuse(400)
+        with pytest.raises(BotError, match="refunded"):
+            await cog.do_mute(g, g.get_member(2), target)
+        assert approvals.posts == []
+        target.edit = refuse(403)
+        assert "asked the admins" in await cog.do_mute(g, g.get_member(2), target)
+        assert (await bot.db.get_member(g.id, 2))["cipher_shards"] == 100
+        assert "Discord refused" in (await bot.db.open_requests(g.id))[0]["why"]
+        await bot.db.close()
+    run(go())
+
+
+@pytest.mark.parametrize("action", ["done", "cancel"])
+def test_unmute_mcp_cannot_do_is_asked_for_once(action):
+    async def go():
+        bot, g, announce, approvals, cog, boss, press = await manual_mute_setup()
+        await cog.do_mute(g, g.get_member(2), boss)
+        boss.voice.mute = True
+        await press((await bot.db.open_requests(g.id))[0])
+        await end_mutes(bot)
+        boss.edit = refuse(403)
+        await cog.unmuter.coro(cog)
+        await cog.unmuter.coro(cog)
+        [row] = await bot.db.open_requests(g.id)
+        assert row["kind"] == "unmute" and len(approvals.posts) == 2
+        if action == "done":
+            with pytest.raises(BotError, match="still server muted"):
+                await press(row)
+            boss.voice.mute = False
+        await press(row, action)
+        await cog.unmuter.coro(cog)
+        assert await bot.db.active_mute(g.id, 5) is None and len(approvals.posts) == 2
+        assert (await bot.db.get_member(g.id, 2))["cipher_shards"] == 60
+        await bot.db.close()
+    run(go())
+
+
+def test_mute_request_audit_entries_are_rewards():
+    from mcpbot.auditlog import tag_for
+    for action in ("Mute", "Mute sent to admins", "Unmute completed by hand", "Mute cancelled"):
+        assert tag_for(action) == "rewards"
+    assert tag_for("Mute reward") == "settings"

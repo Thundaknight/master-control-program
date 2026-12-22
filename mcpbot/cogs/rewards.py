@@ -13,6 +13,11 @@ mutes too. Shield blocks new renames and mutes on its owner for shield_days. Gif
 member, up to gift_daily_max a day per giver. Decrypt hint sells the next hint of today's round early, privately
 (the Decrypt cog does the work; bought hints don't lower the winner's reward).
 
+A mute MCP can't make itself (the member's roles are above MCP's, MCP lacks Mute Members, or Discord refuses) goes to
+the admins as a request, like the custom rewards below. An admin server mutes the member by hand and presses Complete;
+only then are the Cipher Shards charged and the mute's time started. If MCP can't lift a mute when it ends, it asks
+the admins the same way. With no channel for requests, MCP refuses those mutes.
+
 Custom rewards are made on the admin page with their own button text, description, cost and
 on/off switch. MCP can't carry them out, so buying one posts a request in the approval channel (the audit channel
 when none is set), pinging the admins,
@@ -117,7 +122,7 @@ class CustomShopButton(discord.ui.DynamicItem[discord.ui.Button],
 
 class RewardRequestButton(discord.ui.DynamicItem[discord.ui.Button],
                           template=r"mcp:rewardreq:(?P<action>done|cancel):(?P<id>[0-9]+)"):
-    """Complete or Cancel on a custom reward request in the approval channel."""
+    """Complete or Cancel on a reward request (custom, mute or unmute) in the approval channel."""
 
     def __init__(self, action: str, request_id: int):
         done = action == "done"
@@ -523,6 +528,18 @@ class Rewards(commands.Cog):
         note = " ".join(note.split())[:rewards.NOTE_MAX]
         request_id = await db.add_reward_request(guild.id, reward_id, reward["label"], reward["cost"], member.id, note,
                                                  answers)
+        if not await self.post_request(guild, settings, channel, request_id, files):
+            raise BotError("I couldn't reach the admins, so nothing was bought. Try again later.")
+        await db.add_audit(guild.id, member.id, "Custom reward requested", reward["label"],
+                           f"{reward['cost']} Cipher Shards when completed")
+        price = f"**{rewards.ciphers(reward['cost'])}** are" if reward["cost"] else "Nothing is"
+        return (f"{rewards.CUSTOM_EMOJI} Sent to the admins. {price} taken from you when an admin completes "
+                "it.")
+
+    async def post_request(self, guild: discord.Guild, settings, channel, request_id: int,
+                           files: Optional[list] = None) -> bool:
+        """Post a saved request, pinging the admins. False (and the request is closed) if Discord refused."""
+        db = self.bot.db
         request = await db.get_reward_request(request_id)
         roles = admin_roles(guild, settings)
         pings = " ".join(r.mention for r in roles) or f"<@{guild.owner_id}>"
@@ -534,14 +551,10 @@ class Rewards(commands.Cog):
         except discord.HTTPException as exc:
             log.warning("Could not post a reward request: %s", exc)
             await db.resolve_reward_request(request_id, "cancelled", 0)
-            raise BotError("I couldn't reach the admins, so nothing was bought. Try again later.") from None
+            return False
         if message is not None:
             await db.set_reward_request_message(request_id, message.channel.id, message.id)
-        await db.add_audit(guild.id, member.id, "Custom reward requested", reward["label"],
-                           f"{reward['cost']} Cipher Shards when completed")
-        price = f"**{rewards.ciphers(reward['cost'])}** are" if reward["cost"] else "Nothing is"
-        return (f"{rewards.CUSTOM_EMOJI} Sent to the admins. {price} taken from you when an admin completes "
-                "it.")
+        return True
 
     @staticmethod
     def request_embed(request, status: str = "", by: Optional[int] = None) -> discord.Embed:
@@ -549,9 +562,21 @@ class Rewards(commands.Cog):
         price = f"That takes **{cost}** Cipher Shards from <@{buyer}>." if cost else "It's free."
         text = (f"<@{buyer}> bought **{label}**.\nGive it to them, then press **Complete**. {price} "
                 "Press **Cancel** if it can't be done; nothing is charged.")
+        title = f"{rewards.CUSTOM_EMOJI} Reward needs an admin"
+        if request["kind"] == "mute":
+            title = "🔇 Mute needs an admin"
+            text = (f"<@{buyer}> wants to mute <@{request['target_id']}> in voice for {request['minutes']} minutes.\n"
+                    "Right-click them in the voice channel and pick **Server Mute**, then press **Complete**. "
+                    f"{price} The {request['minutes']} minutes start when you press it. "
+                    "Press **Cancel** if it can't be done; nothing is charged.")
+        elif request["kind"] == "unmute":
+            title = "🔊 Unmute needs an admin"
+            text = (f"<@{request['target_id']}>'s mute is over. Take **Server Mute** off them in the voice channel, "
+                    "then press **Complete**. Nothing is charged.")
         colour = {"done": 0x2ECC71, "cancelled": 0x7F8C8D}.get(status, 0xFFB000)
-        embed = discord.Embed(title=f"{rewards.CUSTOM_EMOJI} Reward needs an admin", description=text, colour=colour,
-                              timestamp=discord.utils.utcnow())
+        embed = discord.Embed(title=title, description=text, colour=colour, timestamp=discord.utils.utcnow())
+        if request["why"]:
+            embed.add_field(name="Why MCP couldn't", value=request["why"][:1024], inline=False)
         if request["note"]:
             embed.add_field(name="Their note", value=discord.utils.escape_markdown(request["note"])[:1024],
                             inline=False)
@@ -579,22 +604,12 @@ class Rewards(commands.Cog):
         status = "done" if action == "done" else "cancelled"
         if not await db.resolve_reward_request(request_id, status, admin.id):
             raise BotError("That request has already been handled.")
-        buyer, cost, label = request["buyer_id"], request["cost"], request["label"]
-        if status == "done":
-            if cost and await db.change_shards(guild.id, buyer, -cost, f"reward {label}"[:100]) < 0:
-                await db.reopen_reward_request(request_id)
-                raise BotError(f"<@{buyer}> doesn't have **{cost}** Cipher Shards any more. Cancel the request "
-                               "instead.")
-            await db.add_audit(guild.id, admin.id, "Custom reward completed", f"<@{buyer}>",
-                               f"{label}, {cost} Cipher Shards")
-            settings = await db.get_settings(guild.id)
-            await self.announce(guild, settings, f"{rewards.CUSTOM_EMOJI} <@{buyer}> bought "
-                                                 f"**{discord.utils.escape_markdown(label)}**.")
-            text = f"Done. {cost} Cipher Shards taken from <@{buyer}>." if cost else "Done. It was free."
-        else:
-            await db.add_audit(guild.id, admin.id, "Custom reward cancelled", f"<@{buyer}>",
-                               f"{label}, nothing charged")
-            text = "Cancelled. Nothing was charged."
+        handle = self.close_custom if request["kind"] == "custom" else self.close_mute_request
+        try:
+            text = await handle(guild, request, admin, status)
+        except BotError:
+            await db.reopen_reward_request(request_id)
+            raise
         message = getattr(interaction, "message", None)
         if message is not None:
             try:
@@ -602,6 +617,25 @@ class Rewards(commands.Cog):
             except discord.HTTPException as exc:
                 log.warning("Could not update reward request %s: %s", request_id, exc)
         return text
+
+    async def charge_request(self, guild: discord.Guild, request, reason: str) -> None:
+        buyer, cost = request["buyer_id"], request["cost"]
+        if cost and await self.bot.db.change_shards(guild.id, buyer, -cost, reason[:100]) < 0:
+            raise BotError(f"<@{buyer}> doesn't have **{cost}** Cipher Shards any more. Cancel the request instead.")
+
+    async def close_custom(self, guild: discord.Guild, request, admin, status: str) -> str:
+        db = self.bot.db
+        buyer, cost, label = request["buyer_id"], request["cost"], request["label"]
+        if status == "done":
+            await self.charge_request(guild, request, f"reward {label}")
+            await db.add_audit(guild.id, admin.id, "Custom reward completed", f"<@{buyer}>",
+                               f"{label}, {cost} Cipher Shards")
+            settings = await db.get_settings(guild.id)
+            await self.announce(guild, settings, f"{rewards.CUSTOM_EMOJI} <@{buyer}> bought "
+                                                 f"**{discord.utils.escape_markdown(label)}**.")
+            return f"Done. {cost} Cipher Shards taken from <@{buyer}>." if cost else "Done. It was free."
+        await db.add_audit(guild.id, admin.id, "Custom reward cancelled", f"<@{buyer}>", f"{label}, nothing charged")
+        return "Cancelled. Nothing was charged."
 
     # ---- shields --------------------------------------------------------------------------------
     async def shield_checks(self, guild: discord.Guild, member, settings) -> None:
@@ -668,16 +702,23 @@ class Rewards(commands.Cog):
         immune = settings["rename_immune_role_id"]
         if immune and any(r.id == immune for r in target.roles):
             return f"{target.mention} is immune to rewards."
-        me = guild.me
-        if not me.guild_permissions.mute_members:
-            return "I need the Mute Members permission to mute anyone."
-        if target.top_role >= me.top_role:
-            return f"{target.mention}'s roles are above mine, so I can't mute them."
+        why = self.why_manual(guild, target)
+        if why and request_channel(guild, settings) is None:
+            return f"I can't mute {target.mention}: {why}."
         if target.voice is None or target.voice.channel is None:
             return f"{target.mention} isn't in a voice channel right now. Mutes only work on members in voice."
         if target.voice.mute:
             return f"{target.mention} is already server muted."
         return None
+
+    @staticmethod
+    def why_manual(guild: discord.Guild, target) -> str:
+        """Why an admin has to mute this member by hand; empty when MCP can do it."""
+        if not guild.me.guild_permissions.mute_members:
+            return "I don't have the Mute Members permission"
+        if target.top_role >= guild.me.top_role:
+            return "their roles are above mine"
+        return ""
 
     async def mute_checks(self, guild: discord.Guild, buyer, target, settings) -> None:
         if not settings["mute_enabled"]:
@@ -699,13 +740,19 @@ class Rewards(commands.Cog):
             raise BotError(f"You can buy another mute {ts(when)}.")
         if who == "target":
             raise BotError(f"{target.mention} was muted recently. They can be muted again {ts(when)}.")
+        if await db.open_mute_request(guild.id, "mute", buyer_id=buyer.id):
+            raise BotError("You already have a mute waiting for an admin.")
+        if await db.open_mute_request(guild.id, "mute", target_id=target.id):
+            raise BotError(f"{target.mention} already has a mute waiting for an admin.")
 
     async def confirm_mute(self, interaction: discord.Interaction, target: discord.Member) -> None:
         settings = await self.bot.db.get_settings(interaction.guild.id)
         await self.mute_checks(interaction.guild, interaction.user, target, settings)
+        by_hand = (" I can't mute them myself, so this goes to the admins, and you only pay if one does it."
+                   if self.why_manual(interaction.guild, target) else "")
         await interaction.response.edit_message(
             content=f"🔇 Mute {target.mention} for **{settings['mute_minutes']} minutes** for "
-                    f"**{rewards.ciphers(settings['mute_cost'])}**?",
+                    f"**{rewards.ciphers(settings['mute_cost'])}**?{by_hand}",
             view=ConfirmMute(self, target), allowed_mentions=NO_PINGS)
 
     async def do_mute(self, guild: discord.Guild, buyer: discord.Member, target: discord.Member) -> str:
@@ -713,23 +760,88 @@ class Rewards(commands.Cog):
         settings = await db.get_settings(guild.id)
         await self.mute_checks(guild, buyer, target, settings)
         cost, minutes = settings["mute_cost"], settings["mute_minutes"]
+        row = await db.get_member(guild.id, buyer.id)
+        have = row["cipher_shards"] if row else 0
+        too_poor = f"A mute costs **{cost}** Cipher Shards and you have **{have}**."
+        sent = (f"⏳ I can't mute {target.mention} myself, so I've asked the admins to. Your **{cost}** Cipher Shards "
+                "are only taken when an admin completes it.")
+        why = self.why_manual(guild, target)
+        if why:
+            if have < cost:
+                raise BotError(too_poor)
+            if not await self.ask_mute(guild, settings, "mute", buyer.id, target, why, cost, minutes):
+                raise BotError("I couldn't reach the admins, so nothing was bought. Try again later.")
+            return sent
         if await db.change_shards(guild.id, buyer.id, -cost, f"mute {target.id}") < 0:
-            row = await db.get_member(guild.id, buyer.id)
-            have = row["cipher_shards"] if row else 0
-            raise BotError(f"A mute costs **{cost}** Cipher Shards and you have **{have}**.")
-        now = utcnow()
-        until = now + timedelta(minutes=minutes)
+            raise BotError(too_poor)
         try:
             await target.edit(mute=True, reason=f"Muted by {buyer} for {cost} Cipher Shards")
         except discord.HTTPException as exc:
             await db.change_shards(guild.id, buyer.id, cost, "mute refund")
             log.warning("Mute failed for %s: %s", target.id, exc)
+            # Only a refusal is worth an admin's time; other errors (they just left voice) aren't fixed by hand.
+            if exc.status == 403 and await self.ask_mute(guild, settings, "mute", buyer.id, target,
+                                                         f"Discord refused: {exc.text or exc.status}"[:200], cost, minutes):
+                return sent
             raise BotError("Discord wouldn't let me mute them. Your Cipher Shards were refunded.") from None
-        await db.start_mute(guild.id, buyer.id, target.id, cost, minutes, iso(now), iso(until))
-        await audit(self.bot, guild, buyer, "Mute", target.mention, f"{minutes} min for {cost} Cipher Shards")
-        await self.announce(guild, settings, f"🔇 {buyer.mention} spent **{cost}** Cipher Shards to mute "
-                                             f"{target.mention} in voice until {ts(until, 't')}.")
+        until = await self.record_mute(guild, settings, buyer.id, target, cost, minutes)
         return f"Done. {target.mention} is muted in voice until {ts(until, 't')}."
+
+    async def record_mute(self, guild: discord.Guild, settings, buyer_id: int, target, cost: int, minutes: int,
+                          by_hand: bool = False) -> datetime:
+        """Start the mute's time (after they're muted and the shards are charged), log and announce it."""
+        now = utcnow()
+        until = now + timedelta(minutes=minutes)
+        await self.bot.db.start_mute(guild.id, buyer_id, target.id, cost, minutes, iso(now), iso(until))
+        await audit(self.bot, guild, guild.get_member(buyer_id), "Mute completed by hand" if by_hand else "Mute",
+                    target.mention, f"{minutes} min for {cost} Cipher Shards")
+        await self.announce(guild, settings, f"🔇 <@{buyer_id}> spent **{cost}** Cipher Shards to mute "
+                                             f"{target.mention} in voice until {ts(until, 't')}.")
+        return until
+
+    async def ask_mute(self, guild: discord.Guild, settings, kind: str, buyer_id: int, target, why: str,
+                       cost: int = 0, minutes: int = 0, mute_id: Optional[int] = None) -> bool:
+        """Ask the admins to mute (or unmute) a member by hand. False if there's nowhere to ask."""
+        channel = request_channel(guild, settings)
+        if channel is None:
+            return False
+        label = f"{'Mute' if kind == 'mute' else 'Unmute'} {target.display_name}"
+        request_id = await self.bot.db.add_mute_request(guild.id, kind, label, buyer_id, target.id, why, cost,
+                                                        minutes, mute_id)
+        if not await self.post_request(guild, settings, channel, request_id):
+            return False
+        await self.bot.db.add_audit(guild.id, buyer_id if kind == "mute" else None,
+                                    "Mute sent to admins" if kind == "mute" else "Unmute sent to admins",
+                                    target.mention, why)
+        return True
+
+    async def close_mute_request(self, guild: discord.Guild, request, admin, status: str) -> str:
+        db = self.bot.db
+        kind, target_id = request["kind"], request["target_id"]
+        mention, target = f"<@{target_id}>", guild.get_member(target_id)
+        voice = target.voice if target is not None else None
+        in_voice = voice is not None and voice.channel is not None
+        if kind == "unmute":
+            if status == "done" and in_voice and voice.mute:
+                raise BotError(f"{mention} is still server muted. Unmute them first, then press Complete.")
+            await db.lift_mute(request["mute_id"])      # also on Cancel, or MCP would ask again every minute
+            await db.add_audit(guild.id, admin.id, "Unmute completed by hand" if status == "done" else
+                               "Unmute cancelled", mention)
+            return "Marked as done." if status == "done" else "Cancelled. I won't ask again."
+        if status == "cancelled":
+            await db.add_audit(guild.id, admin.id, "Mute cancelled", mention, "nothing charged")
+            return "Cancelled. Nothing was charged."
+        if target is None:
+            await db.add_audit(guild.id, admin.id, "Mute closed", mention, "they left the server")
+            return "They've left the server, so nothing was charged."
+        if not in_voice or not voice.mute:
+            raise BotError(f"{mention} isn't server muted in a voice channel right now. Mute them first, then press "
+                           "Complete, or press Cancel.")
+        await self.charge_request(guild, request, f"mute {target_id}")
+        until = await self.record_mute(guild, await db.get_settings(guild.id), request["buyer_id"], target,
+                                       request["cost"], request["minutes"], by_hand=True)
+        return (f"Done. {request['cost']} Cipher Shards taken from <@{request['buyer_id']}>. The mute runs until "
+                f"{ts(until, 't')}. I'll unmute them then, or ask here if I can't.")
 
     async def lift(self, guild: discord.Guild, mute) -> None:
         """Unmute a member whose mute is over. If they're not in voice, wait until they join (Discord can't
@@ -745,6 +857,9 @@ class Rewards(commands.Cog):
                 await member.edit(mute=False, reason="Cipher Shard mute is over")
             except discord.HTTPException as exc:
                 log.warning("Couldn't unmute %s: %s", member.id, exc)
+                if exc.status == 403 and not await self.bot.db.open_mute_request(guild.id, "unmute", target_id=member.id):
+                    await self.ask_mute(guild, await self.bot.db.get_settings(guild.id), "unmute", mute["buyer_id"],
+                                        member, f"Discord refused: {exc.text or exc.status}"[:200], mute_id=mute["id"])
                 return
         await self.bot.db.lift_mute(mute["id"])
 
