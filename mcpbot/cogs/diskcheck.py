@@ -21,9 +21,8 @@ import discord
 from discord.ext import commands, tasks
 
 from .. import diskcheck as rules
-from .. import grid
+from .. import grid, rankbonus
 from ..common import NO_PINGS, post_embed
-from ..decrypt import rank_multiplier
 from . import gamechannel
 
 log = logging.getLogger("mcp")
@@ -84,7 +83,8 @@ def round_post(settings, hours: int, started: datetime, closes: datetime, librar
     embed = post_embed("diskcheck", settings["post_diskcheck"], {
         "closes": grid.discord_ts(closes, "R"), "hours": hours, "library": library,
         "cooldown": rules.GUESS_COOLDOWN, "first": shards[0], "second": shards[1], "third": shards[2],
-        "rest": shards[3], "hint_times": rules.hours_phrase(plan),
+        "rest": shards[3],
+        "rank_bonus": rankbonus.phrase("diskcheck", rankbonus.applies(settings, "diskcheck")), "hint_times": rules.hours_phrase(plan),
         "multipliers": rules.weights_phrase(weights, len(plan)),
         "hints": hints_text(film, shown, plan, started, weights), "results": results,
         "year": rules.year_text(film), "genres": rules.genres_text(film)}, COLOUR)
@@ -382,9 +382,8 @@ class DiskCheck(commands.Cog):
         today = grid.local_day().isoformat()
         label = f"{row['title']} ({row['year']})" if row["year"] else row["title"]
         for place, (uid, score, _) in enumerate(solvers):
-            member_row = await db.get_member(guild.id, uid)
-            rank = member_row["current_rank"] if member_row else 1
-            paid = rules.place_amount(shards, place) * rank_multiplier(rank)
+            paid = rules.place_amount(shards, place) * await rankbonus.for_member(db, settings, "diskcheck",
+                                                                                  guild.id, uid)
             gained = rules.place_amount(energy, place)
             await db.set_disk_payout(row["id"], uid, place + 1, paid, gained)
             if paid:
@@ -407,7 +406,7 @@ class DiskCheck(commands.Cog):
                            players: int) -> None:
         film = self.film(row["tmdb_id"])
         label = f"{row['title']} ({row['year']})" if row["year"] else row["title"]
-        lines = rules.results_lines(placed, rest_shards, rest_energy)
+        lines = rules.results_lines(placed, rest_shards, rest_energy, rankbonus.applies(settings, "diskcheck"))
         embed = discord.Embed(title="💿 Disc Check: disc identified", colour=RESULT_COLOUR,
                               description=f"The film was **{label}**.\n\n" + "\n".join(lines))
         embed.set_footer(text=f"{players} program{'s' if players != 1 else ''} scanned · "

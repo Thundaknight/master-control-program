@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 42
+SCHEMA_VERSION = 43
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1140,6 +1140,14 @@ ALTER TABLE surges ADD COLUMN weekly INTEGER;
 ALTER TABLE surges ADD COLUMN voice_weekly INTEGER;
 """
 
+# v43: the rank bonus (winnings times x1 to x5 by rank) is picked per game. rank_bonus_games is a comma list of
+# rankbonus.GAMES keys; the default is the two games that already had it. surges.paid_total is what a surge paid
+# altogether, since members no longer all get the same; NULL on older surges (paid_count times paid_reward).
+_SCHEMA_V43 = """
+ALTER TABLE settings ADD COLUMN rank_bonus_games TEXT NOT NULL DEFAULT 'decrypt,diskcheck';
+ALTER TABLE surges ADD COLUMN paid_total INTEGER;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
@@ -1148,7 +1156,8 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               27: _SCHEMA_V27, 28: _SCHEMA_V28, 29: _SCHEMA_V29, 30: _SCHEMA_V30,
               31: _SCHEMA_V31, 32: _SCHEMA_V32, 33: _SCHEMA_V33,
               34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36, 37: _SCHEMA_V37,
-              38: _SCHEMA_V38, 39: _SCHEMA_V39, 40: _SCHEMA_V40, 41: _SCHEMA_V41, 42: _SCHEMA_V42}
+              38: _SCHEMA_V38, 39: _SCHEMA_V39, 40: _SCHEMA_V40, 41: _SCHEMA_V41, 42: _SCHEMA_V42,
+              43: _SCHEMA_V43}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1160,6 +1169,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "announce_demotions": 0,
     "rankup_ai": 1,
     "demotion_floor": 5,
+    "rank_bonus_games": "decrypt,diskcheck",
     "upkeep_warning": "off",
     "xp_weights": "{}",
     "last_weekly_check": None,
@@ -2414,7 +2424,8 @@ class Database:
             "  payout_total AS paid, chance, roll, NULL AS kind, NULL AS target "
             "FROM heists h WHERE server_id = ? AND week >= ? AND week <= ? "
             "UNION ALL SELECT 'surge', week, CASE WHEN hit_at IS NOT NULL THEN 'hit' WHEN closed THEN 'missed' "
-            "  ELSE 'open' END, paid_count, NULL, paid_count * COALESCE(paid_reward, payout), NULL, NULL, kind, target "
+            "  ELSE 'open' END, paid_count, NULL, "
+            "  COALESCE(paid_total, paid_count * COALESCE(paid_reward, payout)), NULL, NULL, kind, target "
             "FROM surges WHERE server_id = ? AND week >= ? AND week <= ? ORDER BY week DESC",
             (server_id, first_day, last_day, server_id, first_day, last_day))
 
@@ -2469,12 +2480,12 @@ class Database:
         sets = ", ".join(f"{k} = ?" for k in fields)
         await self._run(f"UPDATE glitches SET {sets} WHERE id = ?", (*fields.values(), glitch_id))
 
-    async def claim_glitch(self, glitch_id: int, user_id: int, at: str) -> bool:
-        """Record the catcher, only if the glitch is still up. True if this call caught it."""
+    async def claim_glitch(self, glitch_id: int, user_id: int, at: str, reward: int) -> bool:
+        """Record the catcher and what they won, only if the glitch is still up. True if this call caught it."""
         cur = await self.conn.execute(
-            "UPDATE glitches SET winner_id = ?, caught_at = ?, ended = 1 "
+            "UPDATE glitches SET winner_id = ?, caught_at = ?, reward = ?, ended = 1 "
             "WHERE id = ? AND winner_id IS NULL AND ended = 0 AND posted_at IS NOT NULL AND expires_at > ?",
-            (user_id, at, glitch_id, at))
+            (user_id, at, reward, glitch_id, at))
         await self.conn.commit()
         return cur.rowcount == 1
 
@@ -2528,7 +2539,7 @@ class Database:
         return await self._all("SELECT * FROM surges WHERE server_id = ? ORDER BY week DESC LIMIT ?", (server_id, limit))
 
     async def update_surge(self, surge_id: int, **fields: Any) -> None:
-        allowed = {"channel_id", "message_id", "hit_at", "closed", "paid_count", "overcharge_level", "paid_reward",
+        allowed = {"channel_id", "message_id", "hit_at", "closed", "paid_count", "overcharge_level", "paid_reward", "paid_total",
                    "temp_channel"}
         bad = set(fields) - allowed
         if bad:

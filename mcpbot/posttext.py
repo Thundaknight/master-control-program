@@ -51,7 +51,7 @@ An encrypted transmission was intercepted. Decrypt the key word before anyone el
 ### Length
 {letters} letters
 ### Reward
-{reward} Cipher Shards × your rank multiplier (x1 to x{max_multiplier})
+{reward} Cipher Shards{rank_bonus}
 ## How to play
 1. Work out the hidden key word. You only know how many letters it has until the hints drop.
 2. Press **Transmit guess** below and type your answer in the window that opens.
@@ -72,20 +72,20 @@ The transmission from {started} has closed. The key was **{word}**.
     "glitch": """# ⚠️ Glitch detected
 {flavour}
 
-The first program to press **Capture** wins **{reward}** Cipher Shards. It fades {fades}.""",
+The first program to press **Capture** wins **{reward}** Cipher Shards{rank_bonus}. It fades {fades}.""",
     "surge": """# ⚡ Energy Surge
 Energy is surging through the Grid, we need to collect it. Reach **{goals}** between {dates}.
 ## Progress
 {progress}
 ### Reward
-**{reward}** Cipher Shards each
+**{reward}** Cipher Shards each{rank_bonus}
 ### Ends
 {ends}
 ## Overcharge
 {overcharge}
 ## How it works
 1. Working together, we need to generate Energy to collect. Every one of your {counts} this week counts.
-2. If the Grid hits {goal_word} by the end of {last_day}, everyone who earned at least **{min_energy}** Energy this week gets **{reward}** Cipher Shards.
+2. If the Grid hits {goal_word} by the end of {last_day}, everyone who earned at least **{min_energy}** Energy this week gets **{reward}** Cipher Shards{rank_bonus}.
 3. Payouts land when the surge subsides.""",
     "heist": """# 🏦 Data Heist
 A data vault has been located on the Grid. Pooling Cipher Shards we can attempt to overload the vault lock on {crack_day}.
@@ -112,7 +112,7 @@ An old transmission was intercepted. Who sent it?
 {sent}
 ## How to play
 1. Pick who you think sent the message from the menu below. You get **one** guess.
-2. Everyone who's right wins **{reward}** Cipher Shards, and the first right answer gets **{first_bonus}** more.
+2. Everyone who's right wins **{reward}** Cipher Shards, and the first right answer gets **{first_bonus}** more{rank_bonus}.
 3. The answer is revealed {reveal}.
 *The original author is welcome to guess but they are ineligible for Cipher Shards this time.*""",
     "trivia": """# 🧠 Grid Trivia
@@ -123,7 +123,7 @@ It's Trivia Night in the Grid! Can you answer the questions in time?
 3. Once you answer, you can't change it, and you only get one try per run.
 4. Results post when trivia closes {closes}
 
-**Rewards:** {reward} Cipher Shards for each right answer, and {perfect_bonus} more for a perfect score.""",
+**Rewards:** {reward} Cipher Shards for each right answer, and {perfect_bonus} more for a perfect score{rank_bonus}.""",
     "diskcheck": """# 💿 Disc Check
 An identity disc surfaced on the Grid, holding a whole film squeezed into one stripe: every moment of it, left to right. Which film is it?
 ### Year
@@ -136,11 +136,13 @@ An identity disc surfaced on the Grid, holding a whole film squeezed into one st
 1. Press **Scan disc** and type the film's title. The year isn't needed.
 2. Guess as often as you like, once every {cooldown} seconds. Every guess counts, and only you see the replies.
 3. Each guess scores 1 until the hints arrive, then {multipliers}. Waiting for the hints costs you!
-4. When the scan ends, the lowest score wins: {first} Cipher Shards for 1st, {second} for 2nd, {third} for 3rd and {rest} for everyone else who got it, times your rank multiplier, plus Energy.
+4. When the scan ends, the lowest score wins: {first} Cipher Shards for 1st, {second} for 2nd, {third} for 3rd and {rest} for everyone else who got it{rank_bonus}, plus Energy.
 5. Hints post here after {hint_times}. Winners are revealed in {results}.
 ## Hints
 {hints}""",
 }
+
+RANK_BONUS_HELP = "\"times your rank multiplier (x1 to x5)\", empty when this game doesn't have the rank bonus"
 
 # What each game's {name}s are, in the order the admin page lists them. Times are Discord timestamps, so each
 # member sees their own time zone.
@@ -149,7 +151,8 @@ VARIABLES: dict[str, tuple[tuple[str, str], ...]] = {
         ("key", "the word as blanks, with any letters the hints have shown"),
         ("letters", "how many letters the word has"),
         ("reward", "the base Cipher Shard reward right now (it drops as hints post)"),
-        ("max_multiplier", "the biggest rank multiplier"),
+        ("rank_bonus", RANK_BONUS_HELP),
+        ("max_multiplier", "the biggest rank multiplier (1 when the rank bonus is off)"),
         ("late_reward", "the reward for decrypting it after someone else won, like \"1 Cipher Shard\""),
         ("cooldown", "seconds between a member's guesses"),
         ("hint_times", "when the hints post, like \"2, 4, 6 and 10 hours\" (follows the round's length)"),
@@ -169,6 +172,7 @@ VARIABLES: dict[str, tuple[tuple[str, str], ...]] = {
     "glitch": (
         ("flavour", "a random line about the glitch"),
         ("reward", "the Cipher Shards this glitch pays"),
+        ("rank_bonus", RANK_BONUS_HELP),
         ("fades", "when it fades (relative time)"),
         ("minutes", "how many minutes a glitch stays up"),
     ),
@@ -177,6 +181,7 @@ VARIABLES: dict[str, tuple[tuple[str, str], ...]] = {
         ("dates", "the surge's days, like Dec 14 to 20"),
         ("progress", "the progress bars"),
         ("reward", "Cipher Shards each member gets"),
+        ("rank_bonus", RANK_BONUS_HELP),
         ("min_energy", "Energy a member needs that week to be paid"),
         ("ends", "when the surge ends (relative time)"),
         ("last_day", "the surge's last day, like Sunday"),
@@ -205,6 +210,7 @@ VARIABLES: dict[str, tuple[tuple[str, str], ...]] = {
         ("sent", "the month and year it was sent, like October 2026"),
         ("reward", "Cipher Shards for a right guess"),
         ("first_bonus", "extra Cipher Shards for the first right guess"),
+        ("rank_bonus", RANK_BONUS_HELP),
         ("reveal", "when the answer is revealed (relative time)"),
         ("hours", "how many hours the quiz stays open"),
     ),
@@ -214,6 +220,7 @@ VARIABLES: dict[str, tuple[tuple[str, str], ...]] = {
         ("timer", "the timer sentence (or \"There's no timer\" when it's off)"),
         ("reward", "Cipher Shards for each right answer"),
         ("perfect_bonus", "extra Cipher Shards for a perfect score"),
+        ("rank_bonus", RANK_BONUS_HELP),
         ("closes", "when trivia closes and results post (relative time)"),
     ),
     "diskcheck": (
@@ -227,6 +234,7 @@ VARIABLES: dict[str, tuple[tuple[str, str], ...]] = {
         ("second", "Cipher Shards for 2nd place"),
         ("third", "Cipher Shards for 3rd place"),
         ("rest", "Cipher Shards for everyone else who got it"),
+        ("rank_bonus", RANK_BONUS_HELP),
         ("hint_times", "when the hints post, like \"2, 4, 6 and 10 hours\" (follows the round's length)"),
         ("multipliers", "what one guess counts as after each hint, like \"2 after hint 1, 3 after hint 2, ...\""),
         ("hints", "the hints posted so far, and when the next one posts"),

@@ -8,6 +8,13 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-22, rank bonus on the Ranks page:** Settings, Ranks now shows each rank's bonus (x1 to x5) in a **Rank
+  bonus** column, and a **Rank bonus** section below with a switch per game for which ones multiply the Cipher
+  Shards a member wins by it. Decrypt the Grid and Disc Check are on, as before; Grid Trivia, Recognizer Patrol,
+  Glitch Hunt, Energy Surge and Cipher Streak are off until you turn them on. Data Heist isn't offered, because its
+  payout is the crew's own stakes. The built-in post texts say when the bonus is on, through a new
+  `{rank_bonus}` value for Edit text. If you edited a game's text, saving tells you when it no longer matches.
+  Schema v43 adds `settings.rank_bonus_games` and `surges.paid_total`.
 - **2026-12-21, Energy Surge random length:** a new **Random length** switch (off by default, with a ? tooltip)
   on the Energy Surge page. On, each surge runs a random number of full days, 1 to 7, and its goals are that
   share of a full week's goal, rounded to whole messages or whole voice hours (2 days of 120 = 34). It works with
@@ -634,6 +641,13 @@ For a short overview and quick install, see [README.md](README.md); every comman
 - **Upgrade posts** go to the Rank announcements channel. Gemini writes each line when **Gemini rank-up
   lines** is on (it gets rank names only, never the member), otherwise a built-in line is picked.
 
+### Rank bonus
+
+Higher ranks can win more Cipher Shards: x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8 and x5 from Rank 9.
+Settings, Ranks lists each rank's bonus, and the switches under **Rank bonus** pick the games that use it. Decrypt
+the Grid and Disc Check start on; the others start off. Energy is never multiplied. A change counts for every payout
+from then on, including rounds already running. Data Heist can't have it: its payout is the crew's own stakes.
+
 ## Telemetry Report
 
 Every day at 09:00 Pacific MCP posts the numbers since the last report in the report channel: from 9 AM
@@ -685,7 +699,7 @@ Dec 18):
   after the first solve** (percent of a win's Energy, 0 for none) and **Count it as a win**. Members who
   already decrypted it can't guess again or buy hints for it.
 - The first right guess wins a base of **4** Cipher Shards (3 after the first hint, 2 after the second,
-  1 after the third or fourth) times the winner's rank multiplier: x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8
+  1 after the third or fourth) times the winner's rank multiplier (see Rank bonus under How ranks work): x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8
   and x5 from Rank 9 (with no hints: 4, 8, 12, 16 or 20 shards), plus **5** on a member's third win in
   one Monday to Sunday week. A win also gives 20
   Energy and counts toward Rank 8's three wins.

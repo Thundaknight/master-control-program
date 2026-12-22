@@ -30,7 +30,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from .. import decrypt as rules
-from .. import grid
+from .. import grid, rankbonus
 from ..common import NO_PINGS, BotError, post_embed
 from ..telemetry import gemini_text
 from . import gamechannel
@@ -93,7 +93,8 @@ def hints_text(started: datetime, revealed: int, hint_offsets: Optional[list[int
 
 
 def round_embed(rnd, now: Optional[datetime] = None, streak: Optional[str] = None,
-                template: Optional[str] = None, later: int = 0, late_shards: int = rules.LATE_SHARDS) -> discord.Embed:
+                template: Optional[str] = None, later: int = 0, late_shards: int = rules.LATE_SHARDS,
+                rank_bonus: bool = True) -> discord.Embed:
     """The round's embed, for any state: open, solved but still open, closed solved or closed unsolved. `streak` is
     the Cipher Streak line, shown while nobody has solved it. `template` is the admin's text for the open post
     (posttext), None for the built-in. `later` is how many decrypted it after the winner."""
@@ -133,7 +134,9 @@ def round_embed(rnd, now: Optional[datetime] = None, streak: Optional[str] = Non
         hints = hints_text(started, revealed, offsets(rnd))
         embed = post_embed("decrypt", template, {
             "key": rules.pattern(word, revealed), "letters": len(word), "reward": rules.base_for(revealed),
-            "max_multiplier": rules.MAX_MULTIPLIER, "late_reward": f"{late_shards} Cipher Shard{'s' if late_shards != 1 else ''}", "cooldown": rules.GUESS_COOLDOWN,
+            "rank_bonus": rankbonus.phrase("decrypt", rank_bonus),
+            "max_multiplier": rankbonus.MAX_MULTIPLIER if rank_bonus else 1,
+            "late_reward": f"{late_shards} Cipher Shard{'s' if late_shards != 1 else ''}", "cooldown": rules.GUESS_COOLDOWN,
             "hint_times": rules.hints_phrase(offsets(rnd)) or "no time (this round has none)",
             "hint_hours": rules.hint_hours_value(offsets(rnd)),
             "hints": hints, "next_round": f"<t:{int(next_round(rnd).timestamp())}:R>", "streak": streak or "",
@@ -143,14 +146,15 @@ def round_embed(rnd, now: Optional[datetime] = None, streak: Optional[str] = Non
     return embed
 
 
-def hint_embed(rnd, n: int, jump_url: Optional[str] = None, late_shards: int = rules.LATE_SHARDS) -> discord.Embed:
+def hint_embed(rnd, n: int, jump_url: Optional[str] = None, late_shards: int = rules.LATE_SHARDS,
+               rank_bonus: bool = True) -> discord.Embed:
     """Hint n (1-based) as its own post, with the reward from then on. (The next hint's time is on the round's
     post only: here it would go stale once that hint posts.)"""
     base = rules.base_for(n)
     now_or_still = "still" if base == rules.base_for(n - 1) else "now"
     reward = (f"Already decrypted: anyone who decrypts it now gets {rules.shards_text(late_shards)}."
               if rnd["winner_id"] else
-              f"The reward is {now_or_still} **{base}** Cipher Shards × your rank multiplier.")
+              f"The reward is {now_or_still} **{base}** Cipher Shards{' × your rank multiplier' if rank_bonus else ''}.")
     lines = [rules.hint_body(n, rnd["word"], rnd["clue"], rnd["id"]), "", reward]
     if jump_url:
         lines.append(f"[Back to the transmission]({jump_url}) to guess.")
@@ -185,12 +189,13 @@ def hint_ids(rnd) -> list[int]:
     return [int(x) for x in (rnd["hint_message_ids"] or "").split()]
 
 
-def streak_embed(reward: int, paid: int) -> discord.Embed:
+def streak_embed(reward: int, paid: int, rank_bonus: bool = False) -> discord.Embed:
     """The public post when a whole week of rounds was solved."""
     return discord.Embed(
         title="🔥 Cipher Streak complete!",
         description=(f"Every Decrypt the Grid round from Monday to Sunday was solved. "
-                     f"**{paid}** program{'s' if paid != 1 else ''} at Rank 2 and up got **{reward}** Cipher Shards each."),
+                     f"**{paid}** program{'s' if paid != 1 else ''} at Rank 2 and up got **{reward}** Cipher Shards each"
+                     f"{', times their rank multiplier' if rank_bonus else ''}."),
         colour=WIN_COLOUR)
 
 
@@ -210,7 +215,7 @@ class Win:
     bonus: int
     balance: int
     base: int
-    multiplier: int
+    multiplier: Optional[int]          # None when Decrypt doesn't have the rank bonus
     energy: int
     total_wins: int
     guesses: int = 0
@@ -381,7 +386,8 @@ class Decrypt(commands.Cog):
             rnd = await db.get_round(round_id)
             message = await channel.send(embed=round_embed(rnd, streak=await self.streak_text(guild.id, rnd),
                                                            template=settings["post_decrypt"],
-                                                           late_shards=settings["decrypt_late_shards"]),
+                                                           late_shards=settings["decrypt_late_shards"],
+                                                           rank_bonus=rankbonus.applies(settings, "decrypt")),
                                          view=self.view, allowed_mentions=NO_PINGS)
             await db.update_round(round_id, message_id=message.id)
         where = f"its own channel #{channel.name}" if temp else f"#{channel.name}"
@@ -425,7 +431,8 @@ class Decrypt(commands.Cog):
             later = await db.late_solves(rnd["id"]) if rnd["winner_id"] else 0
             message = await channel.send(embed=round_embed(rnd, streak=await self.streak_text(guild.id, rnd),
                                                            template=settings["post_decrypt"], later=later,
-                                                           late_shards=settings["decrypt_late_shards"]),
+                                                           late_shards=settings["decrypt_late_shards"],
+                                                           rank_bonus=rankbonus.applies(settings, "decrypt")),
                                          view=self.view, allowed_mentions=NO_PINGS)
             await db.update_round(rnd["id"], channel_id=channel.id, message_id=message.id, temp_channel=int(temp))
             rnd = await db.get_round(rnd["id"])
@@ -559,10 +566,11 @@ class Decrypt(commands.Cog):
             jump = (f"https://discord.com/channels/{guild.id}/{channel.id}/{rnd['message_id']}"
                     if rnd["message_id"] else None)
             ids = hint_ids(rnd)
-            late = (await db.get_settings(guild.id))["decrypt_late_shards"]
+            settings = await db.get_settings(guild.id)
+            late, ranked = settings["decrypt_late_shards"], rankbonus.applies(settings, "decrypt")
             for n in range(len(ids) + 1, due + 1):          # hints not posted yet (several if the bot was down)
                 try:
-                    message = await channel.send(embed=hint_embed(rnd, n, jump, late), allowed_mentions=NO_PINGS)
+                    message = await channel.send(embed=hint_embed(rnd, n, jump, late, ranked), allowed_mentions=NO_PINGS)
                     ids.append(message.id)
                 except discord.HTTPException as exc:
                     log.warning("Decrypt the Grid: couldn't post hint %s for round %s: %s", n, rnd["id"], exc)
@@ -628,7 +636,8 @@ class Decrypt(commands.Cog):
             settings = await self.bot.db.get_settings(guild.id)
             later = await self.bot.db.late_solves(round_id) if rnd["winner_id"] else 0
             await message.edit(embed=round_embed(rnd, streak=await self.streak_text(guild.id, rnd), template=template,
-                                                 later=later, late_shards=settings["decrypt_late_shards"]), view=view)
+                                                 later=later, late_shards=settings["decrypt_late_shards"],
+                                                 rank_bonus=rankbonus.applies(settings, "decrypt")), view=view)
         except discord.HTTPException as exc:
             log.warning("Decrypt the Grid: couldn't edit round %s: %s", round_id, exc)
 
@@ -641,7 +650,8 @@ class Decrypt(commands.Cog):
         monday = grid.week_start(day)
         solved = await self.bot.db.solved_days(guild_id, monday.isoformat(), (monday + timedelta(days=6)).isoformat(),
                                                settings["streak_needs"])
-        return rules.streak_line(solved, monday, day, settings["streak_reward"])
+        return rules.streak_line(solved, monday, day, settings["streak_reward"],
+                                 rankbonus.phrase("streak", rankbonus.applies(settings, "streak")))
 
     async def check_streak(self, guild: discord.Guild, rnd) -> int:
         """After a win: if every round from Monday to Sunday of that week is solved, pay everyone Rank 2 and up,
@@ -663,7 +673,8 @@ class Decrypt(commands.Cog):
             member = guild.get_member(uid)
             if member is None or getattr(member, "bot", False):
                 continue
-            await db.change_shards(guild.id, uid, reward, f"Cipher Streak week of {monday.isoformat()}")
+            amount = reward * await rankbonus.for_member(db, settings, "streak", guild.id, uid)
+            await db.change_shards(guild.id, uid, amount, f"Cipher Streak week of {monday.isoformat()}")
             paid += 1
         await db.set_streak_paid(guild.id, monday.isoformat(), paid)
         if rnd["temp_channel"]:
@@ -672,7 +683,7 @@ class Decrypt(commands.Cog):
             channel = guild.get_channel(rnd["channel_id"]) if rnd["channel_id"] else None
         if channel is not None:
             try:
-                await channel.send(embed=streak_embed(reward, paid), allowed_mentions=NO_PINGS)
+                await channel.send(embed=streak_embed(reward, paid, rankbonus.applies(settings, "streak")), allowed_mentions=NO_PINGS)
             except discord.HTTPException:
                 pass
         return paid
@@ -742,7 +753,7 @@ class Decrypt(commands.Cog):
         if win is None:
             await self.late_solve(interaction, round_id, mine)
             return
-        how = f"{win.base} × your x{win.multiplier} rank multiplier"
+        how = f"{win.base} × your x{win.multiplier} rank multiplier" if win.multiplier else f"a base of {win.base}"
         if win.pct != 100:
             how += f", {win.pct}% for a later round of the day"
         if win.bonus:
@@ -821,9 +832,10 @@ class Decrypt(commands.Cog):
     async def award(self, guild: discord.Guild, member, rnd, guesses: Optional[int] = None) -> Optional[Win]:
         """Pay the winner. None if someone else won first. `guesses` is how many guesses they made this round."""
         db = self.bot.db
-        row = await db.get_member(guild.id, member.id)
-        rank = row["current_rank"] if row else 1
-        base = rules.shards_for(rank, rnd["hints_revealed"])     # bought hints don't lower it: they were paid for
+        settings = await db.get_settings(guild.id)
+        ranked = rankbonus.applies(settings, "decrypt")
+        times = await rankbonus.for_member(db, settings, "decrypt", guild.id, member.id)
+        base = rules.base_for(rnd["hints_revealed"]) * times     # bought hints don't lower it: they were paid for
         day = rules.iso_to_dt(rnd["started_at"]).astimezone(grid.ZONE).date()
         week = grid.week_start(day)
         # The win is recorded first, so the streak count includes it.
@@ -844,7 +856,7 @@ class Decrypt(commands.Cog):
             await self.bot.engine.check_promotion(member)
         except Exception:
             log.exception("Decrypt the Grid: promotion check failed for %s", member.id)
-        return Win(total, bonus, balance, rules.base_for(rnd["hints_revealed"]), rules.rank_multiplier(rank),
+        return Win(total, bonus, balance, rules.base_for(rnd["hints_revealed"]), times if ranked else None,
                    energy, total_wins, guesses or 0, pct)
 
 

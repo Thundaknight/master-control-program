@@ -5,7 +5,7 @@ the server owner's own films) in a temporary channel, on the weekdays and times 
 **Scan disc** and type a title as often as they like; every guess counts and every reply is private. Nothing public
 says who is right until the round closes. Then the results post reveals the film and ranks everyone who got it by
 lowest score (a tie goes to whoever locked in first): 1st, 2nd and 3rd get the most Cipher Shards and Energy,
-everyone else who got it the last amount. Shards are times the rank multiplier, like Decrypt the Grid.
+everyone else who got it the last amount. Shards are times the rank multiplier while Disc Check has the rank bonus (rankbonus).
 
 A member's score is their guesses, but each guess made once hints are out counts as more than one: by default 2 after
 hint 1, 3 after hint 2, 4 after hint 3 and 8 after hint 4, so waiting for the hints doesn't win.
@@ -480,7 +480,8 @@ def guesses_text(n: int) -> str:
     return f"{n} guess{'es' if n != 1 else ''}"
 
 
-def results_lines(placed: Sequence[tuple[int, int, int, int, int]], rest_shards: int, rest_energy: int) -> list[str]:
+def results_lines(placed: Sequence[tuple[int, int, int, int, int]], rest_shards: int, rest_energy: int,
+                  rank_bonus: bool = True) -> list[str]:
     """The results post's lines. `placed` is (user, score, guesses, shards paid, energy) in ranking order."""
     if not placed:
         return ["Nobody identified the film this time."]
@@ -491,6 +492,6 @@ def results_lines(placed: Sequence[tuple[int, int, int, int, int]], rest_shards:
     others = len(placed) - 3
     if others > 0:
         lines.append(f"…and **{others}** more program{'s' if others != 1 else ''} identified it "
-                     f"({rest_shards} Cipher Shard{'s' if rest_shards != 1 else ''} × rank multiplier and "
+                     f"({rest_shards} Cipher Shard{'s' if rest_shards != 1 else ''}{' × rank multiplier' if rank_bonus else ''} and "
                      f"{rest_energy} Energy each).")
     return lines

@@ -206,13 +206,16 @@ def week_label(monday: date, days: int = FULL_DAYS) -> str:
     return f"{monday:%b} {monday.day} to {sunday:%b} {sunday.day}"
 
 
-def result_line(hit: bool, paid: int, payout: int, level: int = 1) -> Optional[str]:
+def result_line(hit: bool, paid: int, payout: int, level: int = 1,
+                total: Optional[int] = None) -> Optional[str]:
+    """`total` is what was paid altogether; more than payout x paid means ranks multiplied it."""
     if not hit:
         return "The surge fell short this week. No payout."
     if paid == 0:
         return "Goal reached, but nobody earned enough Energy for the payout."
+    ranked = f", times their rank multiplier (**{total}** in all)" if total and total > paid * payout else ""
     reached = f"Overcharged to x{level}!" if level >= 2 else "Goal reached!"
-    return f"{reached} **{paid}** program{'s' if paid != 1 else ''} got **{payout}** Cipher Shards each."
+    return f"{reached} **{paid}** program{'s' if paid != 1 else ''} got **{payout}** Cipher Shards each{ranked}."
 
 
 # ---- Overcharge ---------------------------------------------------------------------------

@@ -16,7 +16,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import grid
+from .. import grid, rankbonus
 from .. import recognizer as rules
 from ..common import NO_PINGS, post_embed
 from ..trivia import parse_days
@@ -50,11 +50,13 @@ def display(guild, uid: int) -> str:
 
 
 def quiz_embed(text: str, sent_at: datetime, reward: int, first_bonus: int, closes: datetime,
-               template: Optional[str] = None, hours: Optional[int] = None) -> discord.Embed:
+               template: Optional[str] = None, hours: Optional[int] = None,
+               rank_bonus: bool = False) -> discord.Embed:
     """The quiz post. `template` is the admin's text (posttext), None for the built-in."""
     embed = post_embed("recognizer", template, {
         "quote": rules.quote_block(text), "sent": rules.sent_month(sent_at), "reward": reward,
-        "first_bonus": first_bonus, "reveal": f"<t:{int(closes.timestamp())}:R>",
+        "first_bonus": first_bonus, "rank_bonus": rankbonus.phrase("recognizer", rank_bonus),
+        "reveal": f"<t:{int(closes.timestamp())}:R>",
         "hours": hours if hours is not None else ""}, COLOUR)
     embed.set_footer(text="0 guesses")
     return embed
@@ -229,7 +231,7 @@ class RecognizerPatrol(commands.Cog):
         await db.update_quiz(quiz_id, channel_id=channel.id, temp_channel=int(temp))
         embed = quiz_embed(message.content, message.created_at, settings["recognizer_reward"],
                            settings["recognizer_first_bonus"], closes, settings["post_recognizer"],
-                           settings["recognizer_open_hours"])
+                           settings["recognizer_open_hours"], rankbonus.applies(settings, "recognizer"))
         sent = await channel.send(embed=embed, view=pick_view(self, guild, ids), allowed_mentions=NO_PINGS)
         await db.update_quiz(quiz_id, message_id=sent.id)
         where = f"its own channel #{channel.name}" if temp else f"#{channel.name}"
@@ -263,12 +265,15 @@ class RecognizerPatrol(commands.Cog):
         else:
             settings = await db.get_settings(interaction.guild_id)
             first = await db.claim_quiz_first(row["id"], user.id)
-            shards = rules.payout(True, first, settings["recognizer_reward"], settings["recognizer_first_bonus"])
+            base = rules.payout(True, first, settings["recognizer_reward"], settings["recognizer_first_bonus"])
+            times = await rankbonus.for_member(db, settings, "recognizer", interaction.guild_id, user.id)
+            shards = base * times
+            how = f" ({base} × your x{times} rank multiplier)" if times > 1 else ""
             await db.set_guess_shards(row["id"], user.id, shards)
             balance = await db.change_shards(interaction.guild_id, user.id, shards, f"Recognizer Patrol {row['day']}")
             extra = " You were the first to get it!" if first else ""
             await interaction.response.send_message(
-                f"✅ Identified! You won **{shards}** Cipher Shards.{extra} You now have **{balance}**. Keep it secret "
+                f"✅ Identified! You won **{shards}** Cipher Shards{how}.{extra} You now have **{balance}**. Keep it secret "
                 f"until the reveal <t:{int(closes.timestamp())}:R>.", ephemeral=True)
         await self.update_count(interaction.guild, row)
 
