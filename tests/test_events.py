@@ -295,12 +295,11 @@ def test_admin_actions_and_edit_moves_date():
 
 
 def test_poll_multiple_picks_counts_voters_once():
-    """With Allow multiple selections on, the Discord poll lets members pick several games;
+    """On an event set to multiple choice, the Discord poll lets members pick several games;
     the most-voted game still wins and the winner post counts people, not votes."""
     async def go():
         bot, guild, cog, plan, voice = await setup_guild()
-        await bot.db.set_setting(guild.id, "event_poll_multi", 1)
-        eid = await make_event(bot, guild, poll_enabled=1, suggest_close_hours=24, poll_end_hours=1)
+        eid = await make_event(bot, guild, poll_enabled=1, poll_multi=1, suggest_close_hours=24, poll_end_hours=1)
         await cog.tick(guild, START - timedelta(days=2))
         row = await bot.db.open_event_date(eid)
         await bot.db.add_suggestion(row["id"], 2, "minecraft", "Minecraft")
@@ -334,7 +333,7 @@ def test_poll_multiple_picks_counts_voters_once():
 def test_poll_single_pick_by_default():
     async def go():
         bot, guild, cog, plan, voice = await setup_guild()
-        assert (await bot.db.get_settings(guild.id))["event_poll_multi"] == 0
+        await bot.db.set_setting(guild.id, "event_poll_multi", 1)      # only the default for new events
         eid = await make_event(bot, guild, poll_enabled=1, suggest_close_hours=24, poll_end_hours=1)
         await cog.tick(guild, START - timedelta(days=2))
         row = await bot.db.open_event_date(eid)
@@ -413,7 +412,11 @@ def test_events_tab_create_render_and_save():
         assert (await bot.db.get_event_game(sid, "minecraft"))["name"] == "Minecraft"
         page = await (await client.get(f"/s/{sid}/events_settings")).text()
         assert "New Event Defaults" in page and "Default Times" in page
-        assert 'name="event_poll_multi" value="1" checked' in page and "Allow multiple selections" in page
+        assert '<option value="1" selected>Multiple choice</option>' in page
+        page = await (await client.get(f"/s/{sid}/events?event=new")).text()
+        assert '<option value="1" selected>Multiple choice</option>' in page      # new events start from the default
+        page = await (await client.get(f"/s/{sid}/events?event={eid}")).text()
+        assert '<option value="0" selected>Single choice</option>' in page        # this one keeps its own
         games = await (await client.get(f"/s/{sid}/events_games")).text()
         assert "Not remembered yet" in games and "Minecraft" in games
         await bot.db.add_game_play(sid, "minecraft", "Minecraft", "2026-12-19")
@@ -531,3 +534,92 @@ def test_remembered_games_take_at_most_half():
             for o in rules.poll_options(games, sugg, 10, 2, True, rng=random.Random(seed))[2:5]}
     assert len(seen) > 3                                                  # the rest are random
     assert len([o for o in rules.poll_options(games, [], 7, 2, True) if o.remembered]) == 3      # 7 // 2
+
+
+# ---- tags on events and games ---------------------------------------------------------------
+def test_parse_tags():
+    assert rules.parse_tags(" Guest  night, co-op,, #guest night ,GUEST NIGHT") == ["Guest night", "co-op"]
+    assert rules.parse_tags(None) == []
+    assert len(rules.parse_tags(",".join(f"t{i}" for i in range(30)))) == rules.TAGS_MAX
+
+
+def test_tagged_event_only_recommends_matching_games():
+    async def go():
+        bot, guild, cog, plan, voice = await setup_guild()
+        db = bot.db
+        for key, name, tags in (("jackbox", "Jackbox", "Guest Night, party"), ("minecraft", "Minecraft", ""),
+                                ("raft", "Raft", "co-op")):
+            await db.add_game_play(guild.id, key, name, "2026-12-11", plays=2)
+            await db.set_event_game_tags(guild.id, key, tags)
+        await db.add_game_play(guild.id, "newish", "Newish", "2026-12-11")      # tagged, but not remembered yet
+        await db.set_event_game_tags(guild.id, "newish", "guest night")
+        tagged = await make_event(bot, guild, poll_enabled=1, suggest_close_hours=24, tags="guest night")
+        plain = await make_event(bot, guild, poll_enabled=1, suggest_close_hours=24)
+        names = {eid: {g["name"] for g in await cog.remembered(guild, await db.get_event(eid))}
+                 for eid in (tagged, plain)}
+        assert names == {tagged: {"Jackbox"}, plain: {"Jackbox", "Minecraft", "Raft"}}
+        await db.update_event(plain, paused=1)
+        await cog.tick(guild, START - timedelta(days=2))
+        row = await db.open_event_date(tagged)
+        await db.add_suggestion(row["id"], 2, "amongus", "Among Us")           # members can still suggest anything
+        await cog.tick(guild, START - timedelta(hours=23))
+        poll = next(p for p in plan.posts if "poll" in p.kwargs).kwargs["poll"]
+        assert [a.text for a in poll.answers] == ["Jackbox", "Among Us"]
+        # merging keeps both games' tags
+        await db.rename_event_game(guild.id, "raft", "jackbox", "Jackbox")
+        assert (await db.get_event_game(guild.id, "jackbox"))["tags"] == "Guest Night, party, co-op"
+    run(go())
+
+
+def test_tags_and_poll_choice_on_the_pages():
+    from tests.test_web import client_for, patch_roles
+
+    async def go():
+        bot, guild, client, csrf = await client_for()
+        patch_roles(guild)
+        guild.add_channel(Voice(60, "Game Night VC"))
+        sid = guild.id
+        await bot.db.add_game_play(sid, "jackbox", "Jackbox", "2026-12-18", plays=2)
+        await bot.db.add_game_play(sid, "raft", "Raft", "2026-12-18", plays=2)
+        form = {"csrf": csrf, "event": "new", "name": "Guests", "planning_channel_id": "50", "voice_channel_id": "60",
+                "first_date": (grid.local_day() + timedelta(days=3)).isoformat(), "start_time": "19:00",
+                "length_hours": "3", "repeat": "weekly", "poll_enabled": "1", "suggest_close_hours": "24",
+                "poll_end_hours": "1", "poll_remembered": "1", "poll_multi": "1", "tags": "guest night,  Guest Night, <b>"}
+        await client.post(f"/s/{sid}/events/save", data=form, allow_redirects=False)
+        ev = (await bot.db.list_events(sid))[0]
+        assert ev["tags"] == "guest night, <b>" and ev["poll_multi"] == 1
+        url = f"/s/{sid}/events?event={ev['id']}"
+        page = await (await client.get(url)).text()
+        assert "No remembered game has a matching tag yet" in page and "Select one or more answers" in page
+        assert 'data-tag="&lt;b&gt;"' in page and 'data-tag="<b>"' not in page
+        resp = await client.post(f"/s/{sid}/events/game", allow_redirects=False,
+                                 data={"csrf": csrf, "game": "jackbox", "action": "tags", "tags": "Guest night"})
+        assert "msg=" in resp.headers["Location"]
+        assert "Matching games: Jackbox</p>" in await (await client.get(url)).text()
+        assert 'value="Guest night"' in await (await client.get(f"/s/{sid}/events_games")).text()
+        await client.close()
+    run(go())
+
+
+def test_v46_keeps_each_events_poll_choice(tmp_path):
+    """Events made before v46 keep what the server-wide switch said."""
+    import aiosqlite
+    from mcpbot import db as dbmod
+
+    async def go():
+        path = tmp_path / "old.db"
+        conn = await aiosqlite.connect(path)
+        for v in range(1, 46):
+            await conn.executescript(dbmod.MIGRATIONS[v])
+        await conn.execute("PRAGMA user_version = 45")
+        await conn.execute("INSERT INTO settings (server_id, event_poll_multi) VALUES (1, 1), (2, 0)")
+        for sid in (1, 2, 3):
+            await conn.execute("INSERT INTO events (server_id, name, first_date, start_time, repeat, created_at) "
+                               "VALUES (?, 'x', '2026-12-18', '19:00', 'weekly', '2026-12-18')", (sid,))
+        await conn.commit()
+        await conn.close()
+        db = await dbmod.Database.open(str(path))
+        assert [(await db.list_events(s))[0]["poll_multi"] for s in (1, 2, 3)] == [1, 0, 0]
+        assert (await db.list_events(1))[0]["tags"] == ""
+        await db.close()
+    run(go())

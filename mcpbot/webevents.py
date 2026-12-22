@@ -93,6 +93,11 @@ form.settings.two>button,form.settings.two>.pbtns{grid-column:1/-1;justify-self:
 .rem .numu{margin:0} .rem select{min-width:0;width:auto} .rem .rm{margin-left:auto}
 .pollbody .field:first-child{border-top:1px solid var(--rule)} .pollbody .rmpoll{margin-top:14px}
 .evpage .ocard form.settings,.evpage .tpane>form.settings{margin-bottom:24px}
+.tagadds{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px} button.tagadd{min-height:32px;padding:0 10px;font-size:13px}
+.tagnote{margin:8px 0 0;font-size:14px} .tagform,.gameform{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0;width:300px;max-width:100%;text-align:left}
+.tagform .tagbox{display:contents} .tagform .tagadds{order:3;flex-basis:100%;margin:0}
+.tagform input.text{flex:1 1 150px;min-width:0;width:auto} .gameform input.text{flex:1 1 100%;min-width:0;width:auto}
+.tagform button,.gameform button{white-space:nowrap} td.nw{white-space:nowrap}
 [hidden]{display:none!important}
 @media (max-width:1100px){.calwrap{grid-template-columns:1fr} form.settings.two{display:block} .stick{position:static}}
 @media (max-width:700px){
@@ -122,7 +127,11 @@ document.querySelectorAll('form.etabs[data-new]').forEach(function(f){f.addEvent
  document.querySelectorAll('details.postedit textarea[data-kind]').forEach(function(t){if(t.value===t.defaultValue)return;
   var i=document.createElement('input');i.type='hidden';i.className='posttext';i.name='post_'+t.dataset.kind;i.value=t.value;f.appendChild(i);});});});
 document.addEventListener('click',function(ev){var t=ev.target;
- if(t.closest('.addrem')){var c=t.closest('.ocard');var h=c.querySelector('template.remtpl').innerHTML.replace(/__N__/g,String(n++));
+ var ta=t.closest('.tagadd');
+ if(ta){var ti=ta.closest('.tagbox').querySelector('input'),have=ti.value.split(',').map(function(x){return x.trim();}).filter(Boolean),
+   low=ta.dataset.tag.toLowerCase(),at=have.map(function(x){return x.toLowerCase();}).indexOf(low);
+  if(at<0)have.push(ta.dataset.tag);else have.splice(at,1);ti.value=have.join(', ');}
+ else if(t.closest('.addrem')){var c=t.closest('.ocard');var h=c.querySelector('template.remtpl').innerHTML.replace(/__N__/g,String(n++));
   c.querySelector('.rems').insertAdjacentHTML('beforeend',h);}
  else if(t.closest('.rem .rm')){t.closest('.rem').remove();}
  else if(t.closest('.addpoll')||t.closest('.rmpoll')){var p=t.closest('.poll'),on=!!t.closest('.addpoll');
@@ -206,7 +215,8 @@ def defaults_from(settings, server_id: int) -> dict[str, Any]:
             "poll_enabled": settings["event_on_poll"], "suggest_close_hours": settings["event_suggest_hours"],
             "poll_end_hours": settings["event_poll_hours"],
             "suggest_close_unit": settings["event_suggest_unit"], "poll_end_unit": settings["event_poll_unit"], "poll_answers": settings["event_poll_answers"],
-            "poll_remembered": 1, "reward_enabled": settings["event_on_reward"], "reward_energy": 10,
+            "poll_remembered": 1, "poll_multi": settings["event_poll_multi"], "tags": "",
+            "reward_enabled": settings["event_on_reward"], "reward_energy": 10,
             "reward_shards": 0, "reward_minutes": 60, "paused": 0,
             "signup_open_amount": settings["event_signup_amount"], "signup_open_unit": settings["event_signup_unit"]}
 
@@ -266,10 +276,10 @@ def kind_html(guild, event, date_row, kind: str, texts: dict, settings, signups=
         options = [o.name for o in rules.poll_options(list(remembered), list(suggestions), event["poll_answers"],
                                                      settings["event_remember_plays"], bool(event["poll_remembered"]))]
         return poll_html(evcog.poll_question(guild, event, date_row, texts),
-                         options or ["Lethal Company", "Minecraft", "Among Us"], bool(settings["event_poll_multi"]))
+                         options or ["Lethal Company", "Minecraft", "Among Us"], bool(event["poll_multi"]))
     if kind == "ev_winner":
         return embed_html(evcog.winner_embed(guild, event, date_row, date_row.get("winner_game") or "Lethal Company",
-                                             4, 9, texts, bool(settings["event_poll_multi"])), guild, now=now)
+                                             4, 9, texts, bool(event["poll_multi"])), guild, now=now)
     if kind == "ev_reminder":
         return embed_html(evcog.reminder_embed(guild, event, date_row, len(signups), False, texts, window), guild, now=now)
     if kind == "ev_final":
@@ -500,7 +510,28 @@ def reminder_row(uid: str, enabled: bool, final: bool, amount: int, unit: str) -
             '</select> before</span><button type="button" class="plain sm rm" aria-label="Remove reminder">Remove</button></div>')
 
 
-def event_form(server, ev: dict, reminders: list, csrf: str, settings) -> str:
+def tag_box(value: str, known: list[str], label: str) -> str:
+    """A comma list of tags, with a button for each tag already in use so the spelling matches."""
+    size = rules.TAGS_MAX * (rules.TAG_MAX + 2)
+    buttons = "".join(f'<button type="button" class="plain tagadd" data-tag="{e(t)}">+ {e(t)}</button>' for t in known)
+    return (f'<div class="tagbox"><input class="text" name="tags" maxlength="{size}" value="{e(value)}" '
+            f'aria-label="{e(label)}" placeholder="guest night, co-op">'
+            + (f'<div class="tagadds">{buttons}</div>' if buttons else "") + "</div>")
+
+
+def tag_matches(ev: dict, remembered: list) -> str:
+    """Which remembered games an event's saved tags let through."""
+    if not (rules.parse_tags(ev["tags"]) and ev["poll_enabled"] and ev["poll_remembered"]):
+        return ""
+    if not remembered:
+        return ('<p class="muted tagnote">No remembered game has a matching tag yet, so the poll would hold only '
+                'members\' suggestions. Tag games on Events &gt; Games.</p>')
+    names = ", ".join(g["name"] for g in remembered[:8])
+    more = f" and {len(remembered) - 8} more" if len(remembered) > 8 else ""
+    return f'<p class="muted tagnote">Matching games: {e(names)}{more}</p>'
+
+
+def event_form(server, ev: dict, reminders: list, csrf: str, settings, remembered: list, known_tags: list[str]) -> str:
     from .web import select, text_channels
     eid = ev["id"] or "new"
     first = ev["first_date"]
@@ -528,6 +559,10 @@ def event_form(server, ev: dict, reminders: list, csrf: str, settings) -> str:
               + field("Length", "", num("length_hours", f'{ev["length_minutes"] / 60:g}', "hours", 0, 24, 80)
                       .replace('type="number"', 'type="number" step="0.25"'))
               + field("Repeat", "", repeat + (f'<div class="muted" style="margin-top:6px">{e(hint)}</div>' if hint else ""))
+              + field("Tags", "Separate tags with commas. With a tag, this event's game poll only recommends remembered "
+                      "games that have one of the same tags (set on Events > Games). Members can still suggest "
+                      "anything. No tags = every remembered game.",
+                      tag_box(ev["tags"], known_tags, "Tags") + tag_matches(ev, remembered))
               + field("Ping role", "Pinged on the signup and suggestions posts.",
                       select("ping_role_id", ping_roles(server), ev["ping_role_id"], blank="none")))
     always = (field("Signup post", "Sign up button and live list. Interested clicks on the Discord event count too.",
@@ -567,9 +602,13 @@ def event_form(server, ev: dict, reminders: list, csrf: str, settings) -> str:
                          unit_pick("poll_end_hours", ev["poll_end_hours"], "poll_end_unit", ev["poll_end_unit"],
                                    "before", rules.UNITS))
                  + field("Poll answers", "Discord allows up to 10.", num("poll_answers", ev["poll_answers"], "answers", 2, 10, 80))
+                 + field("Poll choice", "Single choice: each member picks one game. Multiple choice: members can pick "
+                         "as many as they like, and the game with the most votes wins. A poll that is already open "
+                         "doesn't change.",
+                         select("poll_multi", [(0, "Single choice"), (1, "Multiple choice")], ev["poll_multi"]))
                  + field("Use remembered games",
                          f'Up to half the poll comes from games that won {settings["event_remember_plays"]} or more polls: the 2 '
-                         'most recent winners, then random ones. The rest are the most suggested. See Events > Games.',
+                         'most recent winners, then random ones. The rest are the most suggested. If the event has tags, only games with a matching tag count. See Events > Games.',
                          tog("poll_remembered", ev["poll_remembered"]))
                  + '<button type="button" class="warn sm rmpoll">Remove poll</button></div></div>')
     buttons = ('<button>Save event</button>' if ev["id"] else '<button>Create event</button>')
@@ -596,7 +635,9 @@ async def event_page(app, server, csrf, ev_row) -> str:
         row = await db.open_event_date(ev["id"])
     signups = await db.signups(row["id"]) if row else []
     suggestions = await db.suggestions(row["id"]) if row else []
-    remembered = [g for g in await db.event_games(server.id) if g["plays"] >= settings["event_remember_plays"]]
+    games = await db.event_games(server.id)
+    remembered = rules.games_for_event(games, ev["tags"], settings["event_remember_plays"])
+    known_tags = rules.tags_in_use([*games, *await db.list_events(server.id)])
     sample = sample_date(ev, row)
     parts = [f'<p style="margin:0 0 8px"><a href="/s/{server.id}/events">← All events</a></p>']
     if ev["id"] is None:
@@ -606,6 +647,7 @@ async def event_page(app, server, csrf, ev_row) -> str:
     else:
         first = datetime.fromisoformat(ev["first_date"]).date()
         tags = f'<span class="tag">{e(rules.REPEATS.get(ev["repeat"], ev["repeat"]))}</span>'
+        tags += "".join(f'<span class="tag off">{e(t)}</span>' for t in rules.parse_tags(ev["tags"]))
         if ev["paused"]:
             tags += '<span class="tag off">Paused</span>'
         parts.append(f'<div class="row" style="margin:0 0 6px"><h1 style="margin:0">{e(ev["name"])}</h1>{tags}</div>'
@@ -631,7 +673,7 @@ async def event_page(app, server, csrf, ev_row) -> str:
     parts.append('<div class="split evpage" style="margin-top:8px"><div><h2>Event setup'
                  + qtip("Event holds the basics. Options holds the switches, reminders and poll for this event; "
                         "new events start from Events > Settings.") + "</h2>"
-                 + event_form(server, ev, reminders, csrf, settings)
+                 + event_form(server, ev, reminders, csrf, settings, remembered, known_tags)
                  + (f'<form method="post" action="/s/{server.id}/events/delete" style="margin-top:12px" '
                     f'onsubmit="return confirm(\'Delete this event and its Discord event?\')">'
                     f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="event" value="{ev["id"]}">'
@@ -773,9 +815,9 @@ async def settings_page(app, server, csrf, request) -> str:
                      num("event_remember_plays", s["event_remember_plays"], "poll wins", 1, 100, 80))
              + field("Poll answers", "Discord allows up to 10.",
                      num("event_poll_answers", s["event_poll_answers"], "answers", 2, 10, 80))
-             + field("Poll picks", "Off: each member picks one game. On: members can pick as many as they like; "
-                     "the game with the most votes wins.",
-                     tog("event_poll_multi", s["event_poll_multi"], "Allow multiple selections")))
+             + field("Default poll choice", "For new events; each event can change it under Options, Game poll. "
+                     "Multiple choice lets members pick as many games as they like.",
+                     select("event_poll_multi", [(0, "Single choice"), (1, "Multiple choice")], s["event_poll_multi"])))
     return ('<div class="evset"><h2 style="margin-top:0">Event defaults'
             + qtip("Used for new events. Each event can change these on its own page.") + "</h2>"
             f'<form class="settings two" method="post" action="/s/{server.id}/events/settings">'
@@ -784,14 +826,18 @@ async def settings_page(app, server, csrf, request) -> str:
 
 
 # ---- Games ----------------------------------------------------------------------------------------------------------
-def game_row(server, g, csrf: str, extra: str) -> str:
-    form = (f'<form class="inline" method="post" action="/s/{server.id}/events/game">'
+def game_row(server, g, csrf: str, extra: str, known_tags: list[str]) -> str:
+    form = (f'<form class="gameform" method="post" action="/s/{server.id}/events/game">'
             f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="game" value="{e(g["game_key"])}">'
-            f'<input class="text" name="name" value="{e(g["name"])}" aria-label="New name or game to merge into" '
-            'style="min-width:0;width:190px"><button class="plain sm" name="action" value="rename">Rename or merge</button>'
+            f'<input class="text" name="name" value="{e(g["name"])}" aria-label="New name or game to merge into">'
+            '<button class="plain sm" name="action" value="rename">Rename or merge</button>'
             '<button class="warn sm" name="action" value="forget">Forget</button></form>')
+    tags = (f'<form class="tagform" method="post" action="/s/{server.id}/events/game">'
+            f'<input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="game" value="{e(g["game_key"])}">'
+            + tag_box(g["tags"], known_tags, f'Tags for {g["name"]}')
+            + '<button class="plain sm" name="action" value="tags">Save tags</button></form>')
     return (f'<tr><td><b>{e(g["name"])}</b></td><td class="n">{g["plays"]}</td>'
-            f'<td>{e(g["last_played"] or "—")}</td><td>{extra}</td><td>{form}</td></tr>')
+            f'<td class="nw">{e(g["last_played"] or "—")}</td><td class="nw">{extra}</td><td>{tags}</td><td>{form}</td></tr>')
 
 
 async def games_page(app, server, csrf, request) -> str:
@@ -800,6 +846,7 @@ async def games_page(app, server, csrf, request) -> str:
     s = await db.get_settings(server.id)
     need = s["event_remember_plays"]
     games = list(await db.event_games(server.id))
+    known_tags = rules.tags_in_use([*games, *await db.list_events(server.id)])
     remembered = [g for g in games if g["plays"] >= need]
     remembered.sort(key=lambda g: (g["last_played"] or "", g["plays"], g["name"].casefold()), reverse=True)
     others = [g for g in games if g["plays"] < need]
@@ -807,20 +854,22 @@ async def games_page(app, server, csrf, request) -> str:
     for i, g in enumerate(remembered):
         tag = ('<span class="tag">Recent winner: always on</span>' if i < rules.RECENT_WINNERS
                else '<span class="tag off">Random pick</span>')
-        rows.append(game_row(server, g, csrf, tag))
-    body = "".join(rows) or (f'<tr><td colspan="5" class="muted">No remembered games yet. A game is remembered once it '
+        rows.append(game_row(server, g, csrf, tag, known_tags))
+    body = "".join(rows) or (f'<tr><td colspan="6" class="muted">No remembered games yet. A game is remembered once it '
                              f'wins {need} poll{"s" if need != 1 else ""}.</td></tr>')
-    head = ('<table><thead><tr><th>Game</th><th class="n">Wins</th><th>Last won</th><th>On the poll</th><th></th></tr>'
+    head = ('<table><thead><tr><th>Game</th><th class="n">Wins</th><th>Last won</th><th>On the poll</th><th>Tags</th><th></th></tr>'
             '</thead><tbody>')
     out = ('<h2 style="margin-top:0">Remembered games'
            + qtip(f"Games that won {need} or more polls (change it in Events > Settings). An event with Use remembered "
                   "games on fills up to half its poll with them: the 2 that won most recently, then random ones from "
-                  "the rest. Typing another game's name merges the two.") + "</h2>" + head + body + "</tbody></table>")
+                  "the rest. An event with tags only draws on games that share one of them. Typing another game's "
+                  "name merges the two.") + "</h2>" + head + body + "</tbody></table>")
     if others:
         rows = []
         for g in others:
             left = need - g["plays"]
-            rows.append(game_row(server, g, csrf, f'<span class="tag off">{left} more win{"s" if left != 1 else ""}</span>'))
+            rows.append(game_row(server, g, csrf, f'<span class="tag off">{left} more win{"s" if left != 1 else ""}</span>',
+                                 known_tags))
         out += ('<h2>Not remembered yet' + qtip("Poll winners that haven't won often enough to be remembered.") + "</h2>"
                 + head.replace("On the poll", "Remembered after") + "".join(rows) + "</tbody></table>")
     return out
@@ -855,6 +904,8 @@ def read_event_form(server, form) -> tuple[dict, list[tuple[int, int, int, str]]
         "poll_end_hours": as_int(form, "poll_end_hours", 0, 1440, 1),
         "poll_answers": as_int(form, "poll_answers", 2, 10, 10),
         "poll_remembered": 1 if form.get("poll_remembered") else 0,
+        "poll_multi": as_int(form, "poll_multi", 0, 1, 0),
+        "tags": rules.join_tags(rules.parse_tags(str(form.get("tags", "")))),
         "reward_enabled": 1 if form.get("reward_enabled") else 0,
         "reward_energy": as_int(form, "reward_energy", 0, 1000, 10),
         "reward_shards": as_int(form, "reward_shards", 0, 1000, 0),
@@ -986,9 +1037,10 @@ async def delete_event(app, request) -> web.StreamResponse:
 
 SETTING_INTS = {"event_reminder_hours": (1, 336), "event_final_minutes": (1, 1440), "event_suggest_hours": (1, 1440),
                 "event_poll_hours": (0, 1440), "event_delay_short": (1, 120), "event_delay_long": (1, 240),
-                "event_window_minutes": (1, 180), "event_remember_plays": (1, 100), "event_poll_answers": (2, 10)}
+                "event_window_minutes": (1, 180), "event_remember_plays": (1, 100), "event_poll_answers": (2, 10),
+                "event_poll_multi": (0, 1)}
 SETTING_FLAGS = ("event_on_signup", "event_on_reminder", "event_on_final", "event_on_poll", "event_on_autostart",
-                 "event_on_cancel", "event_on_reward", "event_poll_multi")
+                 "event_on_cancel", "event_on_reward")
 
 
 async def save_settings(app, request) -> web.StreamResponse:
@@ -1036,6 +1088,14 @@ async def game_action(app, request) -> web.StreamResponse:
         await db.forget_event_game(server.id, key)
         await app.log(server, member, "Event game forgotten", game["name"])
         raise app._back(server, "events_games", f"Forgot {game['name']}.")
+    if form.get("action") == "tags":
+        tags = rules.join_tags(rules.parse_tags(str(form.get("tags", ""))))
+        if tags == game["tags"]:
+            raise app._back(server, "events_games", "Nothing changed.")
+        await db.set_event_game_tags(server.id, key, tags)
+        await app.log(server, member, "Event game tagged", game["name"], tags or "no tags")
+        raise app._back(server, "events_games", f"Tagged {game['name']}: {tags}." if tags
+                        else f"Removed the tags from {game['name']}.")
     name = rules.clean_game(str(form.get("name", "")))
     if not rules.game_key(name):
         raise app._back(server, "events_games", "Type a name.", bad=True)
@@ -1095,7 +1155,7 @@ async def preview_posttext(app, request) -> web.StreamResponse:
     row = await db.open_event_date(ev["id"]) if ev["id"] else None
     signups = await db.signups(row["id"]) if row else []
     suggestions = await db.suggestions(row["id"]) if row else []
-    remembered = [g for g in await db.event_games(server.id) if g["plays"] >= settings["event_remember_plays"]]
+    remembered = rules.games_for_event(await db.event_games(server.id), ev["tags"], settings["event_remember_plays"])
     drawn = kind_html(server, dict(ev), sample_date(dict(ev), row), kind, texts, settings, signups, suggestions,
                       remembered)
     return web.json_response({"html": drawn, "problems": posttext.problems(kind, text)},

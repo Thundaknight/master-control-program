@@ -35,6 +35,8 @@ POLL_MAX_HOURS = 768       # and 32 days
 NAME_MAX = 100             # a Discord scheduled event name
 DESCRIPTION_MAX = 1000     # and its description
 SUGGESTIONS_PER_MEMBER = 3
+TAG_MAX = 30
+TAGS_MAX = 10             # on one event or game
 REMINDER_MAX_MINUTES = 14 * 24 * 60
 LOOKAHEAD_DAYS = 400       # how far the next date is looked for
 
@@ -221,6 +223,39 @@ class Option:
     name: str
     votes_hint: int = 0       # how many suggested it
     remembered: bool = False
+
+
+def parse_tags(text: Optional[str]) -> list[str]:
+    """'Guest night, co-op' as a list of tags: trimmed, no repeats (case doesn't matter), at most TAGS_MAX."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for part in (text or "").split(","):
+        tag = re.sub(r"\s+", " ", part.strip().lstrip("#")).strip()[:TAG_MAX].strip()
+        if tag and tag.casefold() not in seen:
+            seen.add(tag.casefold())
+            out.append(tag)
+    return out[:TAGS_MAX]
+
+
+def join_tags(tags: Iterable[str]) -> str:
+    return ", ".join(tags)
+
+
+def tags_in_use(rows: Iterable[Mapping]) -> list[str]:
+    """Every tag on these events and games, once each, A to Z."""
+    found: dict[str, str] = {}
+    for row in rows:
+        for tag in parse_tags(row["tags"]):
+            found.setdefault(tag.casefold(), tag)
+    return [found[k] for k in sorted(found)]
+
+
+def games_for_event(games: Sequence[Mapping], event_tags: Optional[str], min_plays: int) -> list[Mapping]:
+    """The remembered games an event can recommend: those that won enough polls and, when the event has tags, share
+    at least one of them. An event without tags draws on every remembered game."""
+    wanted = {t.casefold() for t in parse_tags(event_tags)}
+    return [g for g in games if g["plays"] >= min_plays
+            and (not wanted or wanted & {t.casefold() for t in parse_tags(g["tags"])})]
 
 
 RECENT_WINNERS = 2         # remembered games that always make the poll: the most recent winners
