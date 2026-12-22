@@ -8,8 +8,10 @@ from __future__ import annotations
 
 from typing import Iterable, Optional
 
-MAX_MULTIPLIER = 5                     # Ranks 1-2 x1, 3-4 x2, 5-6 x3, 7-8 x4, 9 and up x5
+MOST = 20                              # the biggest bonus the Ranks page takes
 SETTING = "rank_bonus_games"
+VALUES = "rank_bonus_values"           # each rank's multiplier, Rank 1 first, as a comma list
+DEFAULT_VALUES = "1,1,2,2,3,3,4,4,5,5"
 
 # (key, name, what the bonus multiplies), in the order the Ranks page lists them.
 GAMES: tuple[tuple[str, str, str], ...] = (
@@ -23,12 +25,35 @@ GAMES: tuple[tuple[str, str, str], ...] = (
     ("streak", "Cipher Streak", "The payout for a full week of solved Decrypt rounds."),
 )
 NAMES = {key: name for key, name, _ in GAMES}
-WORDS = f"times your rank multiplier (x1 to x{MAX_MULTIPLIER})"
 
 
-def multiplier(rank: int) -> int:
-    """x1 for Ranks 1-2, one more for every two ranks after, up to x5."""
-    return max(1, min(MAX_MULTIPLIER, (rank + 1) // 2))
+def values(settings) -> list[int]:
+    try:
+        out = [int(x) for x in (settings[VALUES] or "").split(",")]
+    except ValueError:
+        out = []
+    return out if out and all(1 <= v <= MOST for v in out) else [int(x) for x in DEFAULT_VALUES.split(",")]
+
+
+def multiplier(settings, rank: int) -> int:
+    """A rank past the end of the list (just added, not saved yet) gets the highest rank's bonus."""
+    stored = values(settings)
+    return stored[min(max(rank, 1), len(stored)) - 1]
+
+
+def describe(settings) -> str:
+    """The bonuses in words: "x1 for Ranks 1-2, x2 for Ranks 3-4 and x5 from Rank 9"."""
+    stored = values(settings)
+    runs: list[list[int]] = []                 # [first rank, last rank, bonus]
+    for rank, value in enumerate(stored, 1):
+        if runs and runs[-1][2] == value:
+            runs[-1][1] = rank
+        else:
+            runs.append([rank, rank, value])
+    if len(runs) == 1:
+        return f"x{stored[0]} for every rank"
+    parts = [f"x{v} for " + (f"Rank {a}" if a == b else f"Ranks {a}-{b}") for a, b, v in runs[:-1]]
+    return ", ".join(parts) + f" and x{runs[-1][2]} from Rank {runs[-1][0]}"
 
 
 def parse(stored: Optional[str]) -> set[str]:
@@ -44,11 +69,19 @@ def applies(settings, game: str) -> bool:
     return game in parse(settings[SETTING])
 
 
-def phrase(game: str, on: bool) -> str:
-    """The {rank_bonus} value in a game's post: empty when the bonus is off."""
-    if not on:
+def span(settings, game: str) -> Optional[tuple[int, int]]:
+    """The smallest and biggest bonus, for the game's posts. None when the bonus is off or every rank has x1."""
+    stored = values(settings)
+    return (min(stored), max(stored)) if applies(settings, game) and max(stored) > 1 else None
+
+
+def phrase(game: str, bonus: Optional[tuple[int, int]]) -> str:
+    """The {rank_bonus} value in a game's post, from span(): empty when there's no bonus."""
+    if not bonus:
         return ""
-    return f" × your rank multiplier (x1 to x{MAX_MULTIPLIER})" if game == "decrypt" else f", {WORDS}"
+    low, high = bonus
+    how_much = f"x{low} to x{high}" if low != high else f"x{low}"
+    return (" × " if game == "decrypt" else ", times ") + f"your rank multiplier ({how_much})"
 
 
 async def for_member(db, settings, game: str, server_id: int, user_id: int) -> int:
@@ -56,7 +89,7 @@ async def for_member(db, settings, game: str, server_id: int, user_id: int) -> i
     if not applies(settings, game):
         return 1
     row = await db.get_member(server_id, user_id)
-    return multiplier(row["current_rank"] if row else 1)
+    return multiplier(settings, row["current_rank"] if row else 1)
 
 
 def text_warning(game: str, on: bool, text: Optional[str]) -> Optional[str]:

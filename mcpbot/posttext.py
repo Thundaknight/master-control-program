@@ -142,7 +142,7 @@ An identity disc surfaced on the Grid, holding a whole film squeezed into one st
 {hints}""",
 }
 
-RANK_BONUS_HELP = "\"times your rank multiplier (x1 to x5)\", empty when this game doesn't have the rank bonus"
+RANK_BONUS_HELP = "\"times your rank multiplier (x1 to x5)\" with your lowest and highest bonus, empty when this game doesn't have the rank bonus"
 
 # What each game's {name}s are, in the order the admin page lists them. Times are Discord timestamps, so each
 # member sees their own time zone.

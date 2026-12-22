@@ -19,7 +19,7 @@ import aiosqlite
 from . import auditlog
 from .grid import ZONE
 
-SCHEMA_VERSION = 43
+SCHEMA_VERSION = 44
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1148,6 +1148,11 @@ ALTER TABLE settings ADD COLUMN rank_bonus_games TEXT NOT NULL DEFAULT 'decrypt,
 ALTER TABLE surges ADD COLUMN paid_total INTEGER;
 """
 
+# v44: each rank's bonus can be edited. A comma list, Rank 1 first; the default is the fixed x1 to x5 from before.
+_SCHEMA_V44 = """
+ALTER TABLE settings ADD COLUMN rank_bonus_values TEXT NOT NULL DEFAULT '1,1,2,2,3,3,4,4,5,5';
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
@@ -1157,7 +1162,7 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               31: _SCHEMA_V31, 32: _SCHEMA_V32, 33: _SCHEMA_V33,
               34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36, 37: _SCHEMA_V37,
               38: _SCHEMA_V38, 39: _SCHEMA_V39, 40: _SCHEMA_V40, 41: _SCHEMA_V41, 42: _SCHEMA_V42,
-              43: _SCHEMA_V43}
+              43: _SCHEMA_V43, 44: _SCHEMA_V44}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1170,6 +1175,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "rankup_ai": 1,
     "demotion_floor": 5,
     "rank_bonus_games": "decrypt,diskcheck",
+    "rank_bonus_values": "1,1,2,2,3,3,4,4,5,5",
     "upkeep_warning": "off",
     "xp_weights": "{}",
     "last_weekly_check": None,
@@ -1485,9 +1491,14 @@ class Database:
             )
 
     async def remove_rank(self, server_id: int, rank_number: int) -> int:
-        return await self._count(
+        removed = await self._count(
             "DELETE FROM ranks WHERE server_id = ? AND rank_number = ?", (server_id, rank_number)
         )
+        # The highest rank's bonus goes with it, so game posts don't promise a bonus nobody can reach.
+        bonuses = (await self.get_settings(server_id))["rank_bonus_values"].split(",")
+        if removed and 1 < rank_number <= len(bonuses):
+            await self.set_setting(server_id, "rank_bonus_values", ",".join(bonuses[:rank_number - 1]))
+        return removed
 
     # ---- members -------------------------------------------------------------------
     async def ensure_member(self, server_id: int, user_id: int, rank: int = 1) -> aiosqlite.Row:

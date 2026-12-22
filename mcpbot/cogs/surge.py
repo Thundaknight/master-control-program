@@ -89,7 +89,7 @@ def reward_of(row, progress: dict[str, int]) -> int:
 
 
 def surge_embed(row, progress: dict[str, int], hour: int = OPEN_HOUR, template: Optional[str] = None,
-                rank_bonus: bool = False) -> discord.Embed:
+                rank_bonus: Optional[tuple[int, int]] = None) -> discord.Embed:
     """The surge post. `progress` is by unit (messages, voice minutes). `hour` is kept for callers; the surge ends
     at midnight after its last day. `template` is the admin's text for a running surge (posttext), None for the
     built-in; once the goal is hit the title says so whatever the text."""
@@ -345,7 +345,7 @@ class EnergySurge(commands.Cog):
         row = await db.get_surge(surge_id)
         progress = await self.progress(guild.id, row)
         message = await channel.send(embed=surge_embed(row, progress, settings["surge_hour"], settings["post_surge"],
-                                                       rankbonus.applies(settings, "surge")),
+                                                       rankbonus.span(settings, "surge")),
                                      allowed_mentions=NO_PINGS)
         await db.update_surge(surge_id, message_id=message.id)
         self.shown[surge_id] = progress
@@ -363,7 +363,7 @@ class EnergySurge(commands.Cog):
         channel = guild.get_channel(row["channel_id"]) if row["channel_id"] else None
         if rules.all_hit(progress, goals) and not row["hit_at"]:
             await db.update_surge(row["id"], hit_at=utcnow().isoformat(timespec="seconds"), overcharge_level=1)
-            ranked = rankbonus.applies(await db.get_settings(guild.id), "surge")
+            ranked = rankbonus.span(await db.get_settings(guild.id), "surge")
             text = (f"The Grid hit **{rules.goals_text(goals)}** this week. "
                     f"Everyone with at least {row['min_energy']} Energy this week gets "
                     f"**{row['payout']}** Cipher Shards{', times their rank multiplier,' if ranked else ''} when the "
@@ -407,7 +407,7 @@ class EnergySurge(commands.Cog):
         try:
             settings = await self.bot.db.get_settings(guild.id)
             await channel.get_partial_message(row["message_id"]).edit(embed=surge_embed(
-                row, progress, hour, settings["post_surge"], rankbonus.applies(settings, "surge")))
+                row, progress, hour, settings["post_surge"], rankbonus.span(settings, "surge")))
             self.shown[surge_id] = progress
         except discord.HTTPException as exc:
             log.warning("Energy Surge: couldn't edit surge %s: %s", surge_id, exc)

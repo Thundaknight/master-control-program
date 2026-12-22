@@ -84,7 +84,7 @@ def round_post(settings, hours: int, started: datetime, closes: datetime, librar
         "closes": grid.discord_ts(closes, "R"), "hours": hours, "library": library,
         "cooldown": rules.GUESS_COOLDOWN, "first": shards[0], "second": shards[1], "third": shards[2],
         "rest": shards[3],
-        "rank_bonus": rankbonus.phrase("diskcheck", rankbonus.applies(settings, "diskcheck")), "hint_times": rules.hours_phrase(plan),
+        "rank_bonus": rankbonus.phrase("diskcheck", rankbonus.span(settings, "diskcheck")), "hint_times": rules.hours_phrase(plan),
         "multipliers": rules.weights_phrase(weights, len(plan)),
         "hints": hints_text(film, shown, plan, started, weights), "results": results,
         "year": rules.year_text(film), "genres": rules.genres_text(film)}, COLOUR)
@@ -406,7 +406,7 @@ class DiskCheck(commands.Cog):
                            players: int) -> None:
         film = self.film(row["tmdb_id"])
         label = f"{row['title']} ({row['year']})" if row["year"] else row["title"]
-        lines = rules.results_lines(placed, rest_shards, rest_energy, rankbonus.applies(settings, "diskcheck"))
+        lines = rules.results_lines(placed, rest_shards, rest_energy, rankbonus.span(settings, "diskcheck"))
         embed = discord.Embed(title="💿 Disc Check: disc identified", colour=RESULT_COLOUR,
                               description=f"The film was **{label}**.\n\n" + "\n".join(lines))
         embed.set_footer(text=f"{players} program{'s' if players != 1 else ''} scanned · "
