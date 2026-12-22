@@ -1,7 +1,7 @@
 """The daily Telemetry Report: yesterday's activity, written up as a Grid diagnostic.
 
 Ported from Frostgate's Arctic Academy Weather Station (bot/weather.py) and re-themed: the temperature becomes a
-Grid status, guild joins become rank upgrades, and the Decrypt the Grid result is added.
+Grid status, guild joins become rank upgrades, and every game's results are added.
 
 Pure parts only (no Discord calls apart from building the embed): the day's window, the Grid status, the report
 lines, built-in flavour text, and the optional Gemini call. Gathering the numbers and posting live in
@@ -28,7 +28,7 @@ import aiohttp
 import discord
 
 from . import aiusage
-from .grid import ZONE
+from .grid import ZONE, discord_ts
 
 log = logging.getLogger("mcp")
 
@@ -46,6 +46,7 @@ WATCH_KINDS = ("images", "videos", "messages", "voice", "all")
 WATCH_PARTS = ("images", "videos", "messages", "voice")   # what "all" stands for
 REPORT_HOUR = time(9, 0)       # Pacific: the report posts then, and each report covers 9 AM to 9 AM
 WATCH_PART_LABELS = {"images": "Images", "videos": "Videos and links", "messages": "Messages", "voice": "Voice time"}
+MAX_ROUNDS = 8                 # rounds of one game listed in full; the rest are only counted
 INDENT = " └ "            # an em space: Discord drops ordinary leading spaces
 
 
@@ -179,6 +180,52 @@ class WatchCount:
 
 
 @dataclass
+class DecryptRound:
+    started: datetime
+    word: Optional[str] = None        # None while the round is still open: naming it would spoil the round
+    winner: Optional[int] = None
+    minutes: Optional[int] = None     # how long the winner took
+    later: int = 0                    # members who solved it after the winner
+
+
+@dataclass
+class DiscRound:
+    film: str
+    players: int
+    solvers: int = 0
+    winner: Optional[int] = None
+
+
+@dataclass
+class TriviaRound:
+    questions: int
+    scores: list[tuple[int, int]] = field(default_factory=list)      # (user id, right answers)
+
+
+@dataclass
+class RecognizerRound:
+    guesses: int                      # the quoted member's own guess isn't counted, as in the game's reveal
+    right: int = 0
+    first: Optional[int] = None
+
+
+@dataclass
+class SurgeResult:
+    goal: str                         # "500 messages and 40 voice hours"
+    hit: bool
+    closed: bool = True               # False: the goal was reached but the surge is still running
+    paid: int = 0
+    level: int = 1                    # the overcharge level
+
+
+@dataclass
+class HeistResult:
+    cracked: bool
+    crew: int
+    payout: int = 0
+
+
+@dataclass
 class Stats:
     messages: int = 0
     busiest: Optional[tuple[int, int]] = None           # (channel id, messages)
@@ -188,7 +235,13 @@ class Stats:
     demotions: int = 0
     streams: int = 0
     streamers: int = 0
-    decrypt: Optional[tuple[Optional[str], Optional[int], Optional[int]]] = None   # (word or None while open, winner id, minutes to solve)
+    decrypts: list[DecryptRound] = field(default_factory=list)
+    discs: list[DiscRound] = field(default_factory=list)
+    trivia: list[TriviaRound] = field(default_factory=list)
+    recognizers: list[RecognizerRound] = field(default_factory=list)
+    surges: list[SurgeResult] = field(default_factory=list)
+    heists: list[HeistResult] = field(default_factory=list)
+    streak_paid: Optional[int] = None    # members a Cipher Streak paid; None when none was completed
     glitch_catchers: list[tuple[int, int]] = field(default_factory=list)  # (user id, glitches caught), first catch first
     watches: list[WatchCount] = field(default_factory=list)
     voice_seconds: int = 0
@@ -203,6 +256,7 @@ class Line:
     key: str
     text: str
     count: int    # the number behind it; for "activity", the status band
+    facts: Optional[dict[str, Any]] = None    # what Gemini is told instead of the count: numbers only, never names
 
 
 KIND_TEXT = {
@@ -292,27 +346,119 @@ def build_lines(stats: Stats, thresholds: tuple[int, ...] = DEFAULT_THRESHOLDS, 
         url, reactions, channel_id = stats.top_message
         lines.append(Line("top_message", f"🏆 Most reacted message ({plural(reactions, 'reaction')}) in <#{channel_id}>: "
                                          f"[jump to it]({url})", reactions))
-    if stats.decrypt:
-        word, winner, minutes = stats.decrypt
-        if winner:
-            took = f" in {duration(minutes * 60)}" if minutes is not None else ""
-            key = f"**{word}**, " if word else ""            # no word while the round is still open
-            text = f"🔐 Decrypt the Grid: {key}cracked by <@{winner}>{took}"
-        else:
-            text = f"🔐 Decrypt the Grid: **{word}** went uncracked"
-        lines.append(Line("decrypt", text, 1 if winner else 0))
+    return lines + game_lines(stats)
+
+
+# ---- the games ----------------------------------------------------------------------------------
+def game_lines(stats: Stats) -> list[Line]:
+    """One line (or small block) per game that had a result, in a fixed order."""
+    lines: list[Line] = []
+    if stats.decrypts:
+        lines.append(decrypt_line(stats.decrypts))
+    if stats.discs:
+        lines.append(disc_line(stats.discs))
+    if stats.trivia:
+        lines += [trivia_line(r) for r in stats.trivia]
+    if stats.recognizers:
+        lines += [recognizer_line(r) for r in stats.recognizers]
     if stats.glitch_catchers:
         lines.append(glitch_line(stats.glitch_catchers))
+    lines += [surge_line(s) for s in stats.surges]
+    lines += [heist_line(h) for h in stats.heists]
+    if stats.streak_paid is not None:
+        lines.append(Line("cipher_streak", "🔥 **Cipher Streak** complete: Decrypt the Grid was solved every day of the "
+                                           f"week. **{programs(stats.streak_paid)}** got the bonus", stats.streak_paid))
     return lines
+
+
+def name_list(names: list[str], limit: int = 10) -> str:
+    """"a", "a and b", "a, b and 3 more"."""
+    if len(names) > limit:
+        names = names[:limit] + [f"{len(names) - limit} more"]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def rounds_block(head: str, rows: list[str]) -> str:
+    more = [f"{INDENT}and {len(rows) - MAX_ROUNDS} more"] if len(rows) > MAX_ROUNDS else []
+    return "\n".join([head] + [INDENT + row for row in rows[:MAX_ROUNDS]] + more)
+
+
+def decrypt_result(r: DecryptRound) -> str:
+    if not r.winner:
+        return f"**{r.word}** went uncracked"
+    key = f"**{r.word}**, " if r.word else ""
+    took = f" in {duration(r.minutes * 60)}" if r.minutes is not None else ""
+    later = f", then by {r.later} more" if r.later else ""
+    return f"{key}cracked by <@{r.winner}>{took}{later}"
+
+
+def decrypt_line(rounds: list[DecryptRound]) -> Line:
+    """One round stays on one line. Several get a row each, told apart by when they started."""
+    solved = sum(1 for r in rounds if r.winner)
+    if len(rounds) == 1:
+        text = f"🔐 Decrypt the Grid: {decrypt_result(rounds[0])}"
+    else:
+        text = rounds_block(f"🔐 **Decrypt the Grid**: {solved} of {len(rounds)} rounds cracked",
+                            [f"{discord_ts(r.started, 't')}: {decrypt_result(r)}" for r in rounds])
+    return Line("decrypt", text, solved, {"rounds": len(rounds), "solved": solved})
+
+
+def disc_result(r: DiscRound) -> str:
+    film = f"**{discord.utils.escape_markdown(r.film)}**"
+    if not r.winner:
+        return f"{film} stumped {programs(r.players)}"
+    return f"{film}, won by <@{r.winner}> ({r.solvers} of {programs(r.players)} identified it)"
+
+
+def disc_line(rounds: list[DiscRound]) -> Line:
+    solved = sum(1 for r in rounds if r.winner)
+    if len(rounds) == 1:
+        text = f"💿 Disc Check: {disc_result(rounds[0])}"
+    else:
+        text = rounds_block(f"💿 **Disc Check**: {solved} of {len(rounds)} films identified",
+                            [disc_result(r) for r in rounds])
+    return Line("disc_check", text, solved, {"rounds": len(rounds), "solved": solved})
+
+
+def trivia_line(r: TriviaRound) -> Line:
+    best = max((right for _, right in r.scores), default=0)
+    if best:
+        leaders = name_list([f"<@{uid}>" for uid, right in r.scores if right == best], 5)
+        top = f"Top score {best}/{r.questions} by {leaders}"
+    else:
+        top = "Nobody got one right"
+    return Line("trivia", f"🧠 Grid Trivia: **{programs(len(r.scores))}** played. {top}", len(r.scores),
+                {"players": len(r.scores), "best_score": best, "questions": r.questions})
+
+
+def recognizer_line(r: RecognizerRound) -> Line:
+    first = f", <@{r.first}> first" if r.first else ""
+    found = f"**{r.right} of {programs(r.guesses)}** picked the right author{first}" if r.right else \
+        f"**{programs(r.guesses)}** guessed, nobody picked the right author"
+    return Line("recognizer", f"🛰️ Recognizer Patrol: {found}", r.right, {"guesses": r.guesses, "right": r.right})
+
+
+def surge_line(s: SurgeResult) -> Line:
+    if not s.closed:
+        text = f"reached its goal of **{s.goal}**! Payouts land when the surge subsides"
+    elif s.hit:
+        over = f", overcharged to x{s.level}" if s.level >= 2 else ""
+        text = f"hit its goal of **{s.goal}**{over}. **{programs(s.paid)}** got paid"
+    else:
+        text = f"fell short of **{s.goal}**"
+    return Line("energy_surge", f"🔋 Energy Surge {text}", int(s.hit), {"goal_reached": s.hit})
+
+
+def heist_line(h: HeistResult) -> Line:
+    text = f"cracked the vault for **{h.payout}** Cipher Shards" if h.cracked else "tripped the alarm. No payout"
+    return Line("data_heist", f"💰 Data Heist: a crew of **{h.crew}** {text}", int(h.cracked),
+                {"crew": h.crew, "cracked": h.cracked})
 
 
 def glitch_line(catchers: list[tuple[int, int]]) -> Line:
     """"👾 **2 programs** found glitches. Congrats to <@1> and <@2> (x2)!" (mentions in an embed don't ping)."""
     n = len(catchers)
-    names = [f"<@{uid}>" + (f" (x{count})" if count > 1 else "") for uid, count in catchers[:10]]
-    if n > 10:
-        names.append(f"{n - 10} more")
-    shown = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    shown = name_list([f"<@{uid}>" + (f" (x{count})" if count > 1 else "") for uid, count in catchers])
     found = "found a glitch" if n == 1 and catchers[0][1] == 1 else "found glitches"
     return Line("glitches", f"👾 **{programs(n)}** {found}. Congrats to {shown}!", n)
 
@@ -389,8 +535,8 @@ def facts_for_ai(lines: list[Line], stats: Stats, today: date,
                                 "messages": stats.busiest[1]}
         elif line.key == "voice":
             facts["voice"] = {"people": stats.voice_people, "minutes": stats.voice_seconds // 60}
-        elif line.key == "decrypt" and stats.decrypt:
-            facts["word_game"] = {"solved": bool(stats.decrypt[1])}
+        elif line.facts is not None:
+            facts["word_game" if line.key == "decrypt" else line.key] = line.facts
         elif line.key.startswith("watch"):
             facts[line.key] = {"sector": tidy_name(line.text.split("\n")[0].replace("*", "").replace("📡", "")),
                                "count": line.count}

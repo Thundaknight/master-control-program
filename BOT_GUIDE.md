@@ -8,6 +8,11 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-22, every game in the Telemetry Report:** the report only showed one Decrypt the Grid round and the
+  day's glitches. It now lists every Decrypt round, each with its start time, and adds results for Disc Check, Grid
+  Trivia, Recognizer Patrol, Energy Surge, Data Heist and the Cipher Streak. A round goes in one report only: a
+  solved Decrypt round in the report covering its solve, everything else in the one covering its end. Before, a
+  Decrypt round solved after 9 AM the next day was never reported. No new setting and no schema change.
 - **2026-12-22, Decrypt words use UK spelling:** a round used CALDRON instead of CAULDRON. Gemini is now asked for
   UK spelling in the word and clue, and any American spelling it still gives is swapped for the UK one before the
   round starts, from a table of about 1,400 words (`mcpbot/data/uk_spelling.txt`, "-ise" not "-ize"). Words from the
@@ -703,9 +708,17 @@ Dec 18):
   activity unit is a message or five minutes in voice; the bands start at 40, 100, 200 and 350 units
   (`/mcp report thresholds`).
 - New members, voice (people, total time, busiest channel, peak), rank upgrades, Monday's demotions,
-  Go Live streams, sector watches, the busiest channel, the most reacted message and yesterday's
-  Decrypt the Grid result (the word only once the round has closed), and who caught Glitch Hunt glitches (with "(x2)" for more than one). Lines
-  with nothing to say are left out; a day with nothing posts nothing.
+  Go Live streams, sector watches, the busiest channel and the most reacted message. Lines with nothing to say are
+  left out; a day with nothing posts nothing.
+- **Games**, each only when it had a result:
+  - Decrypt the Grid: every round solved, or ended unsolved, since the last report, with the winner, how long it
+    took and how many solved it after. The word shows only once the round has closed. An unsolved round that is
+    still running waits for the next report.
+  - Disc Check (film, winner, how many identified it), Grid Trivia (players, top score) and Recognizer Patrol
+    (right picks, who was first), for rounds that closed since the last report. Rounds nobody played are left out.
+  - Glitch Hunt: who caught glitches, with "(x2)" for more than one.
+  - Energy Surge when its goal is reached and again when it ends, the Data Heist result, and a completed Cipher
+    Streak.
 - Every channel MCP can read counts toward the status, except excluded ones and the audit channel.
   Only channels @everyone (or the report's member role) can see are ever named.
 - Gemini writes the opener, a one-line summary and the sign-off. It gets numbers, the server's name and public channel

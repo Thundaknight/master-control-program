@@ -2570,6 +2570,31 @@ class Database:
             "SELECT * FROM glitches WHERE server_id = ? AND ended = 1 AND message_id IS NOT NULL AND removed_at IS NULL "
             "AND COALESCE(caught_at, expires_at) <= ?", (server_id, before))
 
+    # ---- game results for the Telemetry report --------------------------------------------------
+    async def word_results_between(self, server_id: int, start: str, end: str) -> list[aiosqlite.Row]:
+        """Decrypt rounds first solved in [start, end), or closed unsolved with their end in it, oldest first."""
+        return await self._all(
+            "SELECT * FROM word_rounds WHERE server_id = ? AND ((winner_id IS NOT NULL AND solved_at >= ? AND solved_at < ?) "
+            "OR (winner_id IS NULL AND closed = 1 AND ends_at >= ? AND ends_at < ?)) ORDER BY started_at, id",
+            (server_id, start, end, start, end))
+
+    async def closed_rounds_between(self, table: str, server_id: int, start: str, end: str) -> list[aiosqlite.Row]:
+        """A timed game's closed rounds whose closing time is in [start, end), oldest first."""
+        if table not in ("diskcheck_rounds", "trivia_rounds", "recognizer_rounds"):
+            raise ValueError(f"not a timed round table: {table}")
+        return await self._all(f"SELECT * FROM {table} WHERE server_id = ? AND closed = 1 AND closes_at >= ? "
+                               "AND closes_at < ? ORDER BY closes_at, id", (server_id, start, end))
+
+    async def heists_resolved_between(self, server_id: int, start: str, end: str) -> list[aiosqlite.Row]:
+        """Data Heists cracked or failed in [start, end); vaults nobody staked in are left out."""
+        return await self._all(
+            "SELECT * FROM heists WHERE server_id = ? AND status IN ('cracked', 'failed') AND resolved_at >= ? "
+            "AND resolved_at < ? ORDER BY resolved_at", (server_id, start, end))
+
+    async def streak_paid_between(self, server_id: int, start: str, end: str) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM cipher_streaks WHERE server_id = ? AND paid_at >= ? AND paid_at < ? "
+                               "ORDER BY paid_at DESC LIMIT 1", (server_id, start, end))
+
     async def glitches_caught_between(self, server_id: int, start: str, end: str) -> list[aiosqlite.Row]:
         """Captured glitches with caught_at in [start, end), oldest first."""
         return await self._all(
