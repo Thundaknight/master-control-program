@@ -404,7 +404,8 @@ class Events(commands.Cog):
         if not event["poll_remembered"]:
             return []
         settings = await self.bot.db.get_settings(guild.id)
-        return [g for g in await self.bot.db.event_games(guild.id) if g["plays"] >= settings["event_remember_plays"]]
+        return rules.games_for_event(await self.bot.db.event_games(guild.id), event["tags"],
+                                     settings["event_remember_plays"])
 
     async def post_suggestions(self, guild, event, row, now: datetime) -> None:
         db = self.bot.db
@@ -492,7 +493,7 @@ class Events(commands.Cog):
             return
         poll = discord.Poll(question=poll_question(guild, event, row, texts),
                             duration=timedelta(hours=rules.poll_hours(now, rules.event_poll_ends(event, start))),
-                            multiple=bool(settings["event_poll_multi"]))
+                            multiple=bool(event["poll_multi"]))
         for o in options:
             poll.add_answer(text=o.name)
         message = await self.send(channel, poll=poll, allowed_mentions=NO_PINGS)
