@@ -1257,8 +1257,8 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
     ],
     "reward_mute": [
         ("mute_enabled", "Mutes", "Sell voice mutes in the shop: a server mute for a member who is in a voice "
-         "channel. Text chat isn't affected. MCP needs the Mute Members permission. Members above MCP's role go to "
-         "the approval channel for an admin to mute by hand.", "bool"),
+         "channel. Text chat isn't affected. MCP needs the Mute Members permission. Mutes on the owner, "
+         "Administrators and members above MCP's role go to the approval channel for an admin to do by hand.", "bool"),
         ("mute_ranks", "Who can buy", "Ranks that can buy mutes. None ticked means every rank.", "ranks"),
         ("mute_cost", "Mute cost", "Cipher Shards a mute costs.", "int:0:10000"),
         ("mute_minutes", "Mute length", "Minutes a mute lasts. MCP unmutes them when it's over.", "int:1:1440"),

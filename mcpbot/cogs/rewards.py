@@ -13,10 +13,11 @@ mutes too. Shield blocks new renames and mutes on its owner for shield_days. Gif
 member, up to gift_daily_max a day per giver. Decrypt hint sells the next hint of today's round early, privately
 (the Decrypt cog does the work; bought hints don't lower the winner's reward).
 
-A mute MCP can't make itself (the member's roles are above MCP's, MCP lacks Mute Members, or Discord refuses) goes to
-the admins as a request, like the custom rewards below. An admin server mutes the member by hand and presses Complete;
-only then are the Cipher Shards charged and the mute's time started. If MCP can't lift a mute when it ends, it asks
-the admins the same way. With no channel for requests, MCP refuses those mutes.
+A mute MCP doesn't make itself (the member owns the server, is an Administrator or has roles above MCP's, MCP lacks
+Mute Members, or Discord refuses) goes to the admins as a request, like the custom rewards below. An admin server
+mutes the member by hand and presses Complete; only then are the Cipher Shards charged and the mute's time started.
+If MCP can't lift a mute when it ends, it asks the admins the same way. With no channel for requests, MCP refuses
+those mutes.
 
 Custom rewards are made on the admin page with their own button text, description, cost and
 on/off switch. MCP can't carry them out, so buying one posts a request in the approval channel (the audit channel
@@ -697,8 +698,6 @@ class Rewards(commands.Cog):
             return "You can't mute yourself."
         if target.bot:
             return "Programs that run the Grid can't be muted."
-        if target.id == guild.owner_id or target.guild_permissions.administrator:
-            return "Server owners and admins can't be muted."
         immune = settings["rename_immune_role_id"]
         if immune and any(r.id == immune for r in target.roles):
             return f"{target.mention} is immune to rewards."
@@ -713,7 +712,11 @@ class Rewards(commands.Cog):
 
     @staticmethod
     def why_manual(guild: discord.Guild, target) -> str:
-        """Why an admin has to mute this member by hand; empty when MCP can do it."""
+        """Why an admin has to mute this member by hand; empty when MCP can do it (or shouldn't without asking)."""
+        if target.id == guild.owner_id:
+            return "they own the server"
+        if target.guild_permissions.administrator:
+            return "they're a server Administrator"
         if not guild.me.guild_permissions.mute_members:
             return "I don't have the Mute Members permission"
         if target.top_role >= guild.me.top_role:
@@ -763,7 +766,7 @@ class Rewards(commands.Cog):
         row = await db.get_member(guild.id, buyer.id)
         have = row["cipher_shards"] if row else 0
         too_poor = f"A mute costs **{cost}** Cipher Shards and you have **{have}**."
-        sent = (f"⏳ I can't mute {target.mention} myself, so I've asked the admins to. Your **{cost}** Cipher Shards "
+        sent = (f"⏳ I can't mute {target.mention} myself, so I've asked the admins to do it. Your **{cost}** Cipher Shards "
                 "are only taken when an admin completes it.")
         why = self.why_manual(guild, target)
         if why:
