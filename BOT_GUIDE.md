@@ -8,6 +8,12 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-22, mutes on higher roles go to the admins:** buying a **Mute** on a member whose roles are above MCP's
+  (or when MCP lacks Mute Members, or Discord refuses) now posts a request in the approval channel (the audit
+  channel when none is set) instead of failing. An admin server mutes them by hand and presses **Complete**, which
+  takes the Cipher Shards and starts the time; **Cancel** charges nothing. If MCP can't unmute them when it's over,
+  it asks there once. These requests show on the admin page's bell too. Server owners and Administrators still
+  can't be muted. Schema v45 (`reward_requests` gets `kind`, `target_id`, `minutes`, `mute_id` and `why`).
 - **2026-12-22, editable rank bonuses:** the **Rank bonus** column on Settings, Ranks is now a box per rank (whole
   numbers, 1 to 20) saved with **Save ranks**. The defaults are the same x1 to x5 as before. Payouts, game posts and
   the page's own explanations use your numbers. A new rank starts with the highest rank's bonus, and removing the
@@ -851,8 +857,9 @@ the game channel otherwise. Every number below is a setting on its page under **
 - **Rename / Undo rename:** the same rules as `/rename` and `/unrename` (pick a member, then type the name).
 - **Mute:** pick a member who is in a voice channel, then confirm. MCP server mutes them in voice for the set
   minutes (text chat isn't affected), then unmutes them; if they left voice before it ended, they're
-  unmuted when they next join. Owners, admins, bots, the immune role, shielded members and anyone above
-  MCP's role can't be muted. A buyer waits the set hours between mutes, and the same member can't be muted
+  unmuted when they next join. Owners, admins, bots, the immune role and shielded members can't be muted. A member
+  above MCP's role is muted by an admin instead: the request goes to the approval channel, and the Cipher Shards
+  are taken and the time starts when the admin presses **Complete**. A buyer waits the set hours between mutes, and the same member can't be muted
   again for the set protection hours. Admins can unmute early in Discord (no refund).
 - **Shield:** blocks new renames and mutes on the buyer for the set days. A rename already running keeps
   running.
@@ -1044,7 +1051,8 @@ doesn't pick up changes).
 | A custom reward says it can't be bought right now | Set an audit log channel on Settings, General. Custom reward requests go there. |
 | A reward request is in the audit channel | A member bought a custom reward. Give it to them, then press **Complete** (that takes the Cipher Shards). If Complete says they no longer have enough, or it can't be done, press **Cancel**. |
 | A member's upload for a custom reward was refused | Uploads take only images, sounds and video (by extension, type and the file's contents), up to the server's upload size for bots. Ask them to send a PNG, JPG, MP3, MP4 or similar. |
-| Mute says it needs Mute Members | Give MCP's role Mute Members in Server Settings, Roles. Admins and members above MCP's role can never be muted. |
+| Mute says it can't mute someone, or every mute goes to the admins | Give MCP's role Mute Members in Server Settings, Roles. Members above MCP's role need an approval (or audit) channel, where an admin mutes them by hand. Server owners and Administrators can never be muted. |
+| A mute request is in the approval channel | MCP couldn't mute that member itself. While they're in voice, right-click them and pick Server Mute, then press **Complete**. If they've left voice, wait until they're back or press **Cancel**. |
 | A member is still server muted after their mute ended | They left voice before it ended. MCP unmutes them when they next join voice, or an admin can unmute them by hand. |
 | Shop buttons say "This interaction failed" | The bot was offline when pressed, or the post is from an old version: press Post shop again. |
 | A slash command is missing from the / menu | Is it switched off on Settings, Commands? A change there can take a minute to reach Discord apps; restarting Discord (Ctrl+R on desktop) refreshes the list. If the page says Discord refused the list, MCP retries when it restarts; the log has `Couldn't sync commands` lines. |

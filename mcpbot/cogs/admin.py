@@ -635,7 +635,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
                 f"minutes, one per member every {s['mute_buyer_hours']} hours, and the same member can be muted "
                 f"again after {s['mute_protect_hours']} hours.")
         if enabled and not interaction.guild.me.guild_permissions.mute_members:
-            text += "\n⚠️ I don't have Mute Members yet, so mutes will fail until I do."
+            text += "\n⚠️ I don't have Mute Members yet, so until I do, mutes go to the admins to do by hand."
         await audit(self.bot, interaction.guild, interaction.user, "Mute reward", details=text)
         await self.refresh_shop(interaction.guild)
         await interaction.response.send_message(text, ephemeral=True)

@@ -38,7 +38,7 @@ _RULES: tuple[tuple[str, str], ...] = (
     (r"started by hand|reopened by hand|spawned by hand|opened by hand|^barcode library", "games"),
     (r"^custom reward", "rewards"),
     (r"reward$|^rename (prices|immune role|ai check)$|^settings changed: reward", "settings"),
-    (r"^rename|^name change|^mute$|^shield$|^gift$|hint bought|shop posted|bought", "rewards"),
+    (r"^rename|^name change|^(un)?mute|^shield$|^gift$|hint bought|shop posted|bought", "rewards"),
     (r"^slash commands", "settings"),
     (r"^settings changed|^post text|^telemetry|^welcome|^sector watch|^status|^name filter|channel|word (added|removed)"
      r"|gemini|thresholds|^(excluded from|included in)", "settings"),

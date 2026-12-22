@@ -1,6 +1,6 @@
 """The bell in the admin page's header: rewards and name changes still waiting for an admin.
 
-Custom rewards, and renames MCP can't make itself, are approved with the Complete and Cancel buttons on their
+Custom rewards, and renames and mutes MCP can't make itself, are approved with the Complete and Cancel buttons on their
 request post in Discord. The bell counts the open ones, lists what each is, who asked and when, and links to the
 post. The page asks for the list again every minute, and a request this browser hasn't shown yet pops up as a
 notice in the corner once; after that only the count stays on the bell (steady, no flashing).
@@ -20,6 +20,7 @@ POLL_SECONDS = 60
 SHOWN = 20          # the dropdown lists this many; the count covers all of them
 NAME_KINDS = {"rename": ("✏️", "Rename"), "undo": ("↩️", "Rename undo"), "restore": ("↩️", "Name restore")}
 REWARD_EMOJI = "🎟️"
+MUTE_EMOJI = {"mute": "🔇", "unmute": "🔊"}
 
 ICON = ('<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" '
         'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3'
@@ -29,7 +30,7 @@ ICON = ('<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill
 def describe(row: dict) -> tuple[str, str, Optional[int]]:
     """(emoji, what, who asked) for one open request."""
     if row["source"] == "reward":
-        return REWARD_EMOJI, row["label"], row["buyer_id"]
+        return MUTE_EMOJI.get(row["kind"], REWARD_EMOJI), row["label"], row["buyer_id"]
     emoji, what = NAME_KINDS.get(row["kind"], ("✏️", "Name change"))
     return emoji, what, row["requester_id"] or row["target_id"]
 
