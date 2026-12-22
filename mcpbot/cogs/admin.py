@@ -432,16 +432,18 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
     async def game_addword(self, interaction: discord.Interaction, word: str,
                            clue: Optional[app_commands.Range[str, 3, 100]] = None):
         from .. import decrypt as rules
-        problem = rules.valid_word(word)
+        given = rules.normalize(word)
+        clean = rules.uk_spelling(given)
+        problem = rules.valid_word(word) or rules.valid_word(clean)
         if problem:
             raise BotError(problem)
-        clean = rules.normalize(word)
-        if clue and clean in rules.normalize(clue):
+        if clue and any(w in rules.normalize(clue) for w in (given, clean)):
             raise BotError("The clue gives the word away.")
         if not await self.bot.db.seed_words(interaction.guild_id, [(clean, clue)]):
             raise BotError(f"{clean} is already on the list.")
         await audit(self.bot, interaction.guild, interaction.user, "Decrypt word added", clean)
-        await interaction.response.send_message(f"Added **{clean}**.", ephemeral=True)
+        await interaction.response.send_message(f"Added **{clean}**" + (" (UK spelling)." if clean != given else "."),
+                                                ephemeral=True)
 
     @game.command(name="removeword", description="Take a word off the list")
     async def game_removeword(self, interaction: discord.Interaction, word: str):

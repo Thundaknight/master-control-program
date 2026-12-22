@@ -38,9 +38,9 @@ def test_pick_word_skips_recent_words():
             {"word": "USER", "clue": None, "last_used": "2026-01-01"}]
     picks = {rules.pick_word(rows, today, random.Random(i))[0] for i in range(40)}
     assert picks == {"DISC", "USER"}
-    all_recent = [{"word": "A", "clue": None, "last_used": "2026-12-01"},
-                  {"word": "B", "clue": None, "last_used": "2026-11-30"}]
-    assert rules.pick_word(all_recent, today)[0] == "B"
+    all_recent = [{"word": "GRID", "clue": None, "last_used": "2026-12-01"},
+                  {"word": "DISC", "clue": None, "last_used": "2026-11-30"}]
+    assert rules.pick_word(all_recent, today)[0] == "DISC"
     assert rules.pick_word([], today) is None
 
 
@@ -819,6 +819,47 @@ def test_round_end_posts_results_to_the_announcement_channel_when_on():
         assert len(posts[0].fields) == 1                      # the first solver (8) is in the top five
         assert "**CIPHER**" in posts[0].description
         assert news.sent and all(m.embed.title != "🏆 Grid decrypted" for m in news.messages.values())
+        for task in game.edit_tasks.values():
+            task.cancel()
+        await bot.db.close()
+    run(go())
+
+
+def test_words_are_in_uk_spelling():
+    for word, _ in rules.load_words():
+        assert rules.uk_spelling(word) == word and word not in rules.NOT_UK, word
+    table = rules.uk_spellings()
+    assert not set(table) & set(table.values())
+    for us, uk in (("CALDRON", "CAULDRON"), ("COLOR", "COLOUR"), ("CENTER", "CENTRE"), ("REALIZE", "REALISE"),
+                   ("GRAY", "GREY"), ("JEWELRY", "JEWELLERY"), ("TRAVELER", "TRAVELLER"), ("FIBER", "FIBRE")):
+        assert rules.uk_spelling(us) == uk
+    for fine in ("CAULDRON", "PRIZE", "PRIZED", "SIZE", "SEIZE", "CAPSIZE", "PROGRAM", "DISC", "LANTERN", "ERROR",
+                 "MIRROR", "ACTOR", "WHISKEY", "ADAPTER", "PENNE"):
+        assert rules.uk_spelling(fine) == fine
+    assert "UK (British) spelling" in rules.word_prompt([]) and "UK spelling" in rules.clue_prompt("CIPHER")
+
+
+def test_gemini_american_spelling_becomes_uk():
+    reply = '{"word": "Caldron", "clue": "A witch stirs potions in it"}'
+    assert rules.parse_word_reply(reply, []) == ("CAULDRON", "A witch stirs potions in it")
+    assert rules.parse_word_reply(reply, ["CALDRON"]) is None and rules.parse_word_reply(reply, ["CAULDRON"]) is None
+    assert rules.parse_word_reply('{"word": "FIBER", "clue": "Dietary fiber"}', []) is None      # gives it away
+    assert rules.parse_word_reply('{"word": "METER", "clue": "A hundred centimetres"}', []) is None
+    assert rules.parse_word_reply('{"word": "ENROLLMENT", "clue": "Joining a course"}', []) == (
+        "ENROLMENT", "Joining a course")
+    assert rules.parse_word_reply('{"word": "ARCHEOLOGY", "clue": "Digging up the past"}', []) is None   # 11 letters
+
+
+def test_american_word_on_a_servers_list_is_played_in_uk_spelling():
+    async def go():
+        bot, guild, channel, game = await setup_game()
+        await bot.db.set_setting(guild.id, "decrypt_ai", 0)
+        await bot.db.remove_word(guild.id, "CIPHER")
+        await bot.db.seed_words(guild.id, [("FIBER", "Glass threads carrying light"), ("METER", "x"), ("ARCHEOLOGY", "y")])
+        await game.start_round(guild, today=date(2026, 12, 12))
+        assert (await bot.db.round_for_day(guild.id, "2026-12-12"))["word"] == "FIBRE"
+        used = {r["word"]: r["last_used"] for r in await bot.db.list_words(guild.id)}
+        assert used == {"FIBER": "2026-12-12", "METER": None, "ARCHEOLOGY": None}
         for task in game.edit_tasks.values():
             task.cancel()
         await bot.db.close()

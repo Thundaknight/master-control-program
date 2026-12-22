@@ -163,3 +163,6 @@ fakes in place of Discord. The admin page is `mcpbot/web.py` (aiohttp, running i
 The name filter uses the
 [LDNOOBW English list](https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words)
 (`mcpbot/data/blocklist_en.txt`), licensed CC BY 4.0.
+
+The UK spelling table (`mcpbot/data/uk_spelling.txt`) is a cut-down version of
+[VarCon](http://wordlist.aspell.net/), copyright Kevin Atkinson and Benjamin Titze; its notice is in the file.

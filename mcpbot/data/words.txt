@@ -1,4 +1,5 @@
 # Decrypt the Grid word list: WORD|clue. 4 to 10 letters. Clues never contain the word.
+# UK spelling only.
 ARCADE|Where the coin-op cabinets glow
 AVATAR|Your digital self on the Grid
 BANDWIDTH|How much can flow through the pipe
@@ -35,7 +36,7 @@ ENCRYPT|Lock a message so only the key can read it
 ENERGY|What you earn by chatting and talking in voice
 ETHERNET|The cable that plugs into a wall jack
 EXPLOIT|A trick that uses a flaw
-FIBER|Glass threads carrying light
+FIBRE|Glass threads carrying light
 FIREWALL|Blocks traffic that isn't welcome
 FIRMWARE|Software baked into a device
 FLUX|Constant change and flow
@@ -94,7 +95,6 @@ QUANTUM|The smallest possible amount
 QUERY|A question asked of a database
 QUEUE|A line where you wait your turn
 RADIANT|Shining brightly
-RECOGNIZER|A giant patrol craft over the Grid
 RENDER|Draw the final image
 REBOOT|Turn it off and on again
 RELAY|Passes a signal along
@@ -189,7 +189,7 @@ VORTEX|A spinning whirlpool
 WATTAGE|How much power it draws
 WIDGET|A small interactive control
 CONTROL|In charge of the Grid, as a Master
-DIGITIZE|Turn something real into data
+DIGITISE|Turn something real into data
 ARENA|Where the disc games are played
 BEACON|A light that guides the way
 CHANNEL|A room in a Discord server

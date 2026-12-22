@@ -1051,8 +1051,8 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("decrypt_extra_pct", "Reward in later rounds", "Percent of the usual Cipher Shards and Energy a win pays from "
          "the day's second round on, so more rounds don't flood the server with Ciphers. 100 means every round pays "
          "the same.", "pct"),
-        ("decrypt_ai", "Gemini words", "Gemini picks each round's word (any word, 5 to 10 letters) and its clue. It "
-         "only gets the words used in the last 90 days, to skip them. The word list is used when this is off or "
+        ("decrypt_ai", "Gemini words", "Gemini picks each round's word (any word in UK spelling, 5 to 10 letters) and "
+         "its clue. It only gets the words used in the last 90 days, to skip them. The word list is used when this is off or "
          "Gemini can't answer.", "bool"),
         ("decrypt_word_check", "Real words only", "A guess has to be a real word, so nobody can send AAAAA to find "
          "letters. Gemini checks guesses of the right length and gets only the guessed letters. A guess that isn't a "
@@ -3540,16 +3540,17 @@ class WebApp:
             if await db.remove_word(server.id, word):
                 await self.log(server, member, "Decrypt word removed", word)
             raise self._back(server, "game?view=plays", f"Removed {word}.")
-        problem = rules.valid_word(str(form.get("word", "")))
+        given, word = word, rules.uk_spelling(word)
+        problem = rules.valid_word(str(form.get("word", ""))) or rules.valid_word(word)
         clue = " ".join(str(form.get("clue", "")).split())[:100] or None
         if problem:
             raise self._back(server, "game?view=plays", problem, bad=True)
-        if clue and word in rules.normalize(clue):
+        if clue and any(w in rules.normalize(clue) for w in (given, word)):
             raise self._back(server, "game?view=plays", "The clue gives the word away.", bad=True)
         if not await db.seed_words(server.id, [(word, clue)]):
             raise self._back(server, "game?view=plays", f"{word} is already on the list.", bad=True)
         await self.log(server, member, "Decrypt word added", word)
-        raise self._back(server, "game?view=plays", f"Added {word}.")
+        raise self._back(server, "game?view=plays", f"Added {word}" + (" (UK spelling)." if word != given else "."))
 
     async def term_action(self, request: web.Request) -> web.StreamResponse:
         server, member, form = await self._post(request)

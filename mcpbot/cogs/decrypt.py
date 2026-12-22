@@ -369,7 +369,8 @@ class Decrypt(commands.Cog):
                 picked = rules.pick_word(words, today, random.Random())
             if picked is None:
                 return "The word list is empty."
-            word, clue = picked
+            listed, clue = picked
+            word = rules.uk_spelling(listed)
             channel, temp = await gamechannel.open_channel(guild, settings, "decrypt", "decrypt-the-grid",
                                                            fallback=usual)
             if channel is None:
@@ -382,7 +383,8 @@ class Decrypt(commands.Cog):
                     await gamechannel.remove(guild, channel.id, "Decrypt the Grid")
                 return "That round has already started."
             await db.update_round(round_id, channel_id=channel.id, temp_channel=int(temp))
-            await db.mark_word_used(guild.id, word, today.isoformat())
+            for used in {listed, word}:           # a list from before UK spelling may hold either, or both
+                await db.mark_word_used(guild.id, used, today.isoformat())
             if clue:
                 await db.update_round(round_id, clue=clue)
             rnd = await db.get_round(round_id)

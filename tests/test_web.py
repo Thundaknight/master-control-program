@@ -138,6 +138,10 @@ def test_tabs_render_and_saving_needs_csrf():
         resp = await client.post(f"/s/{guild.id}/word", data={"csrf": csrf, "action": "add", "word": "Neon",
                                                              "clue": "Glowing gas"}, allow_redirects=False)
         assert [r["word"] for r in await bot.db.list_words(guild.id)] == ["NEON"]
+        resp = await client.post(f"/s/{guild.id}/word", data={"csrf": csrf, "action": "add", "word": "Caldron"},
+                                 allow_redirects=False)
+        assert "CAULDRON" in resp.headers["Location"] and await bot.db.in_word_list(guild.id, "CAULDRON")
+        await bot.db.remove_word(guild.id, "CAULDRON")
         await bot.db.add_watch(guild.id, 50, "messages")
         await bot.db.add_watch(guild.id, 50, "images")
         page = await (await client.get(f"/s/{guild.id}/telemetry")).text()
