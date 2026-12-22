@@ -3,7 +3,7 @@
 A round posts at each of the day's round times (noon Pacific by default; or several a day),
 showing only how many letters the hidden word has. Members press
 "Transmit guess" and type the word in a pop-up. The first correct guess wins a base of 4 Cipher Shards (3, 2 or 1 once hints show) times
-the winner's rank multiplier (x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from Rank 9).
+the winner's rank multiplier (rankbonus) while Decrypt has the rank bonus.
 
 Hints come on a clock from the start of the round: the first letter after 2 hours, a clue after 4 hours, the
 last letter after 6 hours and the middle letters, scrambled, after 10 hours. With several rounds a day the hints are
@@ -31,7 +31,6 @@ from typing import Iterable, Optional
 HINT_HOURS = (2, 4, 6, 10)             # hint n (1-based) is due this many hours after the start
 BASE_BY_HINTS = (4, 3, 2, 1, 1)        # base shards with 0 to 4 hints showing, times the rank multiplier
 BASE_SHARDS = BASE_BY_HINTS[0]
-MAX_MULTIPLIER = 5                     # Ranks 1-2 x1, 3-4 x2, 5-6 x3, 7-8 x4, 9 and up x5
 LATE_SHARDS = 1                        # default late reward (setting decrypt_late_shards), no rank multiplier
 LATE_ENERGY_PCT = 50                   # default share of a win's Energy for a late solve (decrypt_late_energy_pct)
 STREAK_WINS = 3                        # wins in one Monday-Sunday week that earn the streak bonus, once
@@ -391,17 +390,8 @@ def results_values(solvers: list[dict], word: str, started_at: datetime, players
     }
 
 
-def rank_multiplier(rank: int) -> int:
-    """x1 for Ranks 1-2, one more for every two ranks after, up to x5."""
-    return max(1, min(MAX_MULTIPLIER, (rank + 1) // 2))
-
-
 def base_for(revealed: int) -> int:
     return BASE_BY_HINTS[min(revealed, len(BASE_BY_HINTS) - 1)]
-
-
-def shards_for(rank: int, revealed: int = 0) -> int:
-    return base_for(revealed) * rank_multiplier(rank)
 
 
 def streak_bonus(wins_this_week: int) -> int:
@@ -518,7 +508,7 @@ def streak_broken(solved_days: Iterable[str], monday: date, today: date) -> bool
     return any(d < today and d.isoformat() not in solved for d in streak_days(monday))
 
 
-def streak_line(solved_days: Iterable[str], monday: date, today: date, reward: int) -> str:
+def streak_line(solved_days: Iterable[str], monday: date, today: date, reward: int, rank_bonus: str = "") -> str:
     """For the round's post: how the week's Cipher Streak stands."""
     if streak_broken(solved_days, monday, today):
         return "This week's streak is broken. A new one starts on Monday."
@@ -526,4 +516,4 @@ def streak_line(solved_days: Iterable[str], monday: date, today: date, reward: i
     if n == STREAK_DAYS:
         return f"**{STREAK_DAYS} of {STREAK_DAYS}** days solved. The streak is complete!"
     return (f"**{n} of {STREAK_DAYS}** days solved. Solve every round from Monday to Sunday and everyone Rank 2 "
-            f"and up gets **{reward}** Cipher Shards.")
+            f"and up gets **{reward}** Cipher Shards{rank_bonus}.")

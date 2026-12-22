@@ -42,7 +42,7 @@ from . import heist as heist_rules
 from . import surge as surge_rules
 from . import trivia as trivia_rules
 from . import diskcheck as disk_rules
-from . import auditlog, grid, namefilter, posttext, slash, thoughts, webai, webbarcodes, webbell, webevents, webstats
+from . import auditlog, grid, namefilter, posttext, rankbonus, slash, thoughts, webai, webbarcodes, webbell, webevents, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
                      rank_role_name, render_welcome, request_channel)
 from .cogs.decrypt import results_embed, round_embed
@@ -883,7 +883,8 @@ def sample_glitch(settings, now: datetime):
     low, high = sorted((settings["glitch_min_reward"], settings["glitch_max_reward"]))
     expires = now + timedelta(minutes=settings["glitch_minutes"])
     row = {"id": 1, "winner_id": None, "ended": 0, "reward": (low + high) // 2, "expires_at": expires.isoformat()}
-    embed = glitch_embed(row, now, settings["post_glitch"], settings["glitch_minutes"])
+    embed = glitch_embed(row, now, settings["post_glitch"], settings["glitch_minutes"],
+                         rankbonus.applies(settings, "glitch"))
     return embed, {"buttons": (("⚡ Capture", "danger"),)}, now
 
 
@@ -912,7 +913,8 @@ def sample_surge(settings, now: datetime):
            "overcharge_bonus": settings["surge_overcharge_bonus"] if settings["surge_overcharge"] else 0,
            "overcharge_level": 0, "paid_reward": None}
     posted = surge_rules.posts_at(start, settings["surge_hour"], grid.ZONE)
-    return surge_embed(row, {}, settings["surge_hour"], settings["post_surge"]), {}, posted
+    return surge_embed(row, {}, settings["surge_hour"], settings["post_surge"],
+                       rankbonus.applies(settings, "surge")), {}, posted
 
 
 def sample_heist(settings, now: datetime):
@@ -930,7 +932,8 @@ def sample_quiz(settings, now: datetime):
     closes = posted + timedelta(hours=settings["recognizer_open_hours"])
     sent = posted - timedelta(days=max(settings["recognizer_min_age_days"], 30) + 47)
     embed = quiz_embed(SAMPLE_QUOTE, sent, settings["recognizer_reward"], settings["recognizer_first_bonus"], closes,
-                       settings["post_recognizer"], settings["recognizer_open_hours"])
+                       settings["post_recognizer"], settings["recognizer_open_hours"],
+                       rankbonus.applies(settings, "recognizer"))
     return embed, {"menu": "Who sent it?"}, posted
 
 
@@ -941,12 +944,13 @@ def sample_trivia(settings, now: datetime):
     row = {"questions": trivia_rules.dump(questions), "closed": 0, "seconds": settings["trivia_seconds"],
            "reward": settings["trivia_reward"], "perfect_bonus": settings["trivia_perfect_bonus"],
            "started_at": posted.isoformat(), "closes_at": trivia_rules.close_at(day, grid.ZONE).isoformat()}
-    return trivia_embed(row, 0, settings["post_trivia"]), {"buttons": ("🧠 Start trivia",)}, posted
+    return trivia_embed(row, 0, settings["post_trivia"], rankbonus.applies(settings, "trivia")), {"buttons": ("🧠 Start trivia",)}, posted
 
 
 def sample_decrypt(settings, now: datetime):
     rnd = sample_round(now, settings)
-    return (round_embed(rnd, now, template=settings["post_decrypt"], late_shards=settings["decrypt_late_shards"]),
+    return (round_embed(rnd, now, template=settings["post_decrypt"], late_shards=settings["decrypt_late_shards"],
+                        rank_bonus=rankbonus.applies(settings, "decrypt")),
             {"buttons": ("🔐 Transmit guess",)},
             rules.iso_to_dt(rnd["started_at"]))
 
@@ -1005,6 +1009,7 @@ REWARD_VIEWS = (("shop", "Shop"), ("rename", "Rename"), ("mute", "Mute"), ("shie
                 ("gift", "Gift"), ("custom", "Custom"))
 SECTION_PAGES = {f"reward_{key}": f"rewards?view={key}" for key, _ in REWARD_VIEWS}
 SECTION_PAGES["status_fixed"] = "status"
+SECTION_PAGES["rank_bonus"] = "ranks"
 # kinds: post (text channel MCP posts in), channel (any channel), category (a category MCP makes channels in), role, bool, int:low:high, choice:a|b, text, thresholds
 SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
     "settings": [
@@ -1018,6 +1023,8 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("demotion_floor", "Demotion floor", "The weekly check never drops anyone below this rank.", "int:1:100"),
         ("upkeep_warning", "Midweek warnings", "DM members on Thursday when they are behind on upkeep.", "choice:off|dm"),
     ],
+    # Drawn by rank_bonus_form on the Ranks page, not settings_form.
+    "rank_bonus": [(rankbonus.SETTING, "Games with the rank bonus", "", "bonusgames")],
     "welcome": [
         ("welcome_enabled", "Welcome messages", "Post a welcome for every new member.", "bool"),
         ("welcome_channel_id", "Welcome channel", "", "post"),
@@ -1192,7 +1199,8 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("diskcheck_announce_channel_id", "Announcement channel", "Where the film and winners are revealed when a "
          "round closes. Empty means the game channel.", "post"),
         ("diskcheck_shards", "Cipher Shards", "For 1st, 2nd, 3rd and everyone else who identifies the film, lowest "
-         "score first. Times each member's rank multiplier.", "places"),
+         "score first. Times each member's rank multiplier while Disc Check is on under Rank bonus (Settings, "
+         "Ranks).", "places"),
         ("diskcheck_energy", "Energy", "For 1st, 2nd, 3rd and everyone else who identifies the film. 1st also "
          "counts as a game win.", "places"),
         ("diskcheck_skip", "Skip these films", "One per line: a title, Title (Year) or TMDB id. These never come up.",
@@ -1472,6 +1480,8 @@ def parse_value(guild, kind: str, raw: Optional[str]) -> Any:
         return int(raw)
     if kind == "days":
         return trivia_rules.store_days(trivia_rules.parse_days(raw))
+    if kind == "bonusgames":
+        return rankbonus.store(rankbonus.parse(raw))
     if kind == "ranks":
         return reward_rules.store_ranks(reward_rules.parse_ranks(raw))
     if kind in ("post", "channel", "category", "role"):
@@ -2145,7 +2155,7 @@ class WebApp:
         ranks = await db.list_ranks(server.id)
         settings = await db.get_settings(server.id)
         head = "".join(f"<th>{h}</th>" for h in ("Rank", "Discord role", "Messages", "Energy", "Wins",
-                                                  "Weekly upkeep (Energy)"))
+                                                  "Weekly upkeep (Energy)", "Rank bonus"))
         body = []
         for r in ranks:
             n = r["rank_number"]
@@ -2153,7 +2163,7 @@ class WebApp:
             body.append(f"<tr><td>{n}</td><td>{select(f'role_{n}', roles(server), r['role_id'], 'no role')}</td>"
                         + "".join(f"<td>{number(f'{k}_{n}', values[k])}</td>"
                                   for k in ("min_messages", "min_energy", "min_wins", "weekly_upkeep"))
-                        + "</tr>")
+                        + f'<td><strong>x{rankbonus.multiplier(n)}</strong></td></tr>')
         return (
             "Role names always come from Discord. Ranks 1 to 5 are permanent once reached; ranks with "
             f'weekly upkeep drop one rank on Monday if it was missed, never below Rank {settings["demotion_floor"]}. '
@@ -2165,7 +2175,21 @@ class WebApp:
             '<button class="plain">Add a rank</button></form>'
             f'<form class="inline" method="post" action="/s/{server.id}/ranks/remove">{self.hidden(csrf)}'
             '<button class="warn">Remove the highest rank</button></form></div>'
+            + self.rank_bonus_form(server, settings, csrf)
         ))
+
+    def rank_bonus_form(self, server, settings, csrf: str) -> str:
+        """Which games multiply winnings by rank, one switch each, with what the bonus covers there."""
+        on = rankbonus.parse(settings[rankbonus.SETTING])
+        rows = "".join(
+            f'<div class="field"><div class="tipname"><strong>{e(name)}</strong>{qtip(covers)}</div>'
+            f'<div>{toggle(f"rank_bonus_{game}", game in on)}</div></div>' for game, name, covers in rankbonus.GAMES)
+        return ('<h2 id="rank-bonus">Rank bonus</h2><p class="muted">In these games, the Cipher Shards a member wins '
+                'are multiplied by their rank: x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8 and x5 from Rank 9. '
+                'Energy is never multiplied. A change counts for every payout from then on, rounds already running '
+                'included. Data Heist can\'t have it, because its payout is the crew\'s own stakes.</p>'
+                f'<form class="settings" method="post" action="/s/{server.id}/save/rank_bonus">{self.hidden(csrf)}'
+                f'{rows}<button>Save rank bonus</button></form>')
 
     async def tab_members(self, server, member, csrf, request) -> str:
         db = self.bot.db
@@ -2332,8 +2356,10 @@ class WebApp:
                                    channel_key="decrypt_announce_channel_id", settings=settings,
                                    game="decrypt_results", csrf=csrf) + '</div>')
                 + '<p class="muted">Rewards: a base of 4 Cipher Shards (3 after the first letter, 2 after the clue, '
-                  '1 after the last letter and still 1 after the scrambled middle letters) times the winner\'s rank '
-                  'multiplier: x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from Rank 9. A third win in '
+                  '1 after the last letter and still 1 after the scrambled middle letters)'
+                + (' times the winner\'s rank multiplier: x1 for Ranks 1-2, x2 for 3-4, x3 for 5-6, x4 for 7-8, x5 from '
+                   'Rank 9' if rankbonus.applies(settings, "decrypt") else ', with no rank bonus')
+                + f' (<a href="/s/{server.id}/ranks#rank-bonus">change</a>). A third win in '
                   'one week adds 5. Every win also gives Energy. Wins from the day\'s second round on pay the Reward '
                   'in later rounds percent. When every day from Monday to Sunday is solved, the Cipher Streak pays '
                   'everyone at Rank 2 and up.</p>')
@@ -3189,6 +3215,8 @@ class WebApp:
                     if form.get(f"{key}_0") is not None else current[key]
             if kind == "days":       # one checkbox per weekday, named key_0 (Monday) to key_6
                 raw = ",".join(str(i) for i in range(7) if form.get(f"{key}_{i}"))
+            if kind == "bonusgames":   # one switch per game, named rank_bonus_<game>
+                raw = ",".join(g for g in rankbonus.NAMES if form.get(f"rank_bonus_{g}"))
             if kind == "ranks":      # one checkbox per rank, named key_<rank number>
                 raw = rank_form(form, key)
             if kind == "until":      # a date-time box and a Forever tick; no fixed message needs no end
@@ -3249,6 +3277,12 @@ class WebApp:
             note = await cog.refresh_shop(server) if cog else None
             if note:
                 msg += " " + note
+        if changed and section == "rank_bonus":
+            before, now_on = rankbonus.parse(current[rankbonus.SETTING]), rankbonus.parse(after[rankbonus.SETTING])
+            msg = "Saved. Rank bonus: " + (", ".join(n for g, n in rankbonus.NAMES.items() if g in now_on) or "no games") + "."
+            notes = [rankbonus.text_warning(g, g in now_on, after.get(posttext.setting_key(g)))
+                     for g in rankbonus.NAMES if g in before ^ now_on]
+            msg = " ".join([msg, *filter(None, notes)])
         if changed and section in ("status", "status_fixed"):
             cog = self.bot.get_cog("BotStatus")
             if cog is not None:

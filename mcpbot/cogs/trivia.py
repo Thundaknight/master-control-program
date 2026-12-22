@@ -19,7 +19,7 @@ from typing import Optional
 import discord
 from discord.ext import commands, tasks
 
-from .. import grid
+from .. import grid, rankbonus
 from .. import trivia as rules
 from ..common import NO_PINGS, post_embed
 from ..telemetry import gemini_text
@@ -43,7 +43,7 @@ def iso(at: datetime) -> str:
     return at.astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
-def round_embed(row, players: int, template: Optional[str] = None) -> discord.Embed:
+def round_embed(row, players: int, template: Optional[str] = None, rank_bonus: bool = False) -> discord.Embed:
     """The round's post. `template` is the admin's text for an open round (posttext), None for the built-in."""
     questions = rules.load(row["questions"])
     closes = datetime.fromisoformat(row["closes_at"])
@@ -55,6 +55,7 @@ def round_embed(row, players: int, template: Optional[str] = None) -> discord.Em
         embed = post_embed("trivia", template, {
             "questions": len(questions), "seconds": row["seconds"], "timer": rules.timer_text(row["seconds"]),
             "reward": row["reward"], "perfect_bonus": row["perfect_bonus"],
+            "rank_bonus": rankbonus.phrase("trivia", rank_bonus),
             "closes": f"<t:{int(closes.timestamp())}:R>"}, COLOUR)
     embed.set_footer(text=f"{players} player{'s' if players != 1 else ''}")
     embed.timestamp = datetime.fromisoformat(row["started_at"])
@@ -210,7 +211,8 @@ class GridTrivia(commands.Cog):
             return "Today's trivia has already posted."
         await db.update_trivia(round_id, channel_id=channel.id, temp_channel=int(temp))
         row = await db.get_trivia(round_id)
-        sent = await channel.send(embed=round_embed(row, 0, settings["post_trivia"]), view=self.view, allowed_mentions=NO_PINGS)
+        sent = await channel.send(embed=round_embed(row, 0, settings["post_trivia"],
+                                                  rankbonus.applies(settings, "trivia")), view=self.view, allowed_mentions=NO_PINGS)
         await db.update_trivia(round_id, message_id=sent.id)
         made = {"gemini": "Gemini", "builtin": "the built-in list", "mixed": "Gemini and the built-in list"}[source]
         where = f"its own channel #{channel.name}" if temp else f"#{channel.name}"
@@ -229,8 +231,9 @@ class GridTrivia(commands.Cog):
             return
         players = await self.bot.db.trivia_players(round_id)
         try:
-            template = (await self.bot.db.get_settings(row["server_id"]))["post_trivia"]
-            await message.edit(embed=round_embed(row, players, template), view=closed_view() if row["closed"] else self.view)
+            settings = await self.bot.db.get_settings(row["server_id"])
+            await message.edit(embed=round_embed(row, players, settings["post_trivia"],
+                                                 rankbonus.applies(settings, "trivia")), view=closed_view() if row["closed"] else self.view)
         except discord.HTTPException as exc:
             log.warning("Grid Trivia: couldn't edit round %s: %s", round_id, exc)
 
@@ -244,8 +247,10 @@ class GridTrivia(commands.Cog):
         for a in await db.trivia_answers(row["id"]):
             scores[a["user_id"]] = scores.get(a["user_id"], 0) + (1 if a["correct"] else 0)
         results = []
+        settings = await db.get_settings(guild.id)
         for user_id, correct in scores.items():
             shards = rules.payout(correct, total, row["reward"], row["perfect_bonus"])
+            shards *= await rankbonus.for_member(db, settings, "trivia", guild.id, user_id)
             await db.add_trivia_result(row["id"], user_id, correct, shards)
             if shards:
                 await db.change_shards(guild.id, user_id, shards, f"Grid Trivia {row['day']}")
@@ -253,7 +258,6 @@ class GridTrivia(commands.Cog):
         embeds = [results_embed(row, results, total)]
         if row["temp_channel"]:
             # The round's channel is about to go, so the answers go with the results.
-            settings = await db.get_settings(guild.id)
             channel = gamechannel.announce_channel(guild, settings, "trivia")
             embeds.append(discord.Embed(title="🧠 The answers", description=rules.answer_key(
                 rules.load(row["questions"]))[:4000], colour=CLOSED_COLOUR))

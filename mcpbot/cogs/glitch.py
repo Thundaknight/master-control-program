@@ -19,7 +19,7 @@ import discord
 from discord.ext import commands, tasks
 
 from .. import glitch as rules
-from .. import grid
+from .. import grid, rankbonus
 from ..common import NO_PINGS, post_embed
 from ..trivia import parse_days
 from . import gamechannel
@@ -41,7 +41,7 @@ def iso(at: datetime) -> str:
 
 
 def glitch_embed(row, now: Optional[datetime] = None, template: Optional[str] = None,
-                 minutes: Optional[int] = None) -> discord.Embed:
+                 minutes: Optional[int] = None, rank_bonus: bool = False) -> discord.Embed:
     """The glitch post in any state: up, caught or faded. `template` is the admin's text for a glitch that's up
     (posttext), None for the built-in."""
     if row["winner_id"]:
@@ -54,7 +54,8 @@ def glitch_embed(row, now: Optional[datetime] = None, template: Optional[str] = 
                              colour=FADED_COLOUR)
     expires = datetime.fromisoformat(row["expires_at"]) if row["expires_at"] else (now or utcnow())
     return post_embed("glitch", template, {
-        "flavour": rules.flavour(row["id"]), "reward": row["reward"], "fades": f"<t:{int(expires.timestamp())}:R>",
+        "flavour": rules.flavour(row["id"]), "reward": row["reward"],
+        "rank_bonus": rankbonus.phrase("glitch", rank_bonus), "fades": f"<t:{int(expires.timestamp())}:R>",
         "minutes": minutes if minutes is not None else ""}, COLOUR)
 
 
@@ -179,7 +180,8 @@ class GlitchHunt(commands.Cog):
                                    temp_channel=int(temp))
             row = await db.get_glitch(row["id"])
             try:
-                message = await channel.send(embed=glitch_embed(row, now, settings["post_glitch"], settings["glitch_minutes"]),
+                message = await channel.send(embed=glitch_embed(row, now, settings["post_glitch"], settings["glitch_minutes"],
+                                                                  rankbonus.applies(settings, "glitch")),
                                                view=self.view, allowed_mentions=NO_PINGS)
             except discord.HTTPException as exc:
                 log.warning("Glitch Hunt: couldn't post in #%s: %s", getattr(channel, "name", "?"), exc)
@@ -228,7 +230,8 @@ class GlitchHunt(commands.Cog):
         view = done_view("Captured" if row["winner_id"] else "Faded") if row["ended"] else self.view
         try:
             settings = await self.bot.db.get_settings(guild.id)
-            embed = glitch_embed(row, template=settings["post_glitch"], minutes=settings["glitch_minutes"])
+            embed = glitch_embed(row, template=settings["post_glitch"], minutes=settings["glitch_minutes"],
+                                 rank_bonus=rankbonus.applies(settings, "glitch"))
             await channel.get_partial_message(row["message_id"]).edit(embed=embed, view=view)
         except discord.HTTPException as exc:
             log.warning("Glitch Hunt: couldn't edit glitch %s: %s", glitch_id, exc)
@@ -240,13 +243,17 @@ class GlitchHunt(commands.Cog):
             await interaction.response.send_message("Too late: this glitch is gone.", ephemeral=True)
             return
         now = now or utcnow()
-        if not await db.claim_glitch(row["id"], interaction.user.id, iso(now)):
+        times = await rankbonus.for_member(db, await db.get_settings(interaction.guild_id), "glitch",
+                                           interaction.guild_id, interaction.user.id)
+        reward = row["reward"] * times
+        if not await db.claim_glitch(row["id"], interaction.user.id, iso(now), reward):
             await interaction.response.send_message("Too slow: another program captured it first.", ephemeral=True)
             return
-        balance = await db.change_shards(interaction.guild_id, interaction.user.id, row["reward"],
+        balance = await db.change_shards(interaction.guild_id, interaction.user.id, reward,
                                          f"Glitch Hunt {row['id']}")
+        how = f" ({row['reward']} × your x{times} rank multiplier)" if times > 1 else ""
         await interaction.response.send_message(
-            f"⚡ Captured! You won **{row['reward']}** Cipher Shards. You now have **{balance}**.", ephemeral=True)
+            f"⚡ Captured! You won **{reward}** Cipher Shards{how}. You now have **{balance}**.", ephemeral=True)
         await self.refresh(interaction.guild, row["id"])
         if row["temp_channel"]:
             await self.announce_capture(interaction.guild, row["id"])
