@@ -102,8 +102,8 @@ channel when none is set). An MCP admin server mutes the member by hand and pres
 | `/mcp game channel [channel]` | Where the rounds post (at the admin page's Round times, noon Pacific by default). Empty turns the game off. |
 | `/mcp game start` | Start a new round now. It closes the current one and runs until the next round time. |
 | `/mcp game reopen` | Repost the current round with its **Transmit guess** button. For a round that was locked when it was solved (before rounds stayed open all day): it opens again, the old round post and "Grid decrypted" post are deleted, the hints so far post again and the winner is announced again without the word. On an open round it just reposts it. |
-| `/mcp game ai <true/false>` | Gemini picks each day's word and clue (any word, 5 to 10 letters), with the word list as the fallback. On by default. |
-| `/mcp game addword <word> [clue]` | Add a word (4 to 10 letters). Without a clue, Gemini writes one at the 4-hour hint. |
+| `/mcp game ai <true/false>` | Gemini picks each day's word and clue (any word in UK spelling, 5 to 10 letters), with the word list as the fallback. On by default. |
+| `/mcp game addword <word> [clue]` | Add a word (4 to 10 letters). An American spelling is saved in UK spelling. Without a clue, Gemini writes one at the 4-hour hint. |
 | `/mcp game removeword <word>` | Take a word off the list. |
 | `/mcp game words` | Word list size, whether Gemini picks the words, and the last 7 rounds (Gemini's marked). |
 | `/mcp game ciphers <member> <amount> [reason]` | Give (or with a negative amount, take) Cipher Shards. |

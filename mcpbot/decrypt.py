@@ -19,6 +19,9 @@ Gemini picks each day's word and clue when that's on: any word of 5 letters or m
 It gets only the length rules and the words to avoid, never anything about members. Its pick has to pass the same checks as an
 admin's word, the word filter and a 90-day repeat check; otherwise the built-in list is used.
 
+Every word is in UK spelling: Gemini is asked for it, and an American spelling from Gemini or the list is swapped for
+the UK one (data/uk_spelling.txt) before the round starts.
+
 With the real word check on, a guess of the right length has to be a real word: the reply says how many letters are
 in the right place, so "AAAAA" would find every A. A guess that isn't a word gets no such reply and isn't counted.
 """
@@ -28,6 +31,7 @@ import json
 import random
 import unicodedata
 from datetime import date, datetime, time, timedelta, tzinfo
+from functools import lru_cache
 from importlib import resources
 from typing import Iterable, Optional
 
@@ -47,6 +51,23 @@ SLOT_GRACE = timedelta(minutes=30)     # a round time missed by more than this (
 HINT_MODES = ("spread", "fixed")
 STREAK_NEEDS = ("any", "all")
 HINT_NAMES = ("first letter", "clue", "last letter", "scrambled middle letters")
+
+
+# Right in the UK with one meaning but American with another (a gas meter, but 100 metres), so a clue could make them
+# wrong. They're never the hidden word. RECOGNIZER is here because Tron's own name for it can't be respelled.
+NOT_UK = frozenset("METER METERS TIRE TIRES CURB CURBS DRAFT DRAFTS LICENSE LICENSES RECOGNIZER".split())
+
+
+@lru_cache(maxsize=1)
+def uk_spellings() -> dict[str, str]:
+    """American spelling -> UK spelling, from data/uk_spelling.txt."""
+    text = resources.files("mcpbot").joinpath("data/uk_spelling.txt").read_text(encoding="utf-8")
+    return dict(line.split() for line in text.splitlines() if line.strip() and not line.startswith("#"))
+
+
+def uk_spelling(word: str) -> str:
+    """A normalized word in UK spelling: CALDRON -> CAULDRON. Words that aren't American come back as they are."""
+    return uk_spellings().get(word, word)
 
 
 def load_words() -> list[tuple[str, Optional[str]]]:
@@ -75,13 +96,16 @@ def valid_word(word: str) -> Optional[str]:
         return "Use letters only (A to Z)."
     if not MIN_LEN <= len(clean) <= MAX_LEN:
         return f"Words must be {MIN_LEN} to {MAX_LEN} letters."
+    if clean in NOT_UK:
+        return f"{clean} can be an American spelling, and Decrypt only uses UK spelling."
     return None
 
 
 def pick_word(rows: Iterable, today: date, rng: Optional[random.Random] = None) -> Optional[tuple[str, Optional[str]]]:
     """A random word not used in the last 90 days (or, if every word was, the one used longest ago).
-    `rows` have word, clue and last_used (a local day or None)."""
-    rows = list(rows)
+    `rows` have word, clue and last_used (a local day or None). The word comes back as listed; rows that can't be
+    used in UK spelling are skipped."""
+    rows = [r for r in rows if valid_word(uk_spelling(r["word"])) is None]
     if not rows:
         return None
     rng = rng or random.Random()
@@ -439,7 +463,7 @@ def parse_guess_reply(text: Optional[str]) -> Optional[bool]:
 def clue_prompt(word: str) -> str:
     return (
         "Write one short clue (under 12 words) for a word guessing game with a Tron and computer network theme. "
-        f"The answer is {word}. Never write the answer, any part of it, or any word sharing its first four letters. "
+        f"The answer is {word}. Use UK spelling. Never write the answer, any part of it, or any word sharing its first four letters. "
         "No quotation marks. Reply with the clue only."
     )
 
@@ -468,14 +492,15 @@ def word_prompt(avoid: list[str]) -> str:
         "letters it has, then hints over the day: the first letter, a clue, the last letter and the scrambled middle "
         f"letters. Any topic is fine. Pick one real English word, {AI_MIN_LEN} to {MAX_LEN} letters, letters A to Z "
         "only, no spaces or hyphens, no names or brands, family friendly, and fair to guess (most adults know it). "
-        "Surprise us: don't default to the most common choices." + avoid_text +
-        " Also write one short clue for it, under 12 words, that never uses the word, any part of it, or any word "
+        "Surprise us: don't default to the most common choices. The word must be in UK (British) spelling, such as "
+        "CAULDRON, COLOUR, FIBRE or REALISE, never the American spelling, and a word people in the UK use." + avoid_text +
+        " Also write one short clue for it in UK spelling, under 12 words, that never uses the word, any part of it, or any word "
         'sharing its first four letters. Reply with JSON only: {"word": "...", "clue": "..."}.'
     )
 
 
 def parse_word_reply(text: Optional[str], avoid: Iterable[str]) -> Optional[tuple[str, str]]:
-    """Gemini's (WORD, clue), or None when the reply is malformed, the word breaks a rule, is blocked by the word
+    """Gemini's (WORD, clue), the word in UK spelling, or None when the reply is malformed, the word breaks a rule, is blocked by the word
     filter or was used recently, or the clue gives it away. Never raises."""
     if not text:
         return None
@@ -491,11 +516,12 @@ def parse_word_reply(text: Optional[str], avoid: Iterable[str]) -> Optional[tupl
         data = data[0]
     if not isinstance(data, dict) or not isinstance(data.get("word"), str) or not isinstance(data.get("clue"), str):
         return None
-    word = data["word"].strip().upper()
-    if valid_word(word) is not None or len(word) < AI_MIN_LEN or word in {normalize(w) for w in avoid}:
+    given = data["word"].strip().upper()
+    word = uk_spelling(given)
+    if valid_word(word) is not None or len(word) < AI_MIN_LEN or word in {uk_spelling(normalize(w)) for w in avoid}:
         return None
     clue = safe_clue(data["clue"], word)
-    if clue is None:
+    if clue is None or safe_clue(clue, given) is None:       # the American spelling gives it away too
         return None
     from .namefilter import blocked_term          # lazy: keeps this module light for the tests that don't need it
     if blocked_term(word) or blocked_term(clue):

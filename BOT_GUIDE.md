@@ -8,6 +8,13 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-22, Decrypt words use UK spelling:** a round used CALDRON instead of CAULDRON. Gemini is now asked for
+  UK spelling in the word and clue, and any American spelling it still gives is swapped for the UK one before the
+  round starts, from a table of about 1,400 words (`mcpbot/data/uk_spelling.txt`, "-ise" not "-ize"). Words from the
+  word list are swapped the same way, and **Add word** saves the UK spelling. In the built-in list FIBER and DIGITIZE
+  became FIBRE and DIGITISE, and RECOGNIZER is gone (it's Tron's own name, so it can't be respelled). METER, TIRE,
+  CURB, DRAFT and LICENSE are never picked, because they're American for one of their meanings. A round already
+  running keeps its word. No schema change.
 - **2026-12-22, Decrypt guesses must be real words:** a guess like AAAAA told members where every A was. A guess
   of the right length now has to be a real word: otherwise the member is told it isn't one, hears nothing about the
   letters, and it isn't counted as a guess (the 30 second wait still applies). Gemini does the check and gets only
@@ -709,8 +716,8 @@ Dec 18):
 
 - A round is posted in the game channel at each of the page's **Round times** (Pacific; 12:00 by default, so one
   round a day at noon). Each round runs until the next round time. Gemini picks the word (any word, 5 to 10
-  letters, no theme) and writes its clue just before it posts. When **Gemini words** is off, Gemini isn't
-  set up, or its answer is unusable, the word comes from the list instead (196 built-in network and Grid
+  letters, UK spelling, no theme) and writes its clue just before it posts. When **Gemini words** is off, Gemini isn't
+  set up, or its answer is unusable, the word comes from the list instead (195 built-in network and Grid
   words with clues, editable). Words aren't reused for 90 days, whichever way they were picked.
 - The round's post shows only the word's length (one blank per letter), the current reward and a **How
   to play** section. The first and last letters fill in on the post once their hints drop.
