@@ -14,6 +14,14 @@ For a short overview and quick install, see [README.md](README.md); every comman
   takes the Cipher Shards and starts the time; **Cancel** charges nothing. If MCP can't unmute them when it's over,
   it asks there once. These requests show on the admin page's bell too. Server owners and Administrators still
   can't be muted. Schema v45 (`reward_requests` gets `kind`, `target_id`, `minutes`, `mute_id` and `why`).
+- **2026-12-22, Disc Check hint list and sequel fix:** the Disc Check page has a **Hints in each round** list under
+  the preview: when each hint posts, what it shows and what a guess counts as from then on, from the saved settings.
+  **Fix:** "Red" was accepted as right for *RED 2*. Matching threw away non-Latin letters, so the film's Japanese
+  title "RED リターンズ" became plain "red". Letters of every script now count, and an alternate title that is only
+  the title without its sequel number ("Scary MoVie" for *Scary Movie 5*) is ignored. Roman numerals count as
+  numbers, so "Mission: Impossible" no longer passes for *Mission: Impossible II*, and "Mission: Impossible 2"
+  does. Rounds already played keep their results. The hint, Cipher Shards and Energy boxes sit under their titles,
+  so they no longer run into the preview.
 - **2026-12-22, editable rank bonuses:** the **Rank bonus** column on Settings, Ranks is now a box per rank (whole
   numbers, 1 to 20) saved with **Save ranks**. The defaults are the same x1 to x5 as before. Payouts, game posts and
   the page's own explanations use your numbers. A new rank starts with the highest rank's bonus, and removing the
@@ -787,13 +795,13 @@ the game channel otherwise. Every number below is a setting on its page under **
   a film's barcode with a **Scan disc** button, in a temporary #disc-check channel when a category is picked.
   Members type the film's title as often as they like, once every 15 seconds; replies are private, and a
   member who gets it is locked in with their guess count. A guess counts when it's close to the title, the
-  original title or an alternate title (no typos under 5 letters, then one per 6 letters; "Ten" is "10";
-  numbers must match, so "Toy Story 3" never wins a "Toy Story 2" round) and no other film in the library is
+  original title or an alternate title (no typos under 5 letters, then one per 6 letters; "Ten" is "10" and "II" is "2";
+  numbers must match, so "Toy Story 3" or "Toy Story" never wins a "Toy Story 2" round) and no other film in the library is
   closer. The post shows the film's year and genre. Four hints follow: runtime and rating, a main actor,
   studio or series, and the title with letters blanked. **Hint timing** spreads them over the round (2, 4, 6
   and 10 hours of a 12-hour round, scaled for other lengths) or uses your own **Hint times**. Each guess adds 1
   to the member's score, or the **Guess multipliers** once hints are out (2, 3, 4 and 8 by default), and the
-  lowest score wins. At the close MCP pays everyone who identified it by place (Cipher Shards times the rank
+  lowest score wins. **Hints in each round**, under the preview, lists what each hint shows and when. At the close MCP pays everyone who identified it by place (Cipher Shards times the rank
   multiplier, plus Energy; both lists are on the page), posts the film, the top 3 and how many others got it
   in the announcement channel, and deletes the temporary channel. Films don't repeat until every film in
   the library has had a round. **Skip these films** keeps titles out; **Start a round now** starts one

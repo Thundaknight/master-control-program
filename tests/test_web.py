@@ -492,6 +492,7 @@ def test_disk_check_page_saves_round_times_and_counts_the_library(tmp_path, monk
         assert 'name="dslot_day_0"' in page and "+ Add round" in page and "💿 Scan disc" in page
         assert 'class="eimg" src="data:image/svg+xml;base64,' in page
         assert 'name="diskcheck_hint_weights_3" value="8"' in page and "Guess multipliers" in page
+        assert "Hints in each round" in page and "A main actor" in page and ">4 h in<" in page
         assert "then 2 after hint 1, 3 after hint 2, 4 after hint 3 and 8 after hint 4" in page   # the preview
         form = {"csrf": csrf, "diskcheck_enabled": "1", "diskcheck_slots": "1", "diskcheck_hours": "12",
                 "diskcheck_channel_id": "50", "dslot": ["0", "7", "8"],
