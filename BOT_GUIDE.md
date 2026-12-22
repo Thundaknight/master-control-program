@@ -8,6 +8,14 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-22, Decrypt guesses must be real words:** a guess like AAAAA told members where every A was. A guess
+  of the right length now has to be a real word: otherwise the member is told it isn't one, hears nothing about the
+  letters, and it isn't counted as a guess (the 30 second wait still applies). Gemini does the check and gets only
+  the guessed letters. Each answer is saved, so a word is asked about once, and words on the built-in list or your
+  word list pass without asking. If Gemini can't answer within 8 seconds the guess is allowed, except one letter
+  repeated, which is always refused. New switch **Real words only** on the Decrypt the Grid page, on by default;
+  its token use is **Decrypt guess check** under Audit, AI Usage. Schema v47 adds `settings.decrypt_word_check` and
+  the `word_checks` table.
 - **2026-12-22, mutes on the owner and Administrators:** these were still refused with "Server owners and admins
   can't be muted". They now post a request in the approval channel (or the audit channel), like mutes on members
   above MCP's role. Bots, the immune role and shielded members still can't be muted. No schema change.
@@ -709,6 +717,10 @@ Dec 18):
 - Press **Transmit guess** and type the word in the window that opens. Every guess gets a reply only the
   guesser can see; wrong ones say how many letters are in the right place. One guess per member every
   30 seconds: pressing the button sooner gives a private "recharging" note with when to try again.
+- With **Real words only** on (the default), a guess of the right length that isn't a real word is refused: no
+  letters are given away and it isn't counted, but the 30 second wait applies. Gemini checks each new word once,
+  from the letters alone. When Gemini can't answer, the guess is allowed. If it refuses a word it shouldn't, add
+  that word to the word list (Plays view or `/mcp game addword`); listed words always pass.
 - Hints: the first letter after 2 hours, a clue after 4 hours, the last letter after 6 hours, and the
   middle letters scrambled (between the first and last letter) after 10 hours, for a round open 24 hours. With
   several rounds a day, **Hint timing** Spread fits the four hints into each round at the same share; Fixed keeps
@@ -1029,7 +1041,7 @@ doesn't pick up changes).
 | `BARCODE_DIR` | `barcodes` beside the database | Disc Check's film barcode library (`Title (Year) [tmdb-ID].png` plus `.json` per film). |
 | `BARCODE_SCAN_URL` | (empty) | Optional. A webhook that scans for new films and queues them (see Disc Check). Set it to show **Scan for new movies** on Audit, Barcodes. Treat it as a secret if the webhook has no other check. |
 | `LOG_LEVEL` | `INFO` | Logging detail. |
-| `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, the daily Decrypt word and clue, clues for list words without one, the rename check, Grid Trivia questions, the daily status thought. |
+| `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, the daily Decrypt word and clue, the real word check on Decrypt guesses, clues for list words without one, the rename check, Grid Trivia questions, the daily status thought. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model. Token use per call shows under Audit, AI Usage. |
 | `WEB_BASE_URL` | (empty) | The admin page's public address, such as `https://bot.example.com`. The page starts only when all four web variables are set. |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | (empty) | The application's OAuth2 client. |
@@ -1049,6 +1061,8 @@ doesn't pick up changes).
 | Stats tab is empty or starts recently | Stats are counted from the day the Stats version was installed; nothing earlier exists. |
 | Emoji or reactions don't show up on Stats | Message Content Intent must be on for emoji in messages; reactions need nothing extra. Excluded channels are left out. |
 | Decrypt words always come from the word list | Is **Gemini words** on (Decrypt the Grid page)? The Plays view's **From** column says where each round's word came from. "Word list" every day means Gemini wasn't reached or its answers didn't pass the checks: check `GEMINI_API_KEY` and the log for `Decrypt word:` and `Decrypt the Grid: no usable word` lines. `HTTP 503` (or 429) three times in a row means Gemini was overloaded or over its quota for a while; that clears on its own. |
+| Decrypt accepts made-up words as guesses | Is **Real words only** on (Decrypt the Grid page)? Guesses are allowed whenever Gemini can't answer: check `GEMINI_API_KEY` and the log for `Decrypt guess:` lines. |
+| Decrypt refuses a real word | Add it to the word list (`/mcp game addword`). Listed words always pass. |
 | Grid Trivia questions always come from the built-in list | The page's Recent rounds table says where each round's questions came from. "Built-in" means Gemini wasn't reached or its answer wasn't usable: check `GEMINI_API_KEY` and the log for `Grid Trivia:` lines. |
 | No Telemetry post | `/mcp report test`. A day with no activity posts nothing. Is the channel set and can MCP post there? |
 | An event's Discord event isn't made | MCP needs **Create Events** or **Manage Events**, and View Channel and Connect on the voice channel. A date less than a minute away gets no Discord event. The log has `Events: couldn't create` lines. |

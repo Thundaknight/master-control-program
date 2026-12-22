@@ -20,6 +20,7 @@ log = logging.getLogger(__name__)
 FEATURES = {
     "Decrypt word": "Decrypt word",
     "Decrypt clue": "Decrypt clue",
+    "Decrypt guess": "Decrypt guess check",
     "Grid Trivia": "Grid Trivia",
     "Telemetry": "Telemetry quips",
     "Status": "Bot status",

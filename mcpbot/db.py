@@ -20,7 +20,7 @@ from . import auditlog
 from .events import join_tags, parse_tags
 from .grid import ZONE
 
-SCHEMA_VERSION = 46
+SCHEMA_VERSION = 47
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1175,6 +1175,17 @@ UPDATE events SET poll_multi = COALESCE(
     (SELECT event_poll_multi FROM settings WHERE settings.server_id = events.server_id), 0);
 """
 
+# v47: Decrypt guesses must be real words. word_checks keeps each answer from Gemini, so a word is only asked about
+# once. The words are shared by every server; who guessed them isn't kept here.
+_SCHEMA_V47 = """
+ALTER TABLE settings ADD COLUMN decrypt_word_check INTEGER NOT NULL DEFAULT 1;
+CREATE TABLE word_checks (
+    word TEXT PRIMARY KEY,
+    is_word INTEGER NOT NULL,
+    checked_at TEXT NOT NULL
+);
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
@@ -1184,7 +1195,8 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               31: _SCHEMA_V31, 32: _SCHEMA_V32, 33: _SCHEMA_V33,
               34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36, 37: _SCHEMA_V37,
               38: _SCHEMA_V38, 39: _SCHEMA_V39, 40: _SCHEMA_V40, 41: _SCHEMA_V41, 42: _SCHEMA_V42,
-              43: _SCHEMA_V43, 44: _SCHEMA_V44, 45: _SCHEMA_V45, 46: _SCHEMA_V46}
+              43: _SCHEMA_V43, 44: _SCHEMA_V44, 45: _SCHEMA_V45, 46: _SCHEMA_V46,
+              47: _SCHEMA_V47}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1210,6 +1222,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "report_last_posted": None,
     "game_enabled": 0,
     "decrypt_ai": 1,
+    "decrypt_word_check": 1,
     "decrypt_announce_channel_id": None,
     "decrypt_category_id": None,
     "glitch_category_id": None,
@@ -1803,6 +1816,18 @@ class Database:
 
     async def remove_word(self, server_id: int, word: str) -> int:
         return await self._count("DELETE FROM word_list WHERE server_id = ? AND word = ?", (server_id, word))
+
+    async def in_word_list(self, server_id: int, word: str) -> bool:
+        return await self._one("SELECT 1 FROM word_list WHERE server_id = ? AND word = ?", (server_id, word)) is not None
+
+    async def word_check(self, word: str) -> Optional[bool]:
+        """Gemini's saved answer on whether this is a real word, None when it was never asked."""
+        row = await self._one("SELECT is_word FROM word_checks WHERE word = ?", (word,))
+        return None if row is None else bool(row["is_word"])
+
+    async def save_word_check(self, word: str, is_word: bool) -> None:
+        await self._run("INSERT OR REPLACE INTO word_checks (word, is_word, checked_at) VALUES (?, ?, ?)",
+                        (word, int(is_word), now()))
 
     async def mark_word_used(self, server_id: int, word: str, day: str) -> None:
         await self._run("UPDATE word_list SET last_used = ? WHERE server_id = ? AND word = ?", (day, server_id, word))

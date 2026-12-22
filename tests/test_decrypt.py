@@ -124,7 +124,7 @@ class GameChannel(FakeChannel):
 
 class Response:
     def __init__(self):
-        self.sent, self.modal = [], None
+        self.sent, self.modal, self.deferred = [], None, False
 
     async def send_message(self, text=None, **kw):
         self.sent.append(text)
@@ -132,9 +132,23 @@ class Response:
     async def send_modal(self, modal):
         self.modal = modal
 
+    async def defer(self, **kw):
+        self.deferred = True
+
+
+class Followup:
+    """Replies after a defer; they land in the same list as the direct ones."""
+    def __init__(self, response):
+        self.response = response
+
+    async def send(self, text=None, **kw):
+        assert self.response.deferred
+        self.response.sent.append(text)
+
 
 def interaction(guild, member, message_id=None):
-    return SimpleNamespace(guild=guild, guild_id=guild.id, user=member, response=Response(),
+    response = Response()
+    return SimpleNamespace(guild=guild, guild_id=guild.id, user=member, response=response, followup=Followup(response),
                            message=SimpleNamespace(id=message_id))
 
 
@@ -436,6 +450,98 @@ def test_no_gemini_key_uses_the_list_without_retrying(monkeypatch):
         await game.start_round(guild, today=date(2026, 12, 11))
         rnd = await bot.db.round_for_day(guild.id, "2026-12-11")
         assert (rnd["word"], rnd["word_source"]) == ("CIPHER", "list") and len(calls) == 1
+        await bot.db.close()
+    run(go())
+
+
+def test_guess_check_rules():
+    assert rules.repeated_letter("AAAAA") and not rules.repeated_letter("AAAAB")
+    assert '"PLANET"' in rules.guess_prompt("PLANET")
+    assert rules.parse_guess_reply('{"real": true}') is True
+    assert rules.parse_guess_reply('{"real": false}') is False
+    for unclear in (None, "", "yes", "[]", "{}", '{"real": "no"}', '{"real": 0}'):
+        assert rules.parse_guess_reply(unclear) is None
+
+
+async def one_guess(game, guild, member, round_id, text):
+    game.cooldowns.clear()
+    act = interaction(guild, member)
+    await game.handle_guess(act, round_id, text)
+    assert len(act.response.sent) == 1
+    return act.response.sent[0]
+
+
+def test_guesses_must_be_real_words(monkeypatch):
+    asked = []
+    answers = {"PLANET": '{"real": true}', "ABCDEF": '{"real": false}'}
+
+    async def gemini(prompt, **kw):
+        assert kw["label"] == "Decrypt guess" and "CIPHER" not in prompt and "user7" not in prompt
+        asked.append(prompt)
+        return next((a for w, a in answers.items() if w in prompt), None)
+
+    async def go():
+        bot, guild, channel, game = await setup_game()
+        await bot.db.set_setting(guild.id, "decrypt_ai", 0)
+        monkeypatch.setattr(cog, "gemini_text", gemini)
+        await game.start_round(guild, today=date(2026, 12, 12))
+        rid = (await bot.db.open_rounds())[0]["id"]
+        player = guild.add_member(7, roles=[guild.get_role(1001)])
+        await bot.db.ensure_member(guild.id, 7)
+
+        async def guess(text):
+            return await one_guess(game, guild, player, rid, text)
+
+        async def count():
+            return (await bot.db.get_round(rid))["guesses"]
+
+        # One repeated letter is refused with no call, gives nothing away and isn't counted.
+        reply = await guess("cccccc")
+        assert "isn't a word" in reply and "right place" not in reply
+        assert asked == [] and await count() == 0
+        # Gemini's no and yes are both saved, so the second try doesn't ask again.
+        for _ in range(2):
+            assert "isn't a word" in await guess("abcdef")
+        assert len(asked) == 1 and await count() == 0
+        for _ in range(2):
+            assert "letters are in the right place" in await guess("planet")
+        assert len(asked) == 2 and await count() == 2
+        # An admin's word passes even after Gemini said no.
+        await bot.db.seed_words(guild.id, [("ABCDEF", None)])
+        assert "right place" in await guess("abcdef")
+        # The wrong length only hears the length, so it isn't checked.
+        assert "6 letters long" in await guess("zzz")
+        assert len(asked) == 2 and await count() == 4
+        # No answer from Gemini lets the guess through and is asked again next time.
+        for _ in range(2):
+            assert "right place" in await guess("qwerty")
+        assert len(asked) == 4 and await bot.db.word_check("QWERTY") is None
+        # Off: anything goes. The key itself is never checked.
+        await bot.db.set_setting(guild.id, "decrypt_word_check", 0)
+        assert "right place" in await guess("cccccc")
+        await bot.db.set_setting(guild.id, "decrypt_word_check", 1)
+        assert "Decrypted" in await guess("cipher")
+        assert len(asked) == 4
+        for task in game.edit_tasks.values():
+            task.cancel()
+        await bot.db.close()
+    run(go())
+
+
+def test_round_that_closes_during_the_word_check_takes_no_guess(monkeypatch):
+    async def go():
+        bot, guild, channel, game = await setup_game()
+        await bot.db.set_setting(guild.id, "decrypt_ai", 0)
+        await game.start_round(guild, today=date(2026, 12, 12))
+        rid = (await bot.db.open_rounds())[0]["id"]
+
+        async def slow(prompt, **kw):
+            await bot.db.update_round(rid, closed=1)
+            return '{"real": true}'
+
+        monkeypatch.setattr(cog, "gemini_text", slow)
+        assert "closed" in await one_guess(game, guild, guild.add_member(7), rid, "planet")
+        assert (await bot.db.get_round(rid))["guesses"] == 0
         await bot.db.close()
     run(go())
 

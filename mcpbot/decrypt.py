@@ -18,6 +18,9 @@ Shard whatever their rank, half a win's Energy and a game win by default. The wo
 Gemini picks each day's word and clue when that's on: any word of 5 letters or more, no theme.
 It gets only the length rules and the words to avoid, never anything about members. Its pick has to pass the same checks as an
 admin's word, the word filter and a 90-day repeat check; otherwise the built-in list is used.
+
+With the real word check on, a guess of the right length has to be a real word: the reply says how many letters are
+in the right place, so "AAAAA" would find every A. A guess that isn't a word gets no such reply and isn't counted.
 """
 from __future__ import annotations
 
@@ -405,6 +408,32 @@ def letter_feedback(guess: str, word: str) -> str:
         return f"The key is {len(word)} letters long."
     right = sum(1 for a, b in zip(guess, word) if a == b)
     return f"{right} of {len(word)} letters are in the right place."
+
+
+def repeated_letter(guess: str) -> bool:
+    """One letter over and over ("AAAAA"): never a word, so it's refused without asking Gemini."""
+    return len(guess) >= MIN_LEN and len(set(guess)) == 1
+
+
+def guess_prompt(guess: str) -> str:
+    """Ask Gemini whether a guess is a real word. `guess` is normalized (A to Z only), so it can't carry instructions
+    in sentences, and nothing about the member or the key goes in."""
+    return (
+        f'Is "{guess}" a real English word that a standard dictionary lists? Count plurals, verb forms, British and '
+        "American spellings, and common informal words. Don't count random letters, repeated letters, misspellings, "
+        "abbreviations, two words run together, or names of people, places and brands. "
+        'Reply with JSON only: {"real": true} or {"real": false}.'
+    )
+
+
+def parse_guess_reply(text: Optional[str]) -> Optional[bool]:
+    """Gemini's answer to guess_prompt, or None when there's no clear one. Never raises."""
+    try:
+        data = json.loads(text or "")
+    except ValueError:
+        return None
+    real = data.get("real") if isinstance(data, dict) else None
+    return real if isinstance(real, bool) else None
 
 
 def clue_prompt(word: str) -> str:
