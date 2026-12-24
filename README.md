@@ -89,9 +89,10 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 docker compose up -d --build
 ```
 
-The database is kept in the volume mounted at `/data`. Change the host path under `volumes` in
-`docker-compose.yml` to suit your machine, and back up `mcp.db` regularly. To update, run `git pull`
-and the same command again.
+The database is kept in the volume mounted at `/data`. Set `DATA_DIR` in `.env` to choose the host folder
+(the default suits Unraid), and back up `mcp.db` regularly. To update, run `git pull`
+and the same command again. To try changes on a second bot first, see
+[Test bot](BOT_GUIDE.md#test-bot).
 
 **Without Docker:**
 
