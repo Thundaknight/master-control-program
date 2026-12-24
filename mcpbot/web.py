@@ -212,6 +212,7 @@ header.top{background:linear-gradient(180deg,var(--panel2),var(--panel));border-
 .brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--ink)}
 .brand b{display:block;font:600 19px var(--hfont);letter-spacing:-.01em;color:#fff}
 .brand>span>span{font-size:14px;color:var(--muted)}
+.brand .inst{display:inline-block;margin-left:8px;padding:2px 7px;border-radius:6px;background:#ffb03a;color:#1a1204;font:700 12px/1.3 var(--hfont);letter-spacing:.04em;vertical-align:middle}
 .who{display:flex;align-items:center;gap:14px;color:var(--sub)}
 nav.tabs{display:flex;gap:4px;overflow-x:auto;margin:0 -4px}
 nav.tabs a{flex:none;white-space:nowrap;display:flex;align-items:center;gap:8px;min-height:48px;padding:0 10px;color:var(--muted);text-decoration:none;font-weight:500;border-radius:8px 8px 0 0}
@@ -583,14 +584,22 @@ LOGO = '<img class="logo" src="/logo.png" width="44" height="44" alt="">'
 ASSETS = os.path.join(os.path.dirname(__file__), "data")
 
 
+def instance_label() -> str:
+    """INSTANCE_LABEL marks a second copy of the bot (such as TEST) in the page header and browser tab, so its
+    pages can't be mistaken for the live bot's."""
+    return os.environ.get("INSTANCE_LABEL", "").strip()[:16]
+
+
 def page(title: str, body: str, session: Optional[dict] = None, secret: str = "", server_name: str = "",
          nav: str = "", menu: str = "", bell: str = "") -> web.Response:
     """A whole page. `nav` is the tab bar's links, shown under the header when a server is open. `menu` is
     the phone menu's links (every section with its sub tabs), shown instead of the tab bar on narrow screens.
     `bell` is the requests bell (webbell), shown beside the name."""
     sub = f'<span>{e(server_name)}</span>' if server_name else ""
+    label = instance_label()
+    badge = f'<i class="inst">{e(label)}</i>' if label else ""
     brand = (f'<a class="brand" href="/">{LOGO}<span><b><span class="long">Master Control Program</span>'
-             f'<span class="short" aria-hidden="true">MCP</span></b>{sub}</span></a>')
+             f'<span class="short" aria-hidden="true">MCP</span>{badge}</b>{sub}</span></a>')
     who = ""
     if session:
         logout = (f'<form class="inline" method="post" action="/logout">'
@@ -606,7 +615,7 @@ def page(title: str, body: str, session: Optional[dict] = None, secret: str = ""
                  f'{sub}</div>{menu}<div class="mfoot"><span>{e(session.get("name", ""))}</span>'
                  f'{logout.replace(' class="inline"', "", 1)}</div></nav>')
     text = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
-            f'content="width=device-width,initial-scale=1"><title>{e(title)} · Master Control Program</title><link rel="icon" type="image/png" href="/favicon.png">{FONTS}'
+            f'content="width=device-width,initial-scale=1"><title>{e(f"[{label}] ") if label else ""}{e(title)} · Master Control Program</title><link rel="icon" type="image/png" href="/favicon.png">{FONTS}'
             f'<style>{CSS}</style></head><body><header class="top"><div class="wrap"><div class="bar">{brand}{who}</div>'
             f'{tabs}</div></header><main class="wrap">{body}</main><script>{JS}</script></body></html>')
     return web.Response(text=text, content_type="text/html", headers={

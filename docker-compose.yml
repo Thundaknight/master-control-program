@@ -1,14 +1,16 @@
-name: master-control-program
+# A second copy (a test bot) sets MCP_NAME and HOST_PORT in its own .env; see "Test bot" in BOT_GUIDE.md.
+name: ${MCP_NAME:-master-control-program}
 
 services:
   master-control-program:
     build: .
-    container_name: master-control-program
+    container_name: ${MCP_NAME:-master-control-program}
     restart: unless-stopped
     env_file: .env
     ports:
       # Admin web page; point your HTTPS reverse proxy here
-      - "8095:8095"
+      - "${HOST_PORT:-8095}:${WEB_PORT:-8095}"
     volumes:
-      # Holds the SQLite database (back up mcp.db nightly). This path suits Unraid; change it to suit your host
-      - /mnt/user/appdata/master-control-program:/data
+      # Holds the SQLite database (back up mcp.db nightly). This path suits Unraid; set DATA_DIR in .env for
+      # another host. The default follows MCP_NAME so a second copy never opens the first one's database
+      - ${DATA_DIR:-/mnt/user/appdata/${MCP_NAME:-master-control-program}}:/data
