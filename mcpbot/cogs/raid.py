@@ -17,6 +17,7 @@ import random
 import time as clock
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Optional
 
 import discord
@@ -41,6 +42,8 @@ DONE_COLOUR = 0x00FF88
 OFF_COLOUR = 0x3A3F55
 GEMINI_REST = timedelta(minutes=10)       # after Gemini fails, the built-in lists cover for this long
 CHORES_SECONDS = 60
+DATA = Path(__file__).parent.parent / "data"
+PICTURE_HOURS = 12                        # Discord's links to an uploaded picture stop working after about a day
 
 
 def utcnow() -> datetime:
@@ -88,6 +91,24 @@ def parse_id(custom_id: str) -> Optional[tuple[str, int, str]]:
 
 
 # ---- posts ----------------------------------------------------------------------------------------------------
+def picture_name(raid, settings) -> str:
+    """The boss picture for the raid post, or "" when it's switched off."""
+    if not settings["raid_picture"]:
+        return ""
+    pct = 100 if raid["status"] == "signup" else rules.percent(raid["hp"], raid["max_hp"])
+    return f"raid-{rules.picture_stage(pct)}.jpg"
+
+
+def can_attach(channel) -> bool:
+    guild = getattr(channel, "guild", None)
+    return guild is None or channel.permissions_for(guild.me).attach_files
+
+
+def picture_url(message) -> Optional[str]:
+    embeds = getattr(message, "embeds", None)
+    return embeds[0].image.url if embeds and embeds[0].image else None
+
+
 def signup_embed(raid, teams: dict[str, int], settings) -> discord.Embed:
     paid = bool(settings["raid_payouts"])
     return post_embed("raid", settings["post_raid"], {
@@ -143,7 +164,7 @@ def question_embed(row, settings) -> discord.Embed:
     crossed = crossed_of(row)
     lines = [f"~~**{rules.LETTERS[i]}.** {c}~~" if i in crossed else f"**{rules.LETTERS[i]}.** {c}"
              for i, c in enumerate(q.choices)]
-    damage = rules.question_damage(settings["raid_damage"], len(crossed), settings["raid_wrong_cut"])
+    damage = rules.question_damage(settings, len(crossed), bool(row["scans"]))
     intel = (f"🛰️ Scanned. A wrong answer drains {settings['raid_drain_scanned']}% of the Capacitor." if row["scans"]
              else f"🛰️ Nobody has scanned this yet. A wrong answer drains {settings['raid_drain_blind']}% of the Capacitor.")
     return discord.Embed(title=title, colour=trivia_colour(row), description="\n".join(
@@ -240,6 +261,7 @@ class FirewallBreach(commands.Cog):
         self.step_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)     # one tick at a time
         self.channels: dict[int, int] = {}            # server -> the running raid's channel, for on_message
         self.shown: dict[tuple[str, int], str] = {}   # what each post showed last, so unchanged ones aren't edited
+        self.pictures: dict[tuple[str, int], tuple[str, Optional[str], float]] = {}     # (file, Discord's link, uploaded)
         self.filling: dict[int, asyncio.Task] = {}
         self.gemini_rest: dict[int, datetime] = {}
         self.chores_at: dict[int, float] = {}
@@ -300,14 +322,28 @@ class FirewallBreach(commands.Cog):
             log.warning("%s: couldn't post in #%s: %s", GAME, getattr(channel, "name", "?"), exc)
             return None
 
-    async def show(self, key: tuple[str, int], channel, message_id: int, embed: discord.Embed, view) -> None:
-        """Edit a post, only when it changed."""
-        looks = json.dumps([embed.to_dict(), view.to_components() if view is not None else None], default=str)
+    async def show(self, key: tuple[str, int], channel, message_id: int, embed: discord.Embed, view,
+                   picture: Optional[str] = None) -> None:
+        """Edit a post, only when it changed. `picture` is its file in data/, "" to take the picture off, or None for a
+        post that never has one."""
+        looks = json.dumps([embed.to_dict(), view.to_components() if view is not None else None, picture], default=str)
         if channel is None or self.shown.get(key) == looks:
             return
         self.shown[key] = looks
+        extra = {}
+        if picture is not None:
+            # The uploaded picture is pointed at again until it changes, so an edit doesn't make it reload.
+            name, url, at = self.pictures.get(key, ("", None, 0.0))
+            if picture and name == picture and url and clock.monotonic() - at < PICTURE_HOURS * 3600:
+                embed.set_image(url=url)
+            else:
+                extra["attachments"] = [discord.File(DATA / picture)] if picture else []
+                if picture:
+                    embed.set_image(url=f"attachment://{picture}")
         try:
-            await channel.get_partial_message(message_id).edit(embed=embed, view=view)
+            message = await channel.get_partial_message(message_id).edit(embed=embed, view=view, **extra)
+            if "attachments" in extra:
+                self.pictures[key] = (picture, picture_url(message), clock.monotonic())
         except discord.NotFound:
             pass
         except discord.HTTPException as exc:
@@ -332,12 +368,19 @@ class FirewallBreach(commands.Cog):
             embed = fight_embed(raid, teams, settings)
             late = join_buttons(raid, teams) if self.can_join_late(settings, raid) else []
             view = view_of(*late, charge_button(raid["id"], 1))
+        picture = picture_name(raid, settings) if can_attach(channel) else ""
+        key = ("status", raid["id"])
         if raid["message_id"]:
-            await self.show(("status", raid["id"]), channel, raid["message_id"], embed, view)
+            await self.show(key, channel, raid["message_id"], embed, view, picture)
             return
-        message = await self.send(channel, embed=embed, view=view)
+        extra = {}
+        if picture:
+            embed.set_image(url=f"attachment://{picture}")
+            extra["file"] = discord.File(DATA / picture)
+        message = await self.send(channel, embed=embed, view=view, **extra)
         if message is None:
             return
+        self.pictures[key] = (picture, picture_url(message), clock.monotonic())
         await self.bot.db.update_raid(raid["id"], message_id=message.id)
         try:
             await message.pin()
@@ -712,7 +755,7 @@ class FirewallBreach(commands.Cog):
             await db.set_raid_player(raid["id"], user_id, wait_until=iso(again))
             return (f"❌ {rules.LETTERS[choice]} is wrong, and the Capacitor dropped to {left}%. You can answer again "
                     f"{grid.discord_ts(again, 'R')}.")
-        damage = rules.question_damage(settings["raid_damage"], len(crossed), settings["raid_wrong_cut"])
+        damage = rules.question_damage(settings, len(crossed), bool(row["scans"]))
         hp, dealt, outcome = rules.hit(raid["hp"], raid["max_hp"], damage, settings["raid_breakout_pct"],
                                        bool(raid["breakout_done"]))
         await db.update_raid_question(row["id"], status="done", solved_by=user_id, dealt=dealt)
@@ -1050,8 +1093,9 @@ class FirewallBreach(commands.Cog):
             await self.show_questions(guild, settings, raid)
             if raid["message_id"]:
                 await self.show(("status", raid["id"]), guild.get_channel(raid["channel_id"]), raid["message_id"],
-                                ended_embed(raid, settings), None)
+                                ended_embed(raid, settings), None, "")
         self.shown.clear()
+        self.pictures.pop(("status", raid["id"]), None)
         self.chores_at.pop(guild.id, None)                 # the raid roles come off in this same tick
 
     async def pay(self, guild_id: int, settings, raid, players, in_sync: bool) -> None:

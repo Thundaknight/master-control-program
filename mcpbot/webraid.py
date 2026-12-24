@@ -4,6 +4,7 @@ The settings themselves are ordinary sections in web.SECTIONS; this holds the pa
 """
 from __future__ import annotations
 
+import base64
 import html
 import json
 from datetime import datetime, timedelta, timezone
@@ -37,17 +38,26 @@ def sample_raid(settings, now: datetime, status: str) -> dict:
             "ends_at": (now + timedelta(hours=settings["raid_hours"] / 2)).isoformat()}
 
 
+def with_picture(embed, raid, settings):
+    name = cog.picture_name(raid, settings)
+    if name:
+        embed.set_image(url="data:image/jpeg;base64," + base64.b64encode((cog.DATA / name).read_bytes()).decode())
+    return embed
+
+
 TEAMS = {"scanner": 3, "breaker": 4, "patcher": 3}
 
 
 def sample_signup(settings, now: datetime):
     opens = rules.next_signup(now, settings["raid_signup_day"], settings["raid_signup_hour"], grid.ZONE)
-    return (cog.signup_embed(sample_raid(settings, opens, "signup"), TEAMS, settings),
+    raid = sample_raid(settings, opens, "signup")
+    return (with_picture(cog.signup_embed(raid, TEAMS, settings), raid, settings),
             {"buttons": tuple(f"{rules.ROLE_EMOJI[r]} {rules.ROLE_NAMES[r]} ({n})" for r, n in TEAMS.items())}, opens)
 
 
 def sample_fight(settings, now: datetime):
-    return (cog.fight_embed(sample_raid(settings, now, "fight"), TEAMS, settings),
+    raid = sample_raid(settings, now, "fight")
+    return (with_picture(cog.fight_embed(raid, TEAMS, settings), raid, settings),
             {"buttons": (*(f"{rules.ROLE_EMOJI[r]} {rules.ROLE_NAMES[r]} ({n})" for r, n in TEAMS.items()), "🔋 Charge")
              if settings["raid_late_join"] else ("🔋 Charge",)}, now)
 
@@ -93,7 +103,11 @@ async def fight_view(app, server, settings, csrf: str) -> str:
     from . import web as w
     boss = w.table("raidhp", [("Players", "num"), ("Firewall HP", "num"), ("Right answers to win", "num")], rows, "",
                    search=False)
-    return (forms(app, server, settings, csrf, ("raid_boss", "Boss")) + boss
+    tries = w.table("raiddamage", [("Wrong answers before", "num"), ("Damage, not scanned", "num"),
+                                   ("Damage, scanned", "num")],
+                    [[(str(n), n), *((f"{d:,}", d) for d in (rules.question_damage(settings, n, s) for s in (False, True)))]
+                     for n in range(trivia.CHOICES)], "", search=False)
+    return (forms(app, server, settings, csrf, ("raid_boss", "Boss")) + tries + boss
             + "<p class='muted'>HP is set when sign-up closes. The other settings on this page apply straight away, also "
               "to a raid that's running.</p>"
             + forms(app, server, settings, csrf, ("raid_questions", "Questions"), ("raid_capacitor", "Capacitor and charges")))

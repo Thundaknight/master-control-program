@@ -1223,6 +1223,9 @@ ALTER TABLE settings ADD COLUMN raid_late_chance INTEGER NOT NULL DEFAULT 50;
 ALTER TABLE settings ADD COLUMN raid_late_hp INTEGER NOT NULL DEFAULT 200;
 ALTER TABLE settings ADD COLUMN raid_damage INTEGER NOT NULL DEFAULT 100;
 ALTER TABLE settings ADD COLUMN raid_wrong_cut INTEGER NOT NULL DEFAULT 25;
+ALTER TABLE settings ADD COLUMN raid_min_damage INTEGER NOT NULL DEFAULT 25;
+ALTER TABLE settings ADD COLUMN raid_scan_bonus INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN raid_picture INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE settings ADD COLUMN raid_slow_minutes INTEGER NOT NULL DEFAULT 30;
 ALTER TABLE settings ADD COLUMN raid_fast_minutes INTEGER NOT NULL DEFAULT 5;
 ALTER TABLE settings ADD COLUMN raid_queue INTEGER NOT NULL DEFAULT 4;
@@ -1586,6 +1589,9 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "raid_late_hp": 200,
     "raid_damage": 100,
     "raid_wrong_cut": 25,
+    "raid_min_damage": 25,
+    "raid_scan_bonus": 0,
+    "raid_picture": 1,
     "raid_slow_minutes": 30,
     "raid_fast_minutes": 5,
     "raid_queue": 4,

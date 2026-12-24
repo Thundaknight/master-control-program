@@ -47,7 +47,7 @@ admin web page so most settings can be changed without typing commands.
 3. Invite the bot with the `bot` and `applications.commands` scopes and these permissions: Manage Roles,
    Manage Nicknames, Mute Members, View Channels, Send Messages, Embed Links and Read Message History.
    Add Manage Channels on a category if you want games to run in temporary channels there, and Pin
-   Messages for the Firewall Breach raid post.
+   Messages and Attach Files for the Firewall Breach raid post.
 4. In **Server Settings > Roles**, drag the bot's role above every role it will hand out.
 
 ### 2. Configure

@@ -1082,6 +1082,8 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
     ],
     "raid_boss": [
         ("raid_boss_name", "Name", "Up to 40 characters.", "name"),
+        ("raid_picture", "Boss picture", "Show the boss on the raid post, more damaged at 75%, 50%, 25% and 5% HP. MCP "
+         "needs Attach Files in the raid's channel.", "bool"),
         ("raid_base_hp", "Base HP", "", "int:1:1000000"),
         ("raid_player_hp", "HP per player", "Added for each player who joined during sign-up.", "int:0:100000"),
         ("raid_late_chance", "Late joiner HP chance (%)", "The chance that a member who joins after sign-up adds HP. "
@@ -1089,8 +1091,11 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("raid_late_hp", "Late joiner HP", "How much a late joiner adds when they do, to both the current and the full "
          "HP.", "int:0:100000"),
         ("raid_damage", "Damage per right answer", "", "int:1:100000"),
-        ("raid_wrong_cut", "Damage lost per wrong answer (%)", "Each wrong answer takes this off the question's damage, "
-         "down to a quarter of it.", "int:0:100"),
+        ("raid_wrong_cut", "Damage lost per wrong answer (%)", "Each wrong answer takes this off the question's damage.", "int:0:100"),
+        ("raid_min_damage", "Lowest damage (%)", "Wrong answers never take a question below this share of its damage.",
+         "int:1:100"),
+        ("raid_scan_bonus", "Scan bonus (%)", "Extra damage for a right answer once a Scanner has solved the question's "
+         "cipher. 0 means no bonus.", "int:0:500"),
     ],
     "raid_questions": [
         ("raid_slow_minutes", "Slowest questions (minutes)", "Time between questions with an empty Capacitor.",

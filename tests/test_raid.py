@@ -38,14 +38,22 @@ def test_question_timer_and_queue():
 
 
 def test_damage_and_breakout_stop():
-    assert [raid.question_damage(100, n, 25) for n in range(4)] == [100, 75, 50, 25]
-    assert raid.question_damage(100, 3, 100) == 25                                       # never below a quarter
+    s = {**SETTINGS_DEFAULTS, "raid_scan_bonus": 50}
+    assert [raid.question_damage(s, n, False) for n in range(4)] == [100, 75, 50, 25]
+    assert [raid.question_damage(s, n, True) for n in range(4)] == [150, 112, 75, 37]
+    assert raid.question_damage({**s, "raid_wrong_cut": 100, "raid_min_damage": 40}, 3, False) == 40
     assert raid.hit(4000, 4000, 100, 5, False) == (3900, 100, "")
     assert raid.hit(250, 4000, 100, 5, False) == (200, 50, "breakout")                   # stops at 5%
     assert raid.hit(4000, 4000, 9999, 5, False) == (200, 3800, "breakout")               # can't be skipped
     assert raid.hit(200, 4000, 100, 5, True) == (100, 100, "")
     assert raid.hit(100, 4000, 100, 5, True) == (0, 100, "won")
     assert raid.hit(100, 4000, 100, 0, False) == (0, 100, "won")                         # breakout off
+
+
+def test_picture_changes_as_hp_drops():
+    assert [raid.picture_stage(p) for p in (100, 76, 75, 51, 50, 26, 25, 6, 5, 0)] == \
+        [100, 100, 75, 75, 50, 50, 25, 25, 5, 5]
+    assert all((cog_mod.DATA / f"raid-{n}.jpg").is_file() for n in raid.PICTURES)
 
 
 def test_alerts_fit_the_breakout_two_at_a_time():
@@ -142,6 +150,24 @@ class RaidMessage(Message):
     async def pin(self):
         self.pinned = True
 
+    def take(self, files):
+        """Like Discord: an uploaded picture's embed comes back with a link to it."""
+        self.files = [f.filename for f in files]
+        if self.files:
+            assert self.embed.image.url == f"attachment://{self.files[0]}"
+            self.embed.set_image(url=f"https://cdn.test/{self.files[0]}")
+
+    async def edit(self, embed=None, view=None, attachments=None):
+        self.embed, self.view = embed, view
+        if attachments is not None:
+            self.uploads = getattr(self, "uploads", 0) + 1
+            self.take(attachments)
+        return self
+
+    @property
+    def embeds(self):
+        return [self.embed]
+
 
 class RaidChannel(GameChannel):
     type = discord.ChannelType.text
@@ -151,6 +177,7 @@ class RaidChannel(GameChannel):
         self.next_id += 1
         msg = RaidMessage(self.id * 10000 + self.next_id, embed, view, self)
         msg.content, msg.allowed = content, allowed_mentions
+        msg.take([kw["file"]] if kw.get("file") else [])
         self.messages[msg.id] = msg
         self.sent.append(msg)
         return msg
@@ -479,6 +506,38 @@ def test_breakout_extends_a_raid_that_was_about_to_end():
     run(go())
 
 
+def test_boss_picture_follows_the_hp():
+    async def go():
+        g = await Raid.make()
+        r = await g.start()
+        post = g.channel.messages[r["message_id"]]
+        assert post.files == ["raid-100.jpg"] and not hasattr(post, "uploads")            # the sign-up upload is reused
+        for hp, name in ((r["max_hp"] * 74 // 100, "raid-75.jpg"), (r["max_hp"] * 70 // 100, "raid-75.jpg"),
+                         (r["max_hp"] // 5, "raid-25.jpg")):
+            await g.db.update_raid(r["id"], hp=hp)
+            await g.tick(seconds=10)
+            assert post.files == [name] and post.embed.image.url == f"https://cdn.test/{name}"
+        assert post.uploads == 2
+        g.cog = cog_mod.FirewallBreach(g.bot)                                              # a restart uploads it again
+        await g.tick(seconds=10)
+        assert post.uploads == 3 and post.files == ["raid-25.jpg"]
+        await g.db.set_setting(g.guild.id, "raid_picture", 0)
+        await g.tick(seconds=10)
+        assert post.files == [] and not post.embed.image
+    run(go())
+
+
+def test_no_attach_files_still_posts_the_raid():
+    async def go():
+        g = await Raid.make()
+        g.channel.guild, g.guild.me = g.guild, SimpleNamespace(id=1)
+        g.channel.permissions_for = lambda who: SimpleNamespace(attach_files=False)
+        r = await g.start()
+        post = g.channel.messages[r["message_id"]]
+        assert post.files == [] and not post.embed.image
+    run(go())
+
+
 def test_loss_pays_half_and_reports_from_a_temporary_channel():
     async def go():
         t = await Raid.make(raid_breaker_role_id=502, raid_category_id=90, raid_announce_channel_id=70, raid_pay_min=1)
@@ -608,8 +667,8 @@ def test_admin_page():
 
         # Every section saves its own defaults without a complaint.
         for section in webraid.SECTION_VIEWS:
-            data = {k: SETTINGS_DEFAULTS[k] for k, *_ in w.SECTIONS[section]
-                    if SETTINGS_DEFAULTS[k]}
+            data = {k: SETTINGS_DEFAULTS[k] for k, _, _, kind in w.SECTIONS[section]
+                    if SETTINGS_DEFAULTS[k] or kind.startswith("int")}
             assert "msg=Nothing" in await post(f"/save/{section}", **data), section
         settings = await bot.db.get_settings(guild.id)
         keys = {k for s in webraid.SECTION_VIEWS for k, *_ in w.SECTIONS[s]}

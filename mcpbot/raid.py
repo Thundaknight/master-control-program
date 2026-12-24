@@ -27,7 +27,6 @@ RUNNING = ("signup", "fight", "breakout")
 ENDED = ("won", "lost", "cancelled")
 
 LETTERS = trivia.LETTERS
-MIN_DAMAGE_PCT = 25          # wrong answers never cut a question below this share of its damage
 MISSED_HOURS = 24            # a raid whose sign-up is this late (MCP was offline) is called off instead
 BATCH = 5                    # questions and ciphers per Gemini call; the reply has to fit its token limit
 STOCK_LOW = 8                # ask Gemini for more once fewer questions than this are ready
@@ -84,10 +83,20 @@ def question_minutes(capacitor: int, slow: int, fast: int) -> float:
     return slow - (slow - fast) * max(0, min(100, capacitor)) / 100
 
 
-def question_damage(base: int, wrong: int, cut_pct: int) -> int:
+def question_damage(settings: Mapping, wrong: int, scanned: bool) -> int:
     """What a right answer deals after `wrong` misses. The cut keeps guessing from being free once the Capacitor is
     empty and there's nothing left to drain."""
-    return max(1, base * max(MIN_DAMAGE_PCT, 100 - cut_pct * wrong) // 100)
+    share = max(settings["raid_min_damage"], 100 - settings["raid_wrong_cut"] * wrong)
+    bonus = 100 + (settings["raid_scan_bonus"] if scanned else 0)
+    return max(1, settings["raid_damage"] * share * bonus // 10000)
+
+
+PICTURES = (5, 25, 50, 75, 100)     # data/raid-<n>.jpg, the boss at that much HP
+
+
+def picture_stage(hp_pct: int) -> int:
+    """Which boss picture to show: it changes as the HP drops to each stage."""
+    return next((stage for stage in PICTURES if hp_pct <= stage), PICTURES[-1])
 
 
 def drain(capacitor: int, amount: int) -> int:

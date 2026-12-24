@@ -11,7 +11,7 @@ For a short overview and quick install, see [README.md](README.md); every comman
 - **2026-12-24, Firewall Breach:** a new raid game, off by default (Games, Firewall Breach). The server fights one
   Firewall with a shared HP bar over a weekend, in three teams: Scanners, Breakers and Patchers. Schedule a raid or
   open sign-up at once from the page; see [Firewall Breach](#firewall-breach) for the rules. **Pay Cipher Shards** is
-  off by default too, with amounts filled in to adjust. The game has its own rank bonus switch (off), temporary
+  off by default too, with amounts filled in to adjust. The raid post shows the boss, more damaged as its HP drops. The game has its own rank bonus switch (off), temporary
   channel, editable post text, a line in the Telemetry Report, a place in Stats and its Gemini use under Audit, AI
   Usage. The built-in question list grew from 64 to about 195 questions, which Grid Trivia uses too. Schema v49 adds
   the `raid_*` settings, `channel_settings.raid_breakout` and the tables `raids`, `raid_players`, `raid_questions`,
@@ -896,10 +896,13 @@ but they can't overlap.
 1. **Sign-up (8 hours).** Members press a team button on the raid post, which MCP pins. A team is for the whole raid.
    Joining a crowded team asks "Do you really want this?" first and never blocks. With fewer than 3 players, sign-up
    is extended once, then the raid is called off. **Start the fight now** skips the rest of sign-up.
-2. **The fight (48 hours).** The Firewall's HP is set from the number of players when sign-up closes.
+2. **The fight (48 hours).** The Firewall's HP is set from the number of players when sign-up closes: 2,000 plus 200
+   each. The picture on the raid post changes at 75%, 50%, 25% and 5% HP (**Boss picture** on the Fight tab).
    - **Scanners** press **Scan** on the question and solve a cipher. That shows them, privately, two of the
      four answers, one of which is right, so they can tell the Breakers.
-   - **Breakers** answer. A right answer deals damage. A wrong one is crossed out for everyone, drains the
+   - **Breakers** answer. A right answer deals 100 damage, less 25 for each wrong answer already given on that question,
+     and never under 25. The **Fight** tab sets all three, plus an optional bonus for scanned questions, and shows what
+     each try is worth. A wrong one is crossed out for everyone, drains the
      Capacitor (less if the question was scanned), makes the question worth less and keeps that Breaker waiting 2
      minutes; the question stays open for the others.
    - **Patchers** press **Charge** to get a secret phrase, then get people to type it in the raid channel. Everyone
@@ -1068,7 +1071,7 @@ click a name) also shows their game rounds, guesses, wins and most played game.
    Mute Members added to its role in Server Settings, Roles. For temporary game channels, also give the
    MCP role **Manage Channels** in the category you pick (on the category's permissions is enough). For the
    event planner, also **Create Events** (or **Manage Events**) and **Create Polls**, and the MCP role needs
-   **View Channel** and **Connect** on each event's voice channel. For Firewall Breach, also **Pin Messages**, and
+   **View Channel** and **Connect** on each event's voice channel. For Firewall Breach, also **Pin Messages**, **Attach Files** (the boss picture), and
    **Mention Everyone** if a role it pings isn't set to be mentionable by anyone. Its team roles must sit below the
    MCP role.
 4. In Server Settings → Roles, drag the MCP role **above every rank role**.
@@ -1158,6 +1161,7 @@ doesn't pick up changes).
 | **Scan for new movies** says it didn't finish | The message says why: `couldn't reach n8n` (check the URL from inside the container), `HTTP 404` (the workflow isn't published or the path is wrong), or no answer in 90 seconds. |
 | A right Disc Check guess was refused | A title is matched with one typo per 6 letters (none under 5) and numbers must match. If another film in the library is a closer match, the guess counts for that one instead. Add a spelling to the film's `alternateTitles` in its `.json` to accept it. |
 | A Firewall Breach raid didn't open | Is the game on (its **Setup** tab), and is a temporary channel category, raid channel or game channel set? A scheduled raid is called off if the game is off when it comes up, or if MCP was offline for over a day. |
+| The raid post has no boss picture | Is **Boss picture** on (its **Fight** tab)? The MCP role needs **Attach Files** in the raid's channel or its category. |
 | The raid post isn't pinned, or team roles aren't given | Give the MCP role **Pin Messages** and **Manage Roles**, and put it above the team roles. The raid runs without either. |
 | Firewall Breach alerts don't show in a channel | The member role has to see and write in the channel, and MCP needs View Channel, Send Messages and Embed Links there. Check the channel list on the **Breakout** tab. |
 | A raid paid nothing | **Pay Cipher Shards** on its **Rewards** tab is off by default, and a raid an admin ends early never pays. |
