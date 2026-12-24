@@ -8,6 +8,14 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-24, Firewall Breach:** a new raid game, off by default (Games, Firewall Breach). The server fights one
+  Firewall with a shared HP bar over a weekend, in three teams: Scanners, Breakers and Patchers. Schedule a raid or
+  open sign-up at once from the page; see [Firewall Breach](#firewall-breach) for the rules. **Pay Cipher Shards** is
+  off by default too, with amounts filled in to adjust. The game has its own rank bonus switch (off), temporary
+  channel, editable post text, a line in the Telemetry Report, a place in Stats and its Gemini use under Audit, AI
+  Usage. The built-in question list grew from 64 to about 195 questions, which Grid Trivia uses too. Schema v49 adds
+  the `raid_*` settings, `channel_settings.raid_breakout` and the tables `raids`, `raid_players`, `raid_questions`,
+  `raid_scans`, `raid_charges`, `raid_typers` and `raid_alerts`.
 - **2026-12-22, live streams in the Telemetry Report:** new switch **Live streams** on the Telemetry page, off by
   default, so the line is gone until you turn it on. While it's off, Go Live starts aren't recorded for the report.
   The line now counts people, like "🔴 **1 program** went live in voice". It used to count every start, so one person
@@ -720,6 +728,7 @@ Dec 18):
     still running waits for the next report.
   - Disc Check (film, winner, how many identified it), Grid Trivia (players, top score) and Recognizer Patrol
     (right picks, who was first), for rounds that closed since the last report. Rounds nobody played are left out.
+  - Firewall Breach: a raid won or lost since the last report.
   - Glitch Hunt: who caught glitches, with "(x2)" for more than one.
   - Energy Surge when its goal is reached and again when it ends, the Data Heist result, and a completed Cipher
     Streak.
@@ -875,8 +884,47 @@ the game channel otherwise. Every number below is a setting on its page under **
   gets its own channel in that category, synced to the category's permissions. When the round ends the result
   posts in the **Announcement channel** and the round's channel is deleted. A "round" is a Decrypt round (until
   the next round time), one glitch (until it's captured or fades, plus up to a minute), a surge's run, or a
-  Data Heist vault from opening to the crack roll.
+  Data Heist vault from opening to the crack roll, or a Firewall Breach raid from sign-up to the end.
   If that delete fails, MCP keeps retrying on the game's next ticks (the 20 latest finished rounds are checked).
+
+### Firewall Breach
+
+A raid for the whole server, off by default. Nothing starts by itself: on Games, Firewall Breach, **Schedule**, pick
+when sign-up opens (Friday 8 PM Pacific is filled in) or press **Open sign-up now**. Several raids can be scheduled,
+but they can't overlap.
+
+1. **Sign-up (8 hours).** Members press a team button on the raid post, which MCP pins. A team is for the whole raid.
+   Joining a crowded team asks "Do you really want this?" first and never blocks. With fewer than 3 players, sign-up
+   is extended once, then the raid is called off. **Start the fight now** skips the rest of sign-up.
+2. **The fight (48 hours).** The Firewall's HP is set from the number of players when sign-up closes.
+   - **Scanners** press **Scan** on the question and solve a cipher. That shows them, privately, two of the
+     four answers, one of which is right, so they can tell the Breakers.
+   - **Breakers** answer. A right answer deals damage. A wrong one is crossed out for everyone, drains the
+     Capacitor (less if the question was scanned), makes the question worth less and keeps that Breaker waiting 2
+     minutes; the question stays open for the others.
+   - **Patchers** press **Charge** to get a secret phrase, then get people to type it in the raid channel. Everyone
+     who types it, with or without a team, charges the **Team Capacitor**. The fuller it is, the faster questions
+     come: every 5 minutes when full, every 30 when empty.
+3. **The breakout (30 minutes).** At 5% HP, whatever the time of day, questions stop and alerts pop up in other
+   channels. Anyone can press the button on one within 2 minutes to block it. Each one missed heals the Firewall, up
+   to a limit. MCP deletes the alerts afterwards, and the fight carries on to the end.
+4. **The end.** At 0 HP the raid is won; when time runs out it's lost. An After-Action Report goes to the announcement
+   channel, raid roles are taken back and a temporary channel is deleted.
+
+**Rewards** are off until **Pay Cipher Shards** is on. A win then pays 15 Cipher Shards to everyone who did at least 3
+useful things, plus a bonus pool of 10 per contributing player, split so every team earns the same on average and
+whoever did more in a team gets more of it. Everyone who took part gets a **Synergy bonus** of 5 when the smallest
+team is at least 30% the size of the largest, and the finishing blow pays 10. A loss pays half, without the finishing
+blow. A raid an admin ends early pays nothing.
+
+**Setup** has the lengths, channels, optional Discord role per team and announcements (off by default). Raid roles
+can't be rank roles, the MCP admin role or roles with moderator permissions. **Fight** and **Breakout** have the
+numbers, each explained on the page, and Breakout has the list of channels alerts can use. With none listed, alerts
+use every channel that earns Energy and that the member role can see and write in.
+
+Gemini writes the questions, ciphers and phrases ahead of time, and gets only recent questions to avoid, never anything
+about members. The built-in lists fill in without it. If MCP is offline when a breakout alert is due, nobody could have
+seen it, so it doesn't heal.
 
 ## Renames
 
@@ -978,7 +1026,8 @@ At your `WEB_BASE_URL` (for example `https://bot.example.com`), log in with Disc
 the MCP admin role (picked under Settings, General by an Administrator). Top tabs: Dashboard, Stats
 (sub tabs: Overview, Messages, Voice, Media, Emoji, Channels, Members, Games; see below), Members
 (set rank, upkeep hold, shards), Games (sub tabs: Decrypt the Grid, Glitch Hunt, Energy Surge, Data Heist,
-Recognizer Patrol, Grid Trivia, Disc Check), Events (sub tabs: Calendar, Events, Games, Settings; see Event planner below), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Bot status (the daily thought under MCP's name), Rewards with its own
+Recognizer Patrol, Grid Trivia, Disc Check, Firewall Breach with its own Schedule, Setup, Fight, Breakout, Rewards and
+Post text tabs), Events (sub tabs: Calendar, Events, Games, Settings; see Event planner below), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Bot status (the daily thought under MCP's name), Rewards with its own
 Shop, Rename, Mute, Shield, Decrypt hint and Gift tabs (Rename has the filter tester, terms and active renames),
 Commands (every slash command with an on/off switch, on Everyone and Admin sub tabs) and General) and Audit (sub tabs: Logs, the audit log with tags, search and 90/180 day retention; AI Usage, Gemini
 tokens by day, hour and feature; Barcodes, Disc Check library progress and the new film scan).
@@ -1019,7 +1068,9 @@ click a name) also shows their game rounds, guesses, wins and most played game.
    Mute Members added to its role in Server Settings, Roles. For temporary game channels, also give the
    MCP role **Manage Channels** in the category you pick (on the category's permissions is enough). For the
    event planner, also **Create Events** (or **Manage Events**) and **Create Polls**, and the MCP role needs
-   **View Channel** and **Connect** on each event's voice channel.
+   **View Channel** and **Connect** on each event's voice channel. For Firewall Breach, also **Pin Messages**, and
+   **Mention Everyone** if a role it pings isn't set to be mentionable by anyone. Its team roles must sit below the
+   MCP role.
 4. In Server Settings → Roles, drag the MCP role **above every rank role**.
 
 ### Admin web page and Gemini
@@ -1065,7 +1116,7 @@ doesn't pick up changes).
 | `BARCODE_DIR` | `barcodes` beside the database | Disc Check's film barcode library (`Title (Year) [tmdb-ID].png` plus `.json` per film). |
 | `BARCODE_SCAN_URL` | (empty) | Optional. A webhook that scans for new films and queues them (see Disc Check). Set it to show **Scan for new movies** on Audit, Barcodes. Treat it as a secret if the webhook has no other check. |
 | `LOG_LEVEL` | `INFO` | Logging detail. |
-| `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, the daily Decrypt word and clue, the real word check on Decrypt guesses, clues for list words without one, the rename check, Grid Trivia questions, the daily status thought. |
+| `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, the daily Decrypt word and clue, the real word check on Decrypt guesses, clues for list words without one, the rename check, Grid Trivia questions, Firewall Breach questions, ciphers and phrases, the daily status thought. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model. Token use per call shows under Audit, AI Usage. |
 | `WEB_BASE_URL` | (empty) | The admin page's public address, such as `https://bot.example.com`. The page starts only when all four web variables are set. |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | (empty) | The application's OAuth2 client. |
@@ -1106,6 +1157,10 @@ doesn't pick up changes).
 | Audit, Barcodes shows no total or Still to make | Those come from the last scan's `.library-status.json`. Press **Scan for new movies** (or run your scan once). Without `BARCODE_SCAN_URL` the page counts only the barcodes made. |
 | **Scan for new movies** says it didn't finish | The message says why: `couldn't reach n8n` (check the URL from inside the container), `HTTP 404` (the workflow isn't published or the path is wrong), or no answer in 90 seconds. |
 | A right Disc Check guess was refused | A title is matched with one typo per 6 letters (none under 5) and numbers must match. If another film in the library is a closer match, the guess counts for that one instead. Add a spelling to the film's `alternateTitles` in its `.json` to accept it. |
+| A Firewall Breach raid didn't open | Is the game on (its **Setup** tab), and is a temporary channel category, raid channel or game channel set? A scheduled raid is called off if the game is off when it comes up, or if MCP was offline for over a day. |
+| The raid post isn't pinned, or team roles aren't given | Give the MCP role **Pin Messages** and **Manage Roles**, and put it above the team roles. The raid runs without either. |
+| Firewall Breach alerts don't show in a channel | The member role has to see and write in the channel, and MCP needs View Channel, Send Messages and Embed Links there. Check the channel list on the **Breakout** tab. |
+| A raid paid nothing | **Pay Cipher Shards** on its **Rewards** tab is off by default, and a raid an admin ends early never pays. |
 | A game didn't post today | Check the Days boxes on its page (Glitch Hunt, Recognizer Patrol) or the start or opening day (Energy Surge, Data Heist). |
 | `/rename` says it can't change the nickname | MCP needs Manage Nicknames and its role above the member's roles. Set an audit channel and those renames go to the admins instead. |
 | A name change request is in the audit channel | MCP couldn't change that nickname itself. Change it by hand (right-click the member, Edit Server Profile or Change Nickname), then press **Complete**. Complete says the buyer no longer has enough Cipher Shards: press **Cancel**. |

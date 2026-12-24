@@ -64,3 +64,134 @@ Who created the puzzle game Tetris?|Alexey Pajitnov|Shigeru Miyamoto|Hideo Kojim
 Which country is famous for the pastry called a croissant?|France|Italy|Spain|Greece
 What is the largest country in the world by area?|Russia|Canada|China|United States
 What do bees make?|Honey|Wax paper|Silk|Maple syrup
+Which planet has the Great Red Spot?|Jupiter|Saturn|Mars|Neptune
+Which planet spins on its side, tilted by about 98 degrees?|Uranus|Venus|Saturn|Mercury
+What is the name of the galaxy that contains our solar system?|The Milky Way|Andromeda|The Whirlpool Galaxy|The Sombrero Galaxy
+Which planet is the hottest in our solar system?|Venus|Mercury|Mars|Jupiter
+What force keeps the planets in orbit around the Sun?|Gravity|Magnetism|Friction|Static electricity
+What is the chemical symbol for sodium?|Na|So|Sd|S
+What is the chemical symbol for iron?|Fe|Ir|In|I
+Which element has the atomic number 1?|Hydrogen|Helium|Oxygen|Carbon
+Which gas makes up most of Earth's atmosphere?|Nitrogen|Oxygen|Carbon dioxide|Argon
+What is the main metal in steel?|Iron|Copper|Aluminium|Tin
+Which metal is liquid at room temperature?|Mercury|Lead|Zinc|Nickel
+What is the chemical formula for table salt?|NaCl|H2O|CO2|KOH
+What pH does pure water have at room temperature?|7|1|10|14
+What unit is electrical resistance measured in?|Ohm|Volt|Watt|Ampere
+What unit is force measured in?|Newton|Joule|Pascal|Hertz
+Which type of rock forms when lava or magma cools?|Igneous|Sedimentary|Metamorphic|Limestone
+What do you call an animal that eats only plants?|Herbivore|Carnivore|Omnivore|Insectivore
+What part of a plant cell carries out photosynthesis?|Chloroplast|Nucleus|Ribosome|Vacuole
+What carries oxygen in human blood?|Haemoglobin|Insulin|Keratin|Collagen
+What is the largest organ of the human body?|The skin|The liver|The brain|The lungs
+Where in the human body is the smallest bone?|The ear|The hand|The foot|The nose
+Which vitamin does the skin make in sunlight?|Vitamin D|Vitamin A|Vitamin C|Vitamin K
+Which organ makes insulin?|The pancreas|The liver|The kidneys|The stomach
+How many teeth does a full adult set have, wisdom teeth included?|32|28|30|36
+What is the longest bone in the human body?|The femur|The tibia|The humerus|The spine
+How many chambers does the human heart have?|4|2|3|6
+Which mammal can truly fly?|Bat|Flying squirrel|Sugar glider|Colugo
+What is a baby kangaroo called?|Joey|Cub|Kid|Calf
+What is a female fox called?|Vixen|Hen|Sow|Doe
+What is the tallest animal on Earth?|Giraffe|African elephant|Ostrich|Moose
+Which animal's black and white stripes are unique to each individual?|Zebra|Skunk|Badger|Orca
+What do pandas mostly eat?|Bamboo|Eucalyptus|Fish|Acorns
+What do koalas mostly eat?|Eucalyptus leaves|Bamboo|Grass|Insects
+Which bird lays the largest eggs?|Ostrich|Emu|Albatross|Eagle
+How many arms do most starfish have?|5|4|6|10
+Which reptile can change the colour of its skin?|Chameleon|Crocodile|Tortoise|Komodo dragon
+What are baby frogs called?|Tadpoles|Fry|Nymphs|Larks
+How many legs does an insect have?|6|8|4|10
+What is the capital of Brazil?|Brasília|Rio de Janeiro|São Paulo|Salvador
+What is the capital of Turkey?|Ankara|Istanbul|Izmir|Antalya
+What is the capital of New Zealand?|Wellington|Auckland|Christchurch|Hamilton
+What is the capital of Switzerland?|Bern|Zurich|Geneva|Basel
+What is the capital of Norway?|Oslo|Stockholm|Helsinki|Copenhagen
+What is the capital of Egypt?|Cairo|Alexandria|Giza|Luxor
+What is the capital of Morocco?|Rabat|Casablanca|Marrakesh|Fez
+Which is the smallest country in the world by area?|Vatican City|Monaco|San Marino|Liechtenstein
+Which is the largest island in the world?|Greenland|Madagascar|Borneo|New Guinea
+What is the highest mountain above sea level?|Mount Everest|K2|Kilimanjaro|Denali
+Which river runs through London?|The Thames|The Severn|The Seine|The Danube
+Which river runs through Paris?|The Seine|The Rhine|The Loire|The Thames
+Which sea lies between Europe and Africa?|The Mediterranean|The Baltic|The Caspian|The Black Sea
+Which canal links the Red Sea and the Mediterranean?|The Suez Canal|The Panama Canal|The Kiel Canal|The Corinth Canal
+Which canal links the Atlantic and Pacific oceans?|The Panama Canal|The Suez Canal|The Erie Canal|The Grand Canal
+On which continent is the Sahara?|Africa|Asia|Australia|South America
+Which country is shaped like a boot?|Italy|Greece|Portugal|Chile
+In which country is the Taj Mahal?|India|Pakistan|Iran|Nepal
+In which country are the Petra ruins?|Jordan|Egypt|Syria|Lebanon
+In which city is the Colosseum?|Rome|Athens|Naples|Istanbul
+In which country is Stonehenge?|England|Ireland|France|Norway
+In which city is the Sagrada Família?|Barcelona|Madrid|Seville|Lisbon
+In which year did the Berlin Wall fall?|1989|1979|1985|1995
+In which year did World War II end?|1945|1939|1918|1950
+In which year did humans first land on the Moon?|1969|1959|1972|1981
+Which empire was ruled by Julius Caesar's adopted heir, Augustus?|The Roman Empire|The Ottoman Empire|The Persian Empire|The Mongol Empire
+Who was the first woman to win a Nobel Prize?|Marie Curie|Ada Lovelace|Rosalind Franklin|Florence Nightingale
+Which ship carried the Pilgrims to America in 1620?|Mayflower|Santa Maria|Beagle|Endeavour
+What writing system did the ancient Egyptians carve on monuments?|Hieroglyphs|Cuneiform|Runes|Latin
+Which city was buried by Mount Vesuvius in the year 79?|Pompeii|Troy|Carthage|Sparta
+Who wrote Romeo and Juliet?|William Shakespeare|Charles Dickens|Jane Austen|John Milton
+Who wrote Frankenstein?|Mary Shelley|Bram Stoker|Edgar Allan Poe|Emily Brontë
+Who wrote The Hobbit?|J. R. R. Tolkien|C. S. Lewis|Terry Pratchett|Philip Pullman
+Who created Sherlock Holmes?|Arthur Conan Doyle|Agatha Christie|Ian Fleming|H. G. Wells
+Who painted The Starry Night?|Vincent van Gogh|Claude Monet|Paul Cézanne|Edvard Munch
+Who painted The Scream?|Edvard Munch|Gustav Klimt|Pablo Picasso|Salvador Dalí
+Who painted the ceiling of the Sistine Chapel?|Michelangelo|Raphael|Leonardo da Vinci|Donatello
+Which two colours mix to make green paint?|Blue and yellow|Red and yellow|Blue and red|Black and yellow
+What is the Japanese art of folding paper called?|Origami|Ikebana|Kabuki|Haiku
+How many lines does a haiku traditionally have?|3|4|5|14
+Which instrument did Jimi Hendrix famously play?|Guitar|Drums|Piano|Saxophone
+Which band recorded Bohemian Rhapsody?|Queen|The Who|Led Zeppelin|Genesis
+How many strings does a violin have?|4|5|6|3
+How many musicians are in a quartet?|4|3|5|8
+What does "forte" mean in sheet music?|Loud|Soft|Fast|Slow
+Which Greek hero had a weak heel?|Achilles|Odysseus|Perseus|Jason
+Which Greek creature had snakes for hair?|Medusa|The Sphinx|The Minotaur|The Hydra
+Who is the Roman god of the sea?|Neptune|Mars|Jupiter|Vulcan
+Which horse with wings appears in Greek myth?|Pegasus|Bucephalus|Sleipnir|Arion
+What is the main ingredient in tofu?|Soybeans|Chickpeas|Rice|Wheat
+Which spice comes from the crocus flower?|Saffron|Turmeric|Paprika|Cumin
+Which nut is used to make marzipan?|Almond|Walnut|Cashew|Pecan
+Which country does the dish paella come from?|Spain|Italy|Mexico|Portugal
+What is dried to make a raisin?|A grape|A plum|A date|A fig
+Which grain is used to make traditional risotto?|Rice|Barley|Oats|Couscous
+In computing, what does RAM stand for?|Random Access Memory|Rapid Action Memory|Read All Memory|Remote Access Module
+What does GPU stand for?|Graphics Processing Unit|General Processing Unit|Global Power Unit|Graphics Power Utility
+What does URL stand for?|Uniform Resource Locator|Universal Reference Link|Unified Routing Line|User Resource Location
+How many values can one bit hold?|2|8|10|1
+Which number system uses only 0 and 1?|Binary|Decimal|Hexadecimal|Octal
+Which key combination usually copies text in Windows?|Ctrl+C|Ctrl+V|Ctrl+X|Ctrl+Z
+What does a firewall do on a network?|Blocks unwanted traffic|Cools the servers|Speeds up downloads|Stores passwords
+Who is often called the first computer programmer?|Ada Lovelace|Grace Hopper|Alan Turing|Charles Babbage
+Which company made the Game Boy?|Nintendo|Sega|Atari|Sony
+What colour is Sonic the Hedgehog?|Blue|Red|Yellow|Green
+In Portal, what does GLaDOS promise as a reward?|Cake|Ice cream|A medal|Pizza
+In chess, which piece moves in an L shape?|Knight|Bishop|Rook|Pawn
+How many dots are on a standard six-sided die in total?|21|18|24|36
+How many cards are in a standard deck without jokers?|52|48|54|50
+How many points is the letter Q worth in English Scrabble?|10|8|5|4
+How many minutes is a standard football (soccer) match, without extra time?|90|80|100|60
+In which sport would you perform a slam dunk?|Basketball|Volleyball|Tennis|Hockey
+How many pins are set up in ten-pin bowling?|10|9|12|15
+How long is a marathon, to the nearest kilometre?|42|26|40|50
+How many sides does a hexagon have?|6|5|7|8
+How many degrees are in a right angle?|90|45|180|60
+What is the only even prime number?|2|4|6|8
+What is the Roman numeral for 50?|L|C|D|X
+How many zeros are in one million?|6|5|7|9
+What instrument measures air pressure?|Barometer|Thermometer|Hygrometer|Anemometer
+What is a scientist who studies weather called?|Meteorologist|Geologist|Astronomer|Botanist
+What do you call molten rock before it reaches the surface?|Magma|Lava|Basalt|Ash
+Which layer of the atmosphere do we live in?|Troposphere|Stratosphere|Mesosphere|Thermosphere
+What is the deepest known part of the ocean?|The Mariana Trench|The Puerto Rico Trench|The Java Trench|The Tonga Trench
+Who developed the theory of general relativity?|Albert Einstein|Isaac Newton|Niels Bohr|Galileo Galilei
+Who developed the first successful polio vaccine?|Jonas Salk|Louis Pasteur|Edward Jenner|Alexander Fleming
+Which language has the most native speakers?|Mandarin Chinese|English|Spanish|Hindi
+How many letters are in the English alphabet?|26|24|25|28
+What is a word that reads the same backwards called?|Palindrome|Anagram|Synonym|Acronym
+In Toy Story, what kind of toy is Buzz Lightyear?|A space ranger|A cowboy|A dinosaur|A robot dog
+Which film features a DeLorean time machine?|Back to the Future|Blade Runner|The Terminator|WarGames
+In Star Wars, what colour is Yoda's skin?|Green|Blue|Grey|Brown
+What do characters race on in Tron?|Light cycles|Hoverboards|Pod racers|Speeder bikes

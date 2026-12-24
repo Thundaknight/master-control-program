@@ -226,6 +226,15 @@ class HeistResult:
 
 
 @dataclass
+class RaidResult:
+    won: bool
+    boss: str
+    players: int
+    finisher: Optional[int] = None
+    hp_pct: int = 0                   # what the boss had left
+
+
+@dataclass
 class Stats:
     messages: int = 0
     busiest: Optional[tuple[int, int]] = None           # (channel id, messages)
@@ -240,6 +249,7 @@ class Stats:
     recognizers: list[RecognizerRound] = field(default_factory=list)
     surges: list[SurgeResult] = field(default_factory=list)
     heists: list[HeistResult] = field(default_factory=list)
+    raids: list[RaidResult] = field(default_factory=list)
     streak_paid: Optional[int] = None    # members a Cipher Streak paid; None when none was completed
     glitch_catchers: list[tuple[int, int]] = field(default_factory=list)  # (user id, glitches caught), first catch first
     watches: list[WatchCount] = field(default_factory=list)
@@ -363,6 +373,7 @@ def game_lines(stats: Stats) -> list[Line]:
         lines.append(glitch_line(stats.glitch_catchers))
     lines += [surge_line(s) for s in stats.surges]
     lines += [heist_line(h) for h in stats.heists]
+    lines += [raid_line(r) for r in stats.raids]
     if stats.streak_paid is not None:
         lines.append(Line("cipher_streak", "🔥 **Cipher Streak** complete: Decrypt the Grid was solved every day of the "
                                            f"week. **{programs(stats.streak_paid)}** got the bonus", stats.streak_paid))
@@ -451,6 +462,15 @@ def heist_line(h: HeistResult) -> Line:
     text = f"cracked the vault for **{h.payout}** Cipher Shards" if h.cracked else "tripped the alarm. No payout"
     return Line("data_heist", f"💰 Data Heist: a crew of **{h.crew}** {text}", int(h.cracked),
                 {"crew": h.crew, "cracked": h.cracked})
+
+
+def raid_line(r: RaidResult) -> Line:
+    if r.won:
+        blow = f". Finishing blow by <@{r.finisher}>" if r.finisher else ""
+        text = f"**{programs(r.players)}** brought down **{r.boss}**{blow}"
+    else:
+        text = f"**{r.boss}** held against **{programs(r.players)}** with {r.hp_pct}% of its HP left"
+    return Line("firewall_breach", f"🧱 Firewall Breach: {text}", int(r.won), {"players": r.players, "won": r.won})
 
 
 def glitch_line(catchers: list[tuple[int, int]]) -> Line:

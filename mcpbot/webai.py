@@ -117,7 +117,7 @@ async def render(bot, guild, request) -> str:
                 "words, questions and quips.</div>")
     else:
         note = ("" if first_day else '<div class="box">Nothing logged yet. Each Gemini call is counted from now on '
-                "(Decrypt words and clues, Grid Trivia, Telemetry quips, the bot status and rename checks).</div>")
+                "(Decrypt words and clues, Grid Trivia, Firewall Breach, Telemetry quips, the bot status and rename checks).</div>")
     body = (
         f'{tools(guild.id, days, start, end)}{note}'
         f'<h1>{tok(t["total_tokens"])} tokens over {n1(t["calls"])} Gemini calls, {range_text}{qtip(about)}</h1>'

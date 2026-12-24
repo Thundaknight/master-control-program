@@ -26,7 +26,8 @@ SOLVE_GAMES = ("decrypt", "diskcheck", "recognizer")
 # Shard ledger reasons (see the cogs' change_shards calls), matched by prefix, first match wins.
 EARNED = (("Decrypt the Grid", "Decrypt the Grid"), ("Disc Check", "Disc Check"),
           ("Recognizer Patrol", "Recognizer Patrol"), ("Grid Trivia", "Grid Trivia"), ("Glitch Hunt", "Glitch Hunt"),
-          ("Data Heist payout", "Data Heist"), ("Energy Surge", "Energy Surge"), ("Cipher Streak", "Cipher Streak"))
+          ("Data Heist payout", "Data Heist"), ("Energy Surge", "Energy Surge"), ("Cipher Streak", "Cipher Streak"),
+          ("Firewall Breach", "Firewall Breach"))
 SPENT = (("Data Heist stake", "Data Heist stakes"), ("Decrypt hint", "Decrypt hints"), ("rename", "Renames"),
          ("undo rename", "Rename undos"), ("mute", "Mutes"), ("shield", "Shields"), ("reward ", "Custom rewards"))
 REFUNDS = ("rename refund", "undo refund", "mute refund", "Decrypt hint refund")

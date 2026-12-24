@@ -42,9 +42,9 @@ from . import heist as heist_rules
 from . import surge as surge_rules
 from . import trivia as trivia_rules
 from . import diskcheck as disk_rules
-from . import auditlog, grid, namefilter, posttext, rankbonus, slash, thoughts, webai, webbarcodes, webbell, webevents, webstats
+from . import auditlog, grid, namefilter, posttext, rankbonus, slash, thoughts, webai, webbarcodes, webbell, webevents, webraid, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
-                     rank_role_name, render_welcome, request_channel)
+                     rank_role_name, rank_roles, render_welcome, request_channel)
 from .cogs.decrypt import results_embed, round_embed
 from .cogs.diskcheck import round_post as disk_post
 from .cogs.glitch import glitch_embed
@@ -93,7 +93,7 @@ TABS = (("dashboard", "Dashboard"), ("stats", "Overview"), ("stats_messages", "M
         ("stats_media", "Media"), ("stats_emoji", "Emoji"), ("stats_channels", "Channels"), ("stats_members", "Members"),
         ("stats_games", "Games"), ("ranks", "Ranks"), ("members", "Members"), ("activity", "Energy"),
         ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("glitch", "Glitch Hunt"), ("surge", "Energy Surge"),
-        ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("diskcheck", "Disc Check"), ("welcome", "Welcome"), ("status", "Bot status"), ("rewards", "Rewards"),
+        ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("diskcheck", "Disc Check"), ("raid", "Firewall Breach"), ("welcome", "Welcome"), ("status", "Bot status"), ("rewards", "Rewards"),
         ("commands", "Commands"), ("settings", "General"), ("audit", "Logs"), ("audit_ai", "AI Usage"), ("audit_barcodes", "Barcodes"),
         ("events_calendar", "Calendar"), ("events", "Events"), ("events_games", "Games"),
         ("events_settings", "Settings"))
@@ -102,7 +102,7 @@ NAV = (("dashboard", "Dashboard", ()),
        ("stats", "Stats", ("stats", "stats_messages", "stats_voice", "stats_media", "stats_emoji", "stats_channels",
                            "stats_members", "stats_games")),
        ("members", "Members", ()), ("games", "Games", ("game", "glitch", "surge", "heist", "recognizer", "trivia",
-                                                                     "diskcheck")),
+                                                                     "diskcheck", "raid")),
        ("events", "Events", ("events_calendar", "events", "events_games", "events_settings")),
        ("config", "Settings", ("ranks", "activity", "telemetry", "welcome", "status", "rewards", "commands", "settings")),
        ("audit", "Audit", ("audit", "audit_ai", "audit_barcodes")))
@@ -817,6 +817,7 @@ def discord_markdown(text: str, guild=None, now: Optional[datetime] = None) -> s
         part = re.sub(r"(?m)(?:^&gt; .*(?:\n|$))+", lambda m: "<blockquote>" + "<br>".join(
             line[5:] for line in m.group(0).rstrip("\n").split("\n")) + "</blockquote>", part)
         part = re.sub(r"`([^`]+)`", r"<code>\1</code>", part)
+        part = re.sub(r"~~(.+?)~~", r"<s>\1</s>", part)
         part = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", part)
         part = re.sub(r"\*(.+?)\*", r"<em>\1</em>", part)
         out.append(part.replace("\n", "<br>"))
@@ -999,9 +1000,10 @@ def sample_diskcheck(settings, now: datetime, library: int = 0):
 
 # Each game's preview, by posttext game name, and the admin page tab it lives on.
 SAMPLES = {"decrypt": sample_decrypt, "decrypt_results": sample_decrypt_results, "glitch": sample_glitch, "surge": sample_surge, "heist": sample_heist,
-           "recognizer": sample_quiz, "trivia": sample_trivia, "diskcheck": sample_diskcheck}
+           "recognizer": sample_quiz, "trivia": sample_trivia, "diskcheck": sample_diskcheck,
+           "raid": webraid.sample_signup, "raid_fight": webraid.sample_fight}
 GAME_TABS = {"decrypt": "game", "decrypt_results": "game", "glitch": "glitch", "surge": "surge", "heist": "heist", "recognizer": "recognizer",
-             "trivia": "trivia", "diskcheck": "diskcheck"}
+             "trivia": "trivia", "diskcheck": "diskcheck", "raid": "raid?view=posts", "raid_fight": "raid?view=posts"}
 
 
 # ---- settings sections: (key, label, help, kind) ------------------------------------------------
@@ -1010,6 +1012,7 @@ REWARD_VIEWS = (("shop", "Shop"), ("rename", "Rename"), ("mute", "Mute"), ("shie
                 ("gift", "Gift"), ("custom", "Custom"))
 SECTION_PAGES = {f"reward_{key}": f"rewards?view={key}" for key, _ in REWARD_VIEWS}
 SECTION_PAGES["status_fixed"] = "status"
+SECTION_PAGES.update({key: f"raid?view={view}" for key, view in webraid.SECTION_VIEWS.items()})
 SECTION_PAGES["rank_bonus"] = "ranks"
 # kinds: post (text channel MCP posts in), channel (any channel), category (a category MCP makes channels in), role, bool, int:low:high, choice:a|b, text, thresholds
 SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
@@ -1043,6 +1046,100 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("report_thresholds", "Grid status thresholds", "Activity units where IDLE, STABLE, ENERGIZED and POWER SURGE "
          "start. One unit is a message or five minutes in voice.", "thresholds"),
         ("report_member_role_id", "Member role", "Channels this role can see count as public (named in the report).", "role"),
+    ],
+    # Firewall Breach (webraid.py draws the page): one section per box.
+    "raid": [
+        ("raid_enabled", "Firewall Breach", "Run the raids on the Schedule page. Off, a scheduled raid is called off when "
+         "it comes up.", "bool"),
+        ("raid_signup_day", "Usual sign-up day", "Fills in the Schedule a raid box. It doesn't schedule anything by "
+         "itself.", "weekday"),
+        ("raid_signup_hour", "Usual sign-up hour", "Pacific, 0 to 23. 20 means 8 PM.", "int:0:23"),
+        ("raid_signup_hours", "Usual sign-up length (hours)", "The fight starts when sign-up ends.", "int:1:72"),
+        ("raid_hours", "Usual fight length (hours)", "", "int:1:336"),
+        ("raid_min_players", "Fewest players", "With fewer, sign-up is extended once by the same length, then the raid is "
+         "called off.", "int:1:100"),
+        ("raid_late_join", "Late joining", "Let members join after sign-up, until the breakout starts.", "bool"),
+        ("raid_category_id", "Temporary channel category", "Pick a category and MCP makes a firewall-breach channel there "
+         "for each raid, with the category's permissions, and deletes it when the raid ends. MCP needs Manage Channels in "
+         "the category.", "category"),
+        ("raid_channel_id", "Raid channel", "Used when no category is picked. Empty means the game channel.", "post"),
+        ("raid_announce_channel_id", "Announcement channel", "Where announcements and the After-Action Report post. Empty "
+         "means the game channel for announcements and temporary-channel raids, and the raid's own channel otherwise.",
+         "post"),
+        ("raid_announce", "Announcements", "Post before a scheduled raid, and again when sign-up opens.", "bool"),
+        ("raid_announce_hours", "Announce ahead (hours)", "How long before sign-up opens.", "int:1:168"),
+        ("raid_ping_role_id", "Announcement ping", "The role announcements ping. Empty means no ping.", "role"),
+    ],
+    "raid_roles": [
+        ("raid_scanner_role_id", "Scanner role", "Optional Discord role for Scanners during a raid.", "raidrole"),
+        ("raid_breaker_role_id", "Breaker role", "Optional Discord role for Breakers during a raid.", "raidrole"),
+        ("raid_patcher_role_id", "Patcher role", "Optional Discord role for Patchers during a raid. The breakout pings "
+         "these roles, or every player by name when none are set.", "raidrole"),
+        ("raid_role_warning", "Uneven team warning", "Ask a member to confirm before joining a crowded team, with buttons "
+         "for the teams that need people. They can still join it.", "bool"),
+        ("raid_role_gap", "Uneven gap", "A team is crowded once it has this many more players than the smallest one.",
+         "int:1:50"),
+    ],
+    "raid_boss": [
+        ("raid_boss_name", "Name", "Up to 40 characters.", "name"),
+        ("raid_base_hp", "Base HP", "", "int:1:1000000"),
+        ("raid_player_hp", "HP per player", "Added for each player who joined during sign-up.", "int:0:100000"),
+        ("raid_late_chance", "Late joiner HP chance (%)", "The chance that a member who joins after sign-up adds HP. "
+         "Members aren't told about this: the HP on the raid post just changes.", "int:0:100"),
+        ("raid_late_hp", "Late joiner HP", "How much a late joiner adds when they do, to both the current and the full "
+         "HP.", "int:0:100000"),
+        ("raid_damage", "Damage per right answer", "", "int:1:100000"),
+        ("raid_wrong_cut", "Damage lost per wrong answer (%)", "Each wrong answer takes this off the question's damage, "
+         "down to a quarter of it.", "int:0:100"),
+    ],
+    "raid_questions": [
+        ("raid_slow_minutes", "Slowest questions (minutes)", "Time between questions with an empty Capacitor.",
+         "int:1:1440"),
+        ("raid_fast_minutes", "Fastest questions (minutes)", "Time between questions with a full Capacitor.", "int:1:1440"),
+        ("raid_queue", "Queue size", "How many questions can wait behind the open one. A full queue pauses the timer.",
+         "int:1:20"),
+        ("raid_breaker_wait", "Breaker wait (seconds)", "How long a Breaker waits after a wrong answer.", "int:0:86400"),
+        ("raid_scanner_wait", "Scanner wait (seconds)", "How long a Scanner waits after a wrong cipher answer.",
+         "int:0:3600"),
+    ],
+    "raid_capacitor": [
+        ("raid_cap_start", "Starting charge (%)", "", "int:0:100"),
+        ("raid_drain_right", "Drain, right answer (%)", "", "int:0:100"),
+        ("raid_drain_scanned", "Drain, wrong after a scan (%)", "", "int:0:100"),
+        ("raid_drain_blind", "Drain, wrong without a scan (%)", "", "int:0:100"),
+        ("raid_charge_pct", "Charge per person (%)", "Added for each person who types the phrase.", "int:1:100"),
+        ("raid_charge_minutes", "Phrase lasts (minutes)", "", "int:1:1440"),
+        ("raid_charge_wait", "Wait between charges (minutes)", "From one charge starting to the next, shared by all "
+         "Patchers.", "int:0:1440"),
+    ],
+    "raid_breakout": [
+        ("raid_breakout_pct", "Starts at (% HP)", "The breakout happens once per raid, the moment the Firewall drops to "
+         "this. 0 turns it off.", "int:0:90"),
+        ("raid_breakout_minutes", "Length (minutes)", "", "int:1:720"),
+        ("raid_alert_minutes", "Time to block an alert (minutes)", "", "int:1:60"),
+        ("raid_alerts", "Alerts", "Spread at random over the breakout, never more than two at once.", "int:1:50"),
+        ("raid_heal_low", "Smaller heal (%)", "Each missed alert heals the smaller or the bigger share of full HP, at "
+         "random.", "int:0:100"),
+        ("raid_heal_high", "Bigger heal (%)", "", "int:0:100"),
+        ("raid_heal_cap", "Most healing (%)", "All missed alerts together never heal more than this.", "int:0:100"),
+        ("raid_block_wait", "Wait between blocks (seconds)", "For the member who just blocked one.", "int:0:3600"),
+        ("raid_extra_minutes", "Time to finish (minutes)", "The raid is extended if less than this is left when the "
+         "breakout ends.", "int:0:2880"),
+    ],
+    "raid_rewards": [
+        ("raid_payouts", "Pay Cipher Shards", "Off, a raid pays nothing and its posts don't mention rewards.", "bool"),
+        ("raid_pay_min", "Useful things needed", "How many useful things a member has to do for the base amount.",
+         "int:1:1000"),
+        ("raid_pay_base", "Base amount", "For everyone who did enough.", "int:0:10000"),
+        ("raid_pay_pool", "Bonus pool per player", "Added to the pool for each contributing player, then split by how much "
+         "each did in their role.", "int:0:10000"),
+        ("raid_pay_synergy", "Synergy bonus", "For every player who took part, when the teams end close to equal.",
+         "int:0:10000"),
+        ("raid_synergy_pct", "Synergy team size (%)", "How big the smallest team must be next to the largest. 30 means "
+         "teams of 6, 2 and 2 count. Only players who did something count.", "int:1:100"),
+        ("raid_pay_finisher", "Finishing blow", "For the last right answer. Never paid on a loss.", "int:0:10000"),
+        ("raid_loss_pct", "Paid on a loss (%)", "The share of the base amount, pool and Synergy bonus a lost raid pays.",
+         "int:0:100"),
     ],
     "game": [
         ("game_enabled", "Decrypt the Grid", "Post a round at each time under Round times.", "bool"),
@@ -1420,7 +1517,7 @@ def control(guild, key: str, kind: str, value) -> str:
         return select(key, any_channels(guild), value, "none")
     if kind == "category":
         return select(key, categories(guild), value, "none")
-    if kind == "role":
+    if kind in ("role", "raidrole"):
         return select(key, roles(guild), value, "none")
     if kind == "bool":
         return toggle(key, value)
@@ -1464,6 +1561,8 @@ def control(guild, key: str, kind: str, value) -> str:
                 f'{e(value or "")}</textarea>')
     if kind == "text":
         return f'<textarea name="{key}" maxlength="1800">{e(value or DEFAULT_WELCOME)}</textarea>'
+    if kind == "name":
+        return f'<input class="text" name="{key}" value="{e(str(value or ""))}" maxlength="40" required>'
     if kind == "thresholds":
         return f'<input class="text" name="{key}" value="{e(str(value or ""))}" maxlength="40">'
     if kind == "thoughts":
@@ -1476,6 +1575,17 @@ def control(guild, key: str, kind: str, value) -> str:
         return (f'<span class="row"><input type="datetime-local" name="{key}" value="{thoughts.local_input(value)}">'
                 + checkbox(f"{key}_forever", value is None, "Forever") + "</span>")
     raise ValueError(kind)
+
+
+RISKY_PERMISSIONS = ("administrator", "manage_guild", "manage_roles", "manage_channels", "manage_messages",
+                     "manage_webhooks", "manage_nicknames", "manage_threads", "manage_events", "manage_expressions",
+                     "kick_members", "ban_members", "moderate_members", "mute_members", "deafen_members", "move_members",
+                     "mention_everyone", "view_audit_log")
+
+
+def risky_role(role) -> bool:
+    perms = getattr(role, "permissions", None)
+    return any(getattr(perms, name, False) for name in RISKY_PERMISSIONS)
 
 
 def parse_value(guild, kind: str, raw: Optional[str]) -> Any:
@@ -1493,16 +1603,25 @@ def parse_value(guild, kind: str, raw: Optional[str]) -> Any:
         return rankbonus.store(rankbonus.parse(raw))
     if kind == "ranks":
         return reward_rules.store_ranks(reward_rules.parse_ranks(raw))
-    if kind in ("post", "channel", "category", "role"):
+    if kind == "name":
+        name = " ".join(raw.split())
+        if not 1 <= len(name) <= 40:
+            raise ValueError("Enter 1 to 40 characters.")
+        return name
+    if kind in ("post", "channel", "category", "role", "raidrole"):
         if not raw:
             return None
         if not raw.isdigit():
             raise ValueError("Pick from the list.")
         ident = int(raw)
-        if kind == "role":
+        if kind in ("role", "raidrole"):
             role = guild.get_role(ident)
             if role is None or role.is_default():
                 raise ValueError("That role isn't in the server.")
+            # Anyone can take a raid role by pressing Join, so it can't be one that runs the server.
+            if kind == "raidrole" and risky_role(role):
+                raise ValueError(f"{role.name} has moderator or admin permissions, and any member can get a raid role by "
+                                 "joining. Pick a role without them.")
             return ident
         channel = guild.get_channel(ident)
         if channel is None:
@@ -1633,6 +1752,7 @@ class WebApp:
             web.post("/s/{sid}/events/game", self.events_game),
             web.post("/s/{sid}/events/posttext", self.events_posttext),
             web.post("/s/{sid}/events/posttext/preview", self.events_posttext_preview),
+            web.post("/s/{sid}/raid/action", self.raid_action),
             web.post("/s/{sid}/barcodes/scan", self.barcode_scan),
         ])
         self.runner: Optional[web.AppRunner] = None
@@ -1954,7 +2074,8 @@ class WebApp:
                        ("Data Heist", "heist_enabled", "heist_channel_id", "heist"),
                        ("Recognizer Patrol", "recognizer_enabled", "recognizer_channel_id", "recognizer"),
                        ("Grid Trivia", "trivia_enabled", "trivia_channel_id", "trivia"),
-                       ("Disc Check", "diskcheck_enabled", "diskcheck_channel_id", "diskcheck"))),
+                       ("Disc Check", "diskcheck_enabled", "diskcheck_channel_id", "diskcheck"),
+                       ("Firewall Breach", "raid_enabled", "raid_channel_id", "raid"))),
             ("Rewards", (("Renames", "rename_enabled", "rename_channel_id", "rewards?view=rename"),
                          ("Mute", "mute_enabled", None, "rewards?view=mute"),
                          ("Shield", "shield_enabled", None, "rewards?view=shield"),
@@ -1970,7 +2091,7 @@ class WebApp:
                          else '<span class="muted">member list</span>' if channel_key == ""
                          else '<span class="muted">shop post</span>')
                 if channel_key in ("surge_channel_id", "heist_channel_id", "recognizer_channel_id", "trivia_channel_id",
-                                   "diskcheck_channel_id") \
+                                   "diskcheck_channel_id", "raid_channel_id") \
                         and not settings[channel_key]:
                     where = '<span class="muted">game channel</span>'
                 out.append(f'<div class="module{"" if on else " is-off"}"><span class="light{" on" if on else ""}" '
@@ -2102,6 +2223,9 @@ class WebApp:
                 lines = [f"Next round {e(disk_rules.slot_label(nxt.weekday(), nxt.strftime('%H:%M')))} Pacific."
                          if nxt else "No round times are on."]
             cards.append(card("Disc Check", "diskcheck", lines))
+
+        if settings["raid_enabled"]:
+            cards.append(card("Firewall Breach", "raid", await webraid.dash_lines(db, sid)))
 
         if not cards:
             cards.append('<p class="muted">No games are on.</p>')
@@ -3137,6 +3261,11 @@ class WebApp:
     async def events_posttext(self, request): return await webevents.save_posttext(self, request)
     async def events_posttext_preview(self, request): return await webevents.preview_posttext(self, request)
 
+    async def tab_raid(self, server, member, csrf, request) -> str:
+        return await webraid.page(self, server, csrf, request)
+
+    async def raid_action(self, request): return await webraid.action(self, request)
+
     async def tab_audit_ai(self, server, member, csrf, request) -> str:
         return await webai.render(self.bot, server, request)
 
@@ -3242,6 +3371,10 @@ class WebApp:
                     raw = "forever"
             try:
                 value = parse_value(server, kind, raw)
+                if kind == "raidrole" and value is not None and (value == current["admin_role_id"] or value in
+                                                                 (await rank_roles(self.bot, server.id)).values()):
+                    raise ValueError("That's a rank role or the MCP admin role. Any member can get a raid role by joining, "
+                                     "so pick another one.")
             except ValueError as exc:
                 problems.append(f"{label}: {exc}")
                 continue
@@ -3260,6 +3393,7 @@ class WebApp:
                                 ("recognizer_enabled", "recognizer_channel_id", "the quiz"),
                                 ("trivia_enabled", "trivia_channel_id", "the trivia"),
                                 ("diskcheck_enabled", "diskcheck_channel_id", "the rounds"),
+                                ("raid_enabled", "raid_channel_id", "the raids"),
                                 ("glitch_enabled", None, "glitches")):
             category = on.replace("_enabled", "_category_id")
             if after[on] and not (where and after[where]) and not after["game_channel_id"] \
@@ -3286,6 +3420,14 @@ class WebApp:
             problems.append("No days are picked, so Grid Trivia won't post.")
         if section == "heist" and after["heist_max_chance"] < after["heist_base_chance"]:
             problems.append("The highest chance is below the base chance, so every crack uses the highest chance.")
+        if section == "raid" and after["raid_enabled"] and after["raid_category_id"] and not after["raid_announce_channel_id"] \
+                and not after["game_channel_id"]:
+            problems.append("Pick an announcement channel (or set the game channel), or the After-Action Report has "
+                            "nowhere to go.")
+        if section == "raid_questions" and after["raid_fast_minutes"] > after["raid_slow_minutes"]:
+            problems.append("The fastest time is longer than the slowest, so they're used the other way round.")
+        if section == "raid_breakout" and after["raid_alert_minutes"] > after["raid_breakout_minutes"]:
+            problems.append("An alert takes longer than the breakout, so no alerts will post.")
         if changed:
             await self.log(server, member, f"Settings changed: {section}", details=", ".join(changed))
         msg = ("Saved: " + ", ".join(changed) + ".") if changed else "Nothing changed."
@@ -3445,7 +3587,7 @@ class WebApp:
         server, member, form = await self._post(request)
         flag, tab = form.get("flag"), form.get("tab")
         if (flag, tab) not in (("excluded_from_xp", "activity"), ("excluded_from_report", "telemetry"),
-                               ("glitch_spawn", "glitch")):
+                               ("glitch_spawn", "glitch"), ("raid_breakout", "raid?view=breakout")):
             raise web.HTTPBadRequest()
         raw = str(form.get("channel_id", ""))
         if not raw.isdigit():
@@ -3454,6 +3596,9 @@ class WebApp:
         if on and server.get_channel(cid) is None:
             raise self._back(server, tab, "That channel isn't in the server.", bad=True)
         await self.bot.db.set_channel_flag(server.id, cid, flag, on)
+        if flag == "raid_breakout":
+            await self.log(server, member, f"Raid breakout channel {'added' if on else 'removed'}", f"<#{cid}>")
+            raise self._back(server, tab, "Saved.")
         if flag == "glitch_spawn":
             await self.log(server, member, f"Glitch Hunt channel {'added' if on else 'removed'}", f"<#{cid}>")
             raise self._back(server, tab, "Saved.")

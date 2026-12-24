@@ -30,6 +30,7 @@ EXTENSIONS = (
     "mcpbot.cogs.recognizer",
     "mcpbot.cogs.trivia",
     "mcpbot.cogs.diskcheck",
+    "mcpbot.cogs.raid",
     "mcpbot.cogs.events",
     "mcpbot.cogs.rename",
     "mcpbot.cogs.rewards",

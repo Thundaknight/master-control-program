@@ -1,6 +1,6 @@
 # Master Control Program commands
 
-_Last updated: 2026-12-18_
+_Last updated: 2026-12-24_
 
 Admin commands need Discord **Administrator** or the role set with `/mcp config adminrole`. Every
 admin change is written to the audit log (and the audit channel, when one is set). Replies are private.
@@ -24,7 +24,9 @@ Events have no commands either: members press **Sign up** (or Interested on the 
 
 The games have no commands: press the buttons on their posts. **Transmit guess** for Decrypt the Grid,
 **Capture** for a Glitch Hunt glitch, **Add Ciphers** on the Data Heist vault, and the author menu on a
-Recognizer Patrol quiz, **Start trivia** on a Grid Trivia round, and **Scan disc** on a Disc Check round. Energy Surge and the Cipher Streak need nothing from members. Admins start or
+Recognizer Patrol quiz, **Start trivia** on a Grid Trivia round, and **Scan disc** on a Disc Check round. A Firewall Breach raid
+has a button per team (Scanner, Breaker, Patcher), then **Scan**, the four answers and **Charge** during the fight, and a
+button to block each breakout alert. Energy Surge and the Cipher Streak need nothing from members. Admins start or
 spawn the new games by hand from their pages under **Games** on the admin web page.
 
 The **Rewards shop** has no command either: press a button on the shop post (Rename, Undo rename, Mute,
