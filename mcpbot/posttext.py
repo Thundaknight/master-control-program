@@ -33,9 +33,11 @@ class Post:
     fields: list[tuple[str, str, bool]] = field(default_factory=list)   # (name, value, side by side)
 
 
-GAMES = ("decrypt", "decrypt_results", "glitch", "surge", "heist", "recognizer", "trivia", "diskcheck")
+GAMES = ("decrypt", "decrypt_results", "glitch", "surge", "heist", "recognizer", "trivia", "diskcheck",
+         "raid", "raid_fight")
 NAMES = {"decrypt": "Decrypt the Grid", "decrypt_results": "Decrypt the Grid results", "glitch": "Glitch Hunt", "surge": "Energy Surge", "heist": "Data Heist",
-         "recognizer": "Recognizer Patrol", "trivia": "Grid Trivia", "diskcheck": "Disc Check"}
+         "recognizer": "Recognizer Patrol", "trivia": "Grid Trivia", "diskcheck": "Disc Check",
+         "raid": "Firewall Breach sign-up", "raid_fight": "Firewall Breach fight"}
 
 
 def setting_key(game: str) -> str:
@@ -140,6 +142,36 @@ An identity disc surfaced on the Grid, holding a whole film squeezed into one st
 5. Hints post here after {hint_times}. Winners are revealed in {results}.
 ## Hints
 {hints}""",
+    "raid": """# 🧱 Firewall Breach
+**{boss}** has sealed off a sector of the Grid. Pick a role and bring it down together.
+## Pick one role
+🛰️ **Scanner:** press **Scan** on a question and solve a cipher to narrow it to two answers.
+⚔️ **Breaker:** answer the question. Every right answer damages the Firewall.
+🔋 **Patcher:** press **Charge** and rally people to type a secret phrase. A charged Capacitor brings questions faster.
+
+You keep your role for the whole raid.
+## Teams
+{teams}
+### Fight starts
+{starts}
+### Time to win
+{length}
+## Rewards for a win
+{rewards}{rank_bonus}""",
+    "raid_fight": """# 🧱 {boss}
+{state}
+## Firewall
+`{hp_bar}` **{hp}** of {max_hp} HP ({hp_pct}%)
+## Team Capacitor
+`{capacitor_bar}` **{capacitor}%**, a question every {interval}
+### Next question
+{next}
+### Waiting in the queue
+{queue}
+### Raid ends
+{ends}
+## Teams
+{teams}""",
 }
 
 RANK_BONUS_HELP = "\"times your rank multiplier (x1 to x5)\" with your lowest and highest bonus, empty when this game doesn't have the rank bonus"
@@ -239,6 +271,32 @@ VARIABLES: dict[str, tuple[tuple[str, str], ...]] = {
         ("multipliers", "what one guess counts as after each hint, like \"2 after hint 1, 3 after hint 2, ...\""),
         ("hints", "the hints posted so far, and when the next one posts"),
         ("results", "where the results post, like #announcements"),
+    ),
+    "raid": (
+        ("boss", "the Firewall's name"),
+        ("teams", "how many players each role has"),
+        ("players", "how many have joined"),
+        ("min_players", "the fewest players a raid needs"),
+        ("starts", "when the fight starts (relative time)"),
+        ("start_time", "the fight's start date and time"),
+        ("length", "how long the fight lasts, like 48 hours"),
+        ("rewards", "what a win pays, empty when payouts are off"),
+        ("rank_bonus", RANK_BONUS_HELP),
+    ),
+    "raid_fight": (
+        ("boss", "the Firewall's name"),
+        ("state", "what to do now, or the breakout warning"),
+        ("hp", "HP left"),
+        ("max_hp", "full HP"),
+        ("hp_pct", "HP left, in %"),
+        ("hp_bar", "HP left as a bar"),
+        ("capacitor", "the Capacitor's charge, in %"),
+        ("capacitor_bar", "the charge as a bar"),
+        ("interval", "how often questions arrive now, like 5 minutes"),
+        ("next", "when the next question arrives (relative time)"),
+        ("queue", "how many questions wait behind the open one"),
+        ("ends", "when the raid ends (relative time)"),
+        ("teams", "how many players each role has"),
     ),
 }
 

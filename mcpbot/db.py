@@ -20,7 +20,7 @@ from . import auditlog
 from .events import join_tags, parse_tags
 from .grid import ZONE
 
-SCHEMA_VERSION = 48
+SCHEMA_VERSION = 49
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1191,6 +1191,181 @@ _SCHEMA_V48 = """
 ALTER TABLE settings ADD COLUMN report_streams INTEGER NOT NULL DEFAULT 0;
 """
 
+# v49: Firewall Breach, the raid game. raids is one raid from its schedule to its end (status: raid.py). queued is how
+# many questions wait behind the open one, and timer_from when the last one arrived (NULL while the queue is full).
+# settled is set once an ended raid is paid and reported, so a restart in between finishes the job. raid_questions
+# holds questions written ahead ("stock") as well as asked ones; crossed is the choices ruled out, intel the two a
+# solved cipher leaves. A raid_players row with no role is someone who only typed a phrase or blocked an alert.
+# role_given is the Discord role MCP added and still has to remove. shards is NULL until the player is paid.
+_SCHEMA_V49 = """
+ALTER TABLE settings ADD COLUMN raid_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN raid_signup_day INTEGER NOT NULL DEFAULT 4;
+ALTER TABLE settings ADD COLUMN raid_signup_hour INTEGER NOT NULL DEFAULT 20;
+ALTER TABLE settings ADD COLUMN raid_signup_hours INTEGER NOT NULL DEFAULT 8;
+ALTER TABLE settings ADD COLUMN raid_hours INTEGER NOT NULL DEFAULT 48;
+ALTER TABLE settings ADD COLUMN raid_min_players INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE settings ADD COLUMN raid_late_join INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE settings ADD COLUMN raid_channel_id INTEGER;
+ALTER TABLE settings ADD COLUMN raid_category_id INTEGER;
+ALTER TABLE settings ADD COLUMN raid_announce_channel_id INTEGER;
+ALTER TABLE settings ADD COLUMN raid_announce INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN raid_announce_hours INTEGER NOT NULL DEFAULT 24;
+ALTER TABLE settings ADD COLUMN raid_ping_role_id INTEGER;
+ALTER TABLE settings ADD COLUMN raid_scanner_role_id INTEGER;
+ALTER TABLE settings ADD COLUMN raid_breaker_role_id INTEGER;
+ALTER TABLE settings ADD COLUMN raid_patcher_role_id INTEGER;
+ALTER TABLE settings ADD COLUMN raid_role_warning INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE settings ADD COLUMN raid_role_gap INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE settings ADD COLUMN raid_boss_name TEXT NOT NULL DEFAULT 'The Firewall';
+ALTER TABLE settings ADD COLUMN raid_base_hp INTEGER NOT NULL DEFAULT 2000;
+ALTER TABLE settings ADD COLUMN raid_player_hp INTEGER NOT NULL DEFAULT 200;
+ALTER TABLE settings ADD COLUMN raid_late_chance INTEGER NOT NULL DEFAULT 50;
+ALTER TABLE settings ADD COLUMN raid_late_hp INTEGER NOT NULL DEFAULT 200;
+ALTER TABLE settings ADD COLUMN raid_damage INTEGER NOT NULL DEFAULT 100;
+ALTER TABLE settings ADD COLUMN raid_wrong_cut INTEGER NOT NULL DEFAULT 25;
+ALTER TABLE settings ADD COLUMN raid_min_damage INTEGER NOT NULL DEFAULT 25;
+ALTER TABLE settings ADD COLUMN raid_scan_bonus INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN raid_picture INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE settings ADD COLUMN raid_slow_minutes INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE settings ADD COLUMN raid_fast_minutes INTEGER NOT NULL DEFAULT 5;
+ALTER TABLE settings ADD COLUMN raid_queue INTEGER NOT NULL DEFAULT 4;
+ALTER TABLE settings ADD COLUMN raid_breaker_wait INTEGER NOT NULL DEFAULT 120;
+ALTER TABLE settings ADD COLUMN raid_scanner_wait INTEGER NOT NULL DEFAULT 15;
+ALTER TABLE settings ADD COLUMN raid_cap_start INTEGER NOT NULL DEFAULT 100;
+ALTER TABLE settings ADD COLUMN raid_drain_right INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE settings ADD COLUMN raid_drain_scanned INTEGER NOT NULL DEFAULT 20;
+ALTER TABLE settings ADD COLUMN raid_drain_blind INTEGER NOT NULL DEFAULT 50;
+ALTER TABLE settings ADD COLUMN raid_charge_pct INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE settings ADD COLUMN raid_charge_minutes INTEGER NOT NULL DEFAULT 15;
+ALTER TABLE settings ADD COLUMN raid_charge_wait INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE settings ADD COLUMN raid_breakout_pct INTEGER NOT NULL DEFAULT 5;
+ALTER TABLE settings ADD COLUMN raid_breakout_minutes INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE settings ADD COLUMN raid_alert_minutes INTEGER NOT NULL DEFAULT 2;
+ALTER TABLE settings ADD COLUMN raid_alerts INTEGER NOT NULL DEFAULT 8;
+ALTER TABLE settings ADD COLUMN raid_heal_low INTEGER NOT NULL DEFAULT 5;
+ALTER TABLE settings ADD COLUMN raid_heal_high INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE settings ADD COLUMN raid_heal_cap INTEGER NOT NULL DEFAULT 25;
+ALTER TABLE settings ADD COLUMN raid_block_wait INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE settings ADD COLUMN raid_extra_minutes INTEGER NOT NULL DEFAULT 60;
+ALTER TABLE settings ADD COLUMN raid_payouts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN raid_pay_min INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE settings ADD COLUMN raid_pay_base INTEGER NOT NULL DEFAULT 15;
+ALTER TABLE settings ADD COLUMN raid_pay_pool INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE settings ADD COLUMN raid_pay_synergy INTEGER NOT NULL DEFAULT 5;
+ALTER TABLE settings ADD COLUMN raid_synergy_pct INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE settings ADD COLUMN raid_pay_finisher INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE settings ADD COLUMN raid_loss_pct INTEGER NOT NULL DEFAULT 50;
+ALTER TABLE settings ADD COLUMN post_raid TEXT;
+ALTER TABLE settings ADD COLUMN post_raid_fight TEXT;
+ALTER TABLE channel_settings ADD COLUMN raid_breakout INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE raids (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'scheduled',
+    signup_at TEXT NOT NULL,
+    signup_minutes INTEGER NOT NULL,
+    fight_minutes INTEGER NOT NULL,
+    announced INTEGER NOT NULL DEFAULT 0,
+    signup_ends TEXT,
+    extended INTEGER NOT NULL DEFAULT 0,
+    fight_at TEXT,
+    ends_at TEXT,
+    ended_at TEXT,
+    settled INTEGER NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    channel_id INTEGER,
+    message_id INTEGER,
+    temp_channel INTEGER NOT NULL DEFAULT 0,
+    hp INTEGER NOT NULL DEFAULT 0,
+    max_hp INTEGER NOT NULL DEFAULT 0,
+    capacitor INTEGER NOT NULL DEFAULT 0,
+    queued INTEGER NOT NULL DEFAULT 0,
+    timer_from TEXT,
+    phrases TEXT NOT NULL DEFAULT '[]',
+    breakout_ends TEXT,
+    breakout_posted INTEGER NOT NULL DEFAULT 0,
+    breakout_done INTEGER NOT NULL DEFAULT 0,
+    healed_pct INTEGER NOT NULL DEFAULT 0,
+    finisher_id INTEGER,
+    synergy INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX raids_by_server ON raids (server_id, status);
+
+CREATE TABLE raid_players (
+    raid_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    role TEXT,
+    joined_at TEXT,
+    late INTEGER NOT NULL DEFAULT 0,
+    role_given INTEGER,
+    answers_right INTEGER NOT NULL DEFAULT 0,
+    answers_wrong INTEGER NOT NULL DEFAULT 0,
+    damage INTEGER NOT NULL DEFAULT 0,
+    scans INTEGER NOT NULL DEFAULT 0,
+    charges INTEGER NOT NULL DEFAULT 0,
+    restored INTEGER NOT NULL DEFAULT 0,
+    typed INTEGER NOT NULL DEFAULT 0,
+    blocks INTEGER NOT NULL DEFAULT 0,
+    wait_until TEXT,
+    block_until TEXT,
+    shards INTEGER,
+    PRIMARY KEY (raid_id, user_id)
+);
+
+CREATE TABLE raid_questions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    raid_id INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'stock',
+    n INTEGER,
+    question TEXT NOT NULL,
+    cipher TEXT NOT NULL,
+    intel TEXT NOT NULL,
+    source TEXT NOT NULL,
+    opened_at TEXT,
+    message_id INTEGER,
+    crossed TEXT NOT NULL DEFAULT '',
+    scans INTEGER NOT NULL DEFAULT 0,
+    solved_by INTEGER,
+    dealt INTEGER NOT NULL DEFAULT 0,
+    shown INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX raid_questions_by_raid ON raid_questions (raid_id, status);
+CREATE TABLE raid_scans (
+    question_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    PRIMARY KEY (question_id, user_id)
+);
+
+CREATE TABLE raid_charges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    raid_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    phrase TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    ends_at TEXT NOT NULL,
+    restored INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE raid_typers (
+    charge_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    PRIMARY KEY (charge_id, user_id)
+);
+
+CREATE TABLE raid_alerts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    raid_id INTEGER NOT NULL,
+    due_at TEXT NOT NULL,
+    heal_pct INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'waiting',
+    channel_id INTEGER,
+    message_id INTEGER,
+    expires_at TEXT,
+    blocked_by INTEGER,
+    shown INTEGER NOT NULL DEFAULT 0
+);
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
@@ -1201,7 +1376,7 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36, 37: _SCHEMA_V37,
               38: _SCHEMA_V38, 39: _SCHEMA_V39, 40: _SCHEMA_V40, 41: _SCHEMA_V41, 42: _SCHEMA_V42,
               43: _SCHEMA_V43, 44: _SCHEMA_V44, 45: _SCHEMA_V45, 46: _SCHEMA_V46,
-              47: _SCHEMA_V47, 48: _SCHEMA_V48}
+              47: _SCHEMA_V47, 48: _SCHEMA_V48, 49: _SCHEMA_V49}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1389,10 +1564,69 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "diskcheck_hint_mode": "spread",
     "diskcheck_hint_times": "120,240,360,600",
     "diskcheck_hint_weights": "2,3,4,8",
+    "raid_enabled": 0,
+    "raid_signup_day": 4,
+    "raid_signup_hour": 20,
+    "raid_signup_hours": 8,
+    "raid_hours": 48,
+    "raid_min_players": 3,
+    "raid_late_join": 1,
+    "raid_channel_id": None,
+    "raid_category_id": None,
+    "raid_announce_channel_id": None,
+    "raid_announce": 0,
+    "raid_announce_hours": 24,
+    "raid_ping_role_id": None,
+    "raid_scanner_role_id": None,
+    "raid_breaker_role_id": None,
+    "raid_patcher_role_id": None,
+    "raid_role_warning": 1,
+    "raid_role_gap": 3,
+    "raid_boss_name": "The Firewall",
+    "raid_base_hp": 2000,
+    "raid_player_hp": 200,
+    "raid_late_chance": 50,
+    "raid_late_hp": 200,
+    "raid_damage": 100,
+    "raid_wrong_cut": 25,
+    "raid_min_damage": 25,
+    "raid_scan_bonus": 0,
+    "raid_picture": 1,
+    "raid_slow_minutes": 30,
+    "raid_fast_minutes": 5,
+    "raid_queue": 4,
+    "raid_breaker_wait": 120,
+    "raid_scanner_wait": 15,
+    "raid_cap_start": 100,
+    "raid_drain_right": 10,
+    "raid_drain_scanned": 20,
+    "raid_drain_blind": 50,
+    "raid_charge_pct": 10,
+    "raid_charge_minutes": 15,
+    "raid_charge_wait": 30,
+    "raid_breakout_pct": 5,
+    "raid_breakout_minutes": 30,
+    "raid_alert_minutes": 2,
+    "raid_alerts": 8,
+    "raid_heal_low": 5,
+    "raid_heal_high": 10,
+    "raid_heal_cap": 25,
+    "raid_block_wait": 30,
+    "raid_extra_minutes": 60,
+    "raid_payouts": 0,
+    "raid_pay_min": 3,
+    "raid_pay_base": 15,
+    "raid_pay_pool": 10,
+    "raid_pay_synergy": 5,
+    "raid_synergy_pct": 30,
+    "raid_pay_finisher": 10,
+    "raid_loss_pct": 50,
+    "post_raid": None,
+    "post_raid_fight": None,
 }
 SETTINGS_EDITABLE = set(SETTINGS_DEFAULTS)
 
-CHANNEL_FLAGS = ("excluded_from_xp", "excluded_from_report", "glitch_spawn")
+CHANNEL_FLAGS = ("excluded_from_xp", "excluded_from_report", "glitch_spawn", "raid_breakout")
 RANK_FIELDS = ("role_id", "min_messages", "min_xp", "min_energy", "min_wins", "weekly_upkeep")
 
 
@@ -2748,7 +2982,7 @@ class Database:
     # Each game's round table, and when one of its rounds is over (so its temporary channel can go).
     TEMP_ROUND_TABLES = {"trivia_rounds": "closed = 1", "recognizer_rounds": "closed = 1",
                          "diskcheck_rounds": "closed = 1", "word_rounds": "closed = 1", "glitches": "ended = 1",
-                         "surges": "closed = 1", "heists": "status != 'open'"}
+                         "surges": "closed = 1", "heists": "status != 'open'", "raids": "settled = 1"}
 
     async def closed_temp_rounds(self, table: str, server_id: int, limit: int = 20) -> list[aiosqlite.Row]:
         """The latest finished rounds of a game that ran in a temporary channel, to make sure each channel is gone."""
@@ -2891,6 +3125,164 @@ class Database:
     async def set_disk_payout(self, round_id: int, user_id: int, place: int, shards: int, energy: int) -> None:
         await self._run("UPDATE diskcheck_guesses SET place = ?, shards = ?, energy = ? WHERE round_id = ? AND user_id = ?",
                         (place, shards, energy, round_id, user_id))
+
+    # ---- Firewall Breach ------------------------------------------------------------------------
+    async def _update(self, table: str, row_id: int, allowed: set[str], fields: dict[str, Any], where: str = "",
+                      params: tuple = ()) -> bool:
+        """Set `fields` on one row, only while `where` still holds. True if it did, so one caller wins."""
+        bad = set(fields) - allowed
+        if bad:
+            raise ValueError(f"unknown {table} fields {bad}")
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        return await self._count(f"UPDATE {table} SET {sets} WHERE id = ?{where}",
+                                 (*fields.values(), row_id, *params)) == 1
+
+    RAID_FIELDS = {"status", "signup_at", "signup_minutes", "fight_minutes", "announced", "signup_ends", "extended",
+                   "fight_at", "ends_at", "ended_at", "settled", "note", "channel_id", "message_id", "temp_channel",
+                   "hp", "max_hp", "capacitor", "queued", "timer_from", "phrases", "breakout_ends", "breakout_posted",
+                   "breakout_done", "healed_pct", "finisher_id", "synergy"}
+
+    async def create_raid(self, server_id: int, signup_at: str, signup_minutes: int, fight_minutes: int) -> int:
+        return await self._run("INSERT INTO raids (server_id, signup_at, signup_minutes, fight_minutes) "
+                               "VALUES (?, ?, ?, ?)", (server_id, signup_at, signup_minutes, fight_minutes))
+
+    async def get_raid(self, raid_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM raids WHERE id = ?", (raid_id,))
+
+    async def scheduled_raids(self, server_id: int) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM raids WHERE server_id = ? AND status = 'scheduled' ORDER BY signup_at, id",
+                               (server_id,))
+
+    async def active_raid(self, server_id: int) -> Optional[aiosqlite.Row]:
+        """The raid that's running, or has ended and still has to be paid and reported."""
+        return await self._one("SELECT * FROM raids WHERE server_id = ? AND status != 'scheduled' AND settled = 0 "
+                               "ORDER BY id LIMIT 1", (server_id,))
+
+    async def recent_raids(self, server_id: int, limit: int = 12) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM raids WHERE server_id = ? AND status != 'scheduled' "
+                               "ORDER BY signup_at DESC, id DESC LIMIT ?", (server_id, limit))
+
+    async def raids_ended_between(self, server_id: int, start: str, end: str) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM raids WHERE server_id = ? AND status IN ('won', 'lost') "
+                               "AND ended_at >= ? AND ended_at < ? ORDER BY ended_at", (server_id, start, end))
+
+    async def update_raid(self, raid_id: int, **fields: Any) -> bool:
+        return await self._update("raids", raid_id, self.RAID_FIELDS, fields)
+
+    async def move_raid(self, raid_id: int, from_status: str, to_status: str, **fields: Any) -> bool:
+        """Move a raid to its next stage, once."""
+        return await self._update("raids", raid_id, self.RAID_FIELDS, {"status": to_status, **fields},
+                                  " AND status = ?", (from_status,))
+
+    async def raid_player(self, raid_id: int, user_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM raid_players WHERE raid_id = ? AND user_id = ?", (raid_id, user_id))
+
+    async def raid_players(self, raid_id: int) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM raid_players WHERE raid_id = ? ORDER BY user_id", (raid_id,))
+
+    async def raid_teams(self, raid_id: int) -> dict[str, int]:
+        rows = await self._all("SELECT role, COUNT(*) AS n FROM raid_players WHERE raid_id = ? AND role IS NOT NULL "
+                               "GROUP BY role", (raid_id,))
+        return {r["role"]: r["n"] for r in rows}
+
+    async def join_raid(self, raid_id: int, user_id: int, role: str, at: str, late: bool) -> bool:
+        """Give a member their role for the raid. False if they already have one."""
+        return await self._count(
+            "INSERT INTO raid_players (raid_id, user_id, role, joined_at, late) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT(raid_id, user_id) DO UPDATE SET role = excluded.role, joined_at = excluded.joined_at, "
+            "late = excluded.late WHERE role IS NULL", (raid_id, user_id, role, at, int(late))) == 1
+
+    async def add_raid_score(self, raid_id: int, user_id: int, **amounts: int) -> None:
+        bad = set(amounts) - {"answers_right", "answers_wrong", "damage", "scans", "charges", "restored", "typed", "blocks"}
+        if bad:
+            raise ValueError(f"unknown raid scores {bad}")
+        await self._run("INSERT INTO raid_players (raid_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                        (raid_id, user_id))
+        await self._run(f"UPDATE raid_players SET {', '.join(f'{k} = {k} + ?' for k in amounts)} "
+                        "WHERE raid_id = ? AND user_id = ?", (*amounts.values(), raid_id, user_id))
+
+    async def set_raid_player(self, raid_id: int, user_id: int, **fields: Any) -> None:
+        bad = set(fields) - {"wait_until", "block_until", "role_given"}
+        if bad:
+            raise ValueError(f"unknown raid player fields {bad}")
+        await self._run(f"UPDATE raid_players SET {', '.join(f'{k} = ?' for k in fields)} "
+                        "WHERE raid_id = ? AND user_id = ?", (*fields.values(), raid_id, user_id))
+
+    async def claim_raid_pay(self, raid_id: int, user_id: int, shards: int) -> bool:
+        """Record what a player is paid, once. True if this call did it."""
+        return await self._count("UPDATE raid_players SET shards = ? WHERE raid_id = ? AND user_id = ? "
+                                 "AND shards IS NULL", (shards, raid_id, user_id)) == 1
+
+    async def raid_roles_to_remove(self, server_id: int) -> list[aiosqlite.Row]:
+        """Discord roles MCP gave for raids that are over."""
+        return await self._all("SELECT p.* FROM raid_players p JOIN raids r ON r.id = p.raid_id WHERE r.server_id = ? "
+                               "AND r.status IN ('won', 'lost', 'cancelled') AND p.role_given IS NOT NULL", (server_id,))
+
+    async def add_raid_question(self, raid_id: int, question: str, cipher: str, intel: str, source: str) -> int:
+        return await self._run("INSERT INTO raid_questions (raid_id, question, cipher, intel, source) "
+                               "VALUES (?, ?, ?, ?, ?)", (raid_id, question, cipher, intel, source))
+
+    async def get_raid_question(self, question_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM raid_questions WHERE id = ?", (question_id,))
+
+    async def raid_questions(self, raid_id: int, status: str) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM raid_questions WHERE raid_id = ? AND status = ? ORDER BY id",
+                               (raid_id, status))
+
+    async def recent_raid_questions(self, server_id: int, limit: int = 300) -> list[aiosqlite.Row]:
+        return await self._all("SELECT q.question, q.cipher FROM raid_questions q JOIN raids r ON r.id = q.raid_id "
+                               "WHERE r.server_id = ? ORDER BY q.id DESC LIMIT ?", (server_id, limit))
+
+    async def open_raid_question(self, raid_id: int, question_id: int, at: str) -> None:
+        await self._run("UPDATE raid_questions SET status = 'open', opened_at = ?, n = (SELECT COUNT(*) + 1 FROM "
+                        "raid_questions WHERE raid_id = ? AND status != 'stock') WHERE id = ?", (at, raid_id, question_id))
+
+    async def update_raid_question(self, question_id: int, **fields: Any) -> bool:
+        return await self._update("raid_questions", question_id,
+                                  {"status", "message_id", "crossed", "scans", "solved_by", "dealt", "shown"}, fields)
+
+    async def add_raid_scan(self, question_id: int, user_id: int) -> bool:
+        return await self._count("INSERT INTO raid_scans (question_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                                 (question_id, user_id)) == 1
+
+    async def has_raid_scan(self, question_id: int, user_id: int) -> bool:
+        return await self._one("SELECT 1 FROM raid_scans WHERE question_id = ? AND user_id = ?",
+                               (question_id, user_id)) is not None
+
+    async def add_raid_charge(self, raid_id: int, user_id: int, phrase: str, started_at: str, ends_at: str) -> int:
+        return await self._run("INSERT INTO raid_charges (raid_id, user_id, phrase, started_at, ends_at) "
+                               "VALUES (?, ?, ?, ?, ?)", (raid_id, user_id, phrase, started_at, ends_at))
+
+    async def raid_charges(self, raid_id: int) -> list[aiosqlite.Row]:
+        """The raid's charges, newest first."""
+        return await self._all("SELECT * FROM raid_charges WHERE raid_id = ? ORDER BY id DESC", (raid_id,))
+
+    async def add_raid_typer(self, charge_id: int, user_id: int, restored: int) -> bool:
+        """Count a member's phrase towards a charge. False if they already typed this one."""
+        if await self._count("INSERT INTO raid_typers (charge_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                             (charge_id, user_id)) != 1:
+            return False
+        await self._run("UPDATE raid_charges SET restored = restored + ? WHERE id = ?", (restored, charge_id))
+        return True
+
+    async def add_raid_alert(self, raid_id: int, due_at: str, heal_pct: int) -> int:
+        return await self._run("INSERT INTO raid_alerts (raid_id, due_at, heal_pct) VALUES (?, ?, ?)",
+                               (raid_id, due_at, heal_pct))
+
+    async def get_raid_alert(self, alert_id: int) -> Optional[aiosqlite.Row]:
+        return await self._one("SELECT * FROM raid_alerts WHERE id = ?", (alert_id,))
+
+    async def raid_alerts(self, raid_id: int) -> list[aiosqlite.Row]:
+        return await self._all("SELECT * FROM raid_alerts WHERE raid_id = ? ORDER BY due_at, id", (raid_id,))
+
+    async def update_raid_alert(self, alert_id: int, **fields: Any) -> bool:
+        return await self._update("raid_alerts", alert_id, self.ALERT_FIELDS, fields)
+
+    ALERT_FIELDS = {"status", "channel_id", "message_id", "expires_at", "blocked_by", "shown"}
+
+    async def move_raid_alert(self, alert_id: int, from_status: str, to_status: str, **fields: Any) -> bool:
+        return await self._update("raid_alerts", alert_id, self.ALERT_FIELDS, {"status": to_status, **fields},
+                                  " AND status = ?", (from_status,))
 
     # ---- Cipher Streak --------------------------------------------------------------------------
     async def solved_days(self, server_id: int, first_day: str, last_day: str, needs: str = "any") -> set[str]:

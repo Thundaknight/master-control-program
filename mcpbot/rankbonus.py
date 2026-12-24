@@ -23,6 +23,7 @@ GAMES: tuple[tuple[str, str, str], ...] = (
     ("glitch", "Glitch Hunt", "The captured glitch's Cipher Shards."),
     ("surge", "Energy Surge", "Each active member's payout, with any overcharge."),
     ("streak", "Cipher Streak", "The payout for a full week of solved Decrypt rounds."),
+    ("raid", "Firewall Breach", "Everything a player earns from a raid, after a loss is cut."),
 )
 NAMES = {key: name for key, name, _ in GAMES}
 

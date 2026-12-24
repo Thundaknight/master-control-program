@@ -17,7 +17,8 @@ admin web page so most settings can be changed without typing commands.
 - **Daily Telemetry Report.** Yesterday's messages, voice time, new members, rank changes, busiest
   channel and game results, with a "Grid status" level and an optional AI-written opener.
 - **Games that pay Cipher Shards.** Decrypt the Grid (a daily word puzzle with timed hints), Glitch Hunt,
-  Energy Surge, Data Heist, Recognizer Patrol, Grid Trivia and the Cipher Streak. Members play with
+  Energy Surge, Data Heist, Recognizer Patrol, Grid Trivia, Disc Check, the Cipher Streak and Firewall
+  Breach, a weekend raid where three teams bring down one boss together. Members play with
   buttons on the bot's posts, not commands.
 - **Rewards shop.** Members spend Cipher Shards to rename another member for a week, undo a rename,
   server mute someone in voice, buy a shield, buy a puzzle hint, gift shards, or buy custom rewards
@@ -45,7 +46,8 @@ admin web page so most settings can be changed without typing commands.
    Intent**.
 3. Invite the bot with the `bot` and `applications.commands` scopes and these permissions: Manage Roles,
    Manage Nicknames, Mute Members, View Channels, Send Messages, Embed Links and Read Message History.
-   Add Manage Channels on a category if you want games to run in temporary channels there.
+   Add Manage Channels on a category if you want games to run in temporary channels there, and Pin
+   Messages and Attach Files for the Firewall Breach raid post.
 4. In **Server Settings > Roles**, drag the bot's role above every role it will hand out.
 
 ### 2. Configure
@@ -63,7 +65,7 @@ Edit `.env`. Only `DISCORD_TOKEN` is required.
 | `DISCORD_TOKEN` | (required) | The bot token. |
 | `DB_PATH` | `/data/mcp.db` | Where the SQLite database is kept. |
 | `LOG_LEVEL` | `INFO` | Logging detail. |
-| `GEMINI_API_KEY` | (empty) | Optional. Report quips, puzzle clues, a real word check on puzzle guesses, trivia questions, a second check on renames and the bot's daily status. Built-in text is used without it. |
+| `GEMINI_API_KEY` | (empty) | Optional. Report quips, puzzle clues, a real word check on puzzle guesses, trivia and raid questions, a second check on renames and the bot's daily status. Built-in text is used without it. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model. |
 | `WEB_BASE_URL` | (empty) | Public address of the admin page, such as `https://bot.example.com`. |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | (empty) | From the application's **OAuth2** page. |

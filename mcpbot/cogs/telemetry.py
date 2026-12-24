@@ -18,10 +18,10 @@ from typing import Optional
 import discord
 from discord.ext import commands, tasks
 
-from .. import grid, surge, trivia
+from .. import grid, raid, surge, trivia
 from ..common import NO_PINGS, rank_role_name
 from ..telemetry import (
-    DecryptRound, DiscRound, HeistResult, RecognizerRound, Stats, SurgeResult, TriviaRound, WatchCount, build_embed,
+    DecryptRound, DiscRound, HeistResult, RaidResult, RecognizerRound, Stats, SurgeResult, TriviaRound, WatchCount, build_embed,
     build_lines, builtin_quips, gemini_quips, merge_quips, report_window, REPORT_HOUR, thresholds_of, utc_iso,
 )
 from .surge import days_of, goals_of
@@ -268,6 +268,11 @@ async def add_games(bot, guild, stats: Stats, start: datetime, end: datetime) ->
     for r in await db.heists_resolved_between(guild.id, s_iso, e_iso):
         stats.heists.append(HeistResult(r["status"] == "cracked", len(await db.heist_stakes(r["id"])),
                                         r["payout_total"] or 0))
+    raids = await db.raids_ended_between(guild.id, s_iso, e_iso)
+    boss = (await db.get_settings(guild.id))["raid_boss_name"] if raids else ""
+    for r in raids:
+        stats.raids.append(RaidResult(r["status"] == "won", boss, sum((await db.raid_teams(r["id"])).values()),
+                                      r["finisher_id"], raid.percent(r["hp"], r["max_hp"])))
     streak = await db.streak_paid_between(guild.id, s_iso, e_iso)
     stats.streak_paid = streak["paid_count"] if streak else None
 
