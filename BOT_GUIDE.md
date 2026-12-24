@@ -8,12 +8,13 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
-- **2026-12-24, test bot:** a second copy of the bot can now run beside the live one, for trying changes on a test
-  server first. In `.env`, `MCP_NAME` names the container and its data folder, `HOST_PORT` is its port on the host,
-  `DATA_DIR` moves the data folder, and `INSTANCE_LABEL` shows a badge on the admin page and in the browser tab. An
-  existing install needs no change: the defaults are the old fixed values. The host port now also follows
-  `WEB_PORT` inside the container. The setup commands no longer use `-p`, because the project name comes from
-  `.env`. See [Test bot](#test-bot). No schema change.
+- **2026-12-24, test bot:** a second copy of the bot can now run for trying changes on a test server first, on
+  another computer or beside the live one. In `.env`, `MCP_NAME` names the container and its data folder,
+  `HOST_PORT` is its port on the host, `DATA_DIR` moves the data folder, and `INSTANCE_LABEL` shows a badge on the
+  admin page and in the browser tab. An existing install needs no change: the defaults are the old fixed values. The
+  data folder also works on hosts with SELinux, such as Fedora. The host port now also follows `WEB_PORT` inside
+  the container. The setup commands no longer use `-p`, because the project name comes from `.env`. See
+  [Test bot](#test-bot). No schema change.
 - **2026-12-24, Firewall Breach:** a new raid game, off by default (Games, Firewall Breach). The server fights one
   Firewall with a shared HP bar over a weekend, in three teams: Scanners, Breakers and Patchers. Schedule a raid or
   open sign-up at once from the page; see [Firewall Breach](#firewall-breach) for the rules. **Pay Cipher Shards** is
@@ -1119,16 +1120,19 @@ doesn't pick up changes).
 ### Test bot
 
 A second copy of the bot, with its own Discord application, on a small test server. New work runs there first, from
-the `dev` branch, and reaches the live bot when it's merged to `main`.
+the `dev` branch, and reaches the live bot when it's merged to `main`. The steps below run it on another computer,
+such as a laptop, that is only on while you test. It needs Git and Docker with the Compose plugin, but no domain or
+reverse proxy.
 
 1. **Discord:** make a private server for testing. In the developer portal create a second application, set it up as
    in [Discord developer portal](#discord-developer-portal), and invite it to the test server only. Never give
-   two running copies the same token: both would answer everything.
-2. **Code:** clone the repository into a second folder, on the `dev` branch:
+   two running copies the same token: both would answer everything. Under **OAuth2 → Redirects** add
+   `http://localhost:8095/callback`.
+2. **Code:** clone the `dev` branch:
 
    ```
-   git clone -b dev https://github.com/Thundaknight/master-control-program master-control-program-test
-   cd master-control-program-test
+   git clone -b dev https://github.com/Thundaknight/master-control-program mcp-test
+   cd mcp-test
    cp .env.example .env
    ```
 
@@ -1136,24 +1140,31 @@ the `dev` branch, and reaches the live bot when it's merged to `main`.
 
    ```
    DISCORD_TOKEN=<the test bot's token>
-   MCP_NAME=mcp-test
-   HOST_PORT=8096
-   INSTANCE_LABEL=TEST
-   WEB_BASE_URL=https://test-bot.example.com
    DISCORD_CLIENT_ID=<the test application's>
    DISCORD_CLIENT_SECRET=<the test application's>
+   WEB_BASE_URL=http://localhost:8095
    WEB_SESSION_SECRET=<a new random value>
+   MCP_NAME=mcp-test
+   DATA_DIR=./data
+   INSTANCE_LABEL=TEST
    ```
 
    Leave `BARCODE_SCAN_URL` empty, or the test page's Scan button starts the real job.
-4. **Web page:** add `https://test-bot.example.com/callback` as a redirect on the test application, and point the
-   reverse proxy for that address at port 8096.
-5. **Start it:** `docker compose up -d --build`. Don't add `-p`: a project name given there replaces `MCP_NAME`, and
-   the live bot's name would replace the live container with the test one.
+4. **Start it:** `docker compose up -d --build`, then open `http://localhost:8095` on that computer.
 
-It starts with an empty database in `/mnt/user/appdata/mcp-test`. To update it, `git pull` and the same command. If
-the test database gets into a bad state, stop the container, delete `mcp.db` and its `-wal` and `-shm` files in that
-folder, and start again.
+| To | Run in the `mcp-test` folder |
+| --- | --- |
+| Update to the newest `dev` | `git pull`, then `docker compose up -d --build` |
+| Watch the log | `docker compose logs -f` |
+| Turn it off | `docker compose down` (it stays off until the next `up`, and keeps its database) |
+| Start again with an empty database | `docker compose down`, then delete the `data` folder (Docker creates it, so on Linux this needs `sudo`) |
+
+The admin page's login only works at the address in `WEB_BASE_URL`. To open it from another device, use the
+computer's own address there and in the redirect, such as `http://192.168.1.50:8095`.
+
+**On the same machine as the live bot:** use another folder, and also set `HOST_PORT=8096` with the matching address
+and redirect. Don't start it with `-p`: a project name given there replaces `MCP_NAME`, and the live bot's name would
+replace the live container with the test one.
 
 ## Environment variables
 
