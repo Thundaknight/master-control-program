@@ -601,3 +601,11 @@ def test_bell_counts_requests_waiting_for_an_admin():
         await client.close()
         await bot.db.close()
     run(go())
+
+
+def test_instance_label_marks_a_second_copy(monkeypatch):
+    monkeypatch.delenv("INSTANCE_LABEL", raising=False)
+    assert '<i class="inst">' not in w.page("Hi", "").text
+    monkeypatch.setenv("INSTANCE_LABEL", "<TEST>")
+    text = w.page("Hi", "").text
+    assert '<i class="inst">&lt;TEST&gt;</i>' in text and "<title>[&lt;TEST&gt;] Hi" in text

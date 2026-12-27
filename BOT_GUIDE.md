@@ -8,6 +8,13 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-24, test bot:** a second copy of the bot can now run for trying changes on a test server first, on
+  another computer or beside the live one. In `.env`, `MCP_NAME` names the container and its data folder,
+  `HOST_PORT` is its port on the host, `DATA_DIR` moves the data folder, and `INSTANCE_LABEL` shows a badge on the
+  admin page and in the browser tab. An existing install needs no change: the defaults are the old fixed values. The
+  data folder also works on hosts with SELinux, such as Fedora. The host port now also follows `WEB_PORT` inside
+  the container. The setup commands no longer use `-p`, because the project name comes from `.env`. See
+  [Test bot](#test-bot). No schema change.
 - **2026-12-24, Firewall Breach:** a new raid game, off by default (Games, Firewall Breach). The server fights one
   Firewall with a shared HP bar over a weekend, in three teams: Scanners, Breakers and Patchers. Schedule a raid or
   open sign-up at once from the page; see [Firewall Breach](#firewall-breach) for the rules. **Pay Cipher Shards** is
@@ -1092,12 +1099,12 @@ click a name) also shows their game rounds, guesses, wins and most played game.
 git clone https://github.com/Thundaknight/master-control-program
 cd master-control-program
 cp .env.example .env      # paste DISCORD_TOKEN
-docker compose -p master-control-program up -d --build
+docker compose up -d --build
 ```
 
-The database is `mcp.db` in the folder mounted at `/data` (set under `volumes` in
-`docker-compose.yml`; the default path suits Unraid's appdata share, so change it on other hosts). Back
-it up nightly. To update: `git pull` then the same `docker compose ... up -d --build` (a plain `restart`
+The database is `mcp.db` in the folder mounted at `/data` (`DATA_DIR` in `.env`; the
+default path suits Unraid's appdata share, so set it on other hosts). Back it up nightly. To update: `git pull`
+then the same `docker compose up -d --build` (a plain `restart`
 doesn't pick up changes).
 
 ### In Discord, once
@@ -1110,6 +1117,55 @@ doesn't pick up changes).
 4. Run `/mcp sync` once. It keeps existing rank roles, gives Rank 1 to everyone else, and moves members
    with 5+ past messages to Rank 2.
 
+### Test bot
+
+A second copy of the bot, with its own Discord application, on a small test server. New work runs there first, from
+the `dev` branch, and reaches the live bot when it's merged to `main`. The steps below run it on another computer,
+such as a laptop, that is only on while you test. It needs Git and Docker with the Compose plugin, but no domain or
+reverse proxy.
+
+1. **Discord:** make a private server for testing. In the developer portal create a second application, set it up as
+   in [Discord developer portal](#discord-developer-portal), and invite it to the test server only. Never give
+   two running copies the same token: both would answer everything. Under **OAuth2 → Redirects** add
+   `http://localhost:8095/callback`.
+2. **Code:** clone the `dev` branch:
+
+   ```
+   git clone -b dev https://github.com/Thundaknight/master-control-program mcp-test
+   cd mcp-test
+   cp .env.example .env
+   ```
+
+3. **`.env`:** fill in the test application's values, never the live bot's:
+
+   ```
+   DISCORD_TOKEN=<the test bot's token>
+   DISCORD_CLIENT_ID=<the test application's>
+   DISCORD_CLIENT_SECRET=<the test application's>
+   WEB_BASE_URL=http://localhost:8095
+   WEB_SESSION_SECRET=<a new random value>
+   MCP_NAME=mcp-test
+   DATA_DIR=./data
+   INSTANCE_LABEL=TEST
+   ```
+
+   Leave `BARCODE_SCAN_URL` empty, or the test page's Scan button starts the real job.
+4. **Start it:** `docker compose up -d --build`, then open `http://localhost:8095` on that computer.
+
+| To | Run in the `mcp-test` folder |
+| --- | --- |
+| Update to the newest `dev` | `git pull`, then `docker compose up -d --build` |
+| Watch the log | `docker compose logs -f` |
+| Turn it off | `docker compose down` (it stays off until the next `up`, and keeps its database) |
+| Start again with an empty database | `docker compose down`, then delete the `data` folder (Docker creates it, so on Linux this needs `sudo`) |
+
+The admin page's login only works at the address in `WEB_BASE_URL`. To open it from another device, use the
+computer's own address there and in the redirect, such as `http://192.168.1.50:8095`.
+
+**On the same machine as the live bot:** use another folder, and also set `HOST_PORT=8096` with the matching address
+and redirect. Don't start it with `-p`: a project name given there replaces `MCP_NAME`, and the live bot's name would
+replace the live container with the test one.
+
 ## Environment variables
 
 | Variable | Default | Purpose |
@@ -1119,6 +1175,10 @@ doesn't pick up changes).
 | `BARCODE_DIR` | `barcodes` beside the database | Disc Check's film barcode library (`Title (Year) [tmdb-ID].png` plus `.json` per film). |
 | `BARCODE_SCAN_URL` | (empty) | Optional. A webhook that scans for new films and queues them (see Disc Check). Set it to show **Scan for new movies** on Audit, Barcodes. Treat it as a secret if the webhook has no other check. |
 | `LOG_LEVEL` | `INFO` | Logging detail. |
+| `MCP_NAME` | `master-control-program` | Docker Compose: the container's name, and its data folder's. A second copy needs its own. |
+| `HOST_PORT` | `8095` | Docker Compose: the admin page's port on the host. |
+| `DATA_DIR` | `/mnt/user/appdata/<MCP_NAME>` | Docker Compose: the host folder mounted at `/data`. |
+| `INSTANCE_LABEL` | (empty) | A badge on the admin page and browser tab, such as `TEST` (16 characters at most). |
 | `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, the daily Decrypt word and clue, the real word check on Decrypt guesses, clues for list words without one, the rename check, Grid Trivia questions, Firewall Breach questions, ciphers and phrases, the daily status thought. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model. Token use per call shows under Audit, AI Usage. |
 | `WEB_BASE_URL` | (empty) | The admin page's public address, such as `https://bot.example.com`. The page starts only when all four web variables are set. |
