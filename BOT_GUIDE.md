@@ -8,6 +8,12 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-27, light cycles (first playable version):** a browser game at `/lightcycle` on the admin page's address,
+  off unless `LIGHTCYCLE_ENABLED` is set. Members in the same voice channel share an arena; others can watch. On a
+  test bot, `LIGHTCYCLE_TEST_MODE` plays it without login or voice, against bots or a second player on the same
+  keyboard. Riders needed, the grace period after leaving voice, the speed and the countdown are settings in `.env`. A
+  member who logs in to play is returned to the game and isn't logged as a refused admin log in. It pays nothing and
+  posts nothing in Discord yet. See [Light cycles](#light-cycles). No schema change.
 - **2026-12-24, test bot:** a second copy of the bot can now run for trying changes on a test server first, on
   another computer or beside the live one. In `.env`, `MCP_NAME` names the container and its data folder,
   `HOST_PORT` is its port on the host, `DATA_DIR` moves the data folder, and `INSTANCE_LABEL` shows a badge on the
@@ -936,6 +942,29 @@ Gemini writes the questions, ciphers and phrases ahead of time, and gets only re
 about members. The built-in lists fill in without it. If MCP is offline when a breakout alert is due, nobody could have
 seen it, so it doesn't heal.
 
+### Light cycles
+
+A browser game at `WEB_BASE_URL/lightcycle`, off by default. Every bike leaves a wall; hit a wall, the edge or
+another bike and you're out, and your own wall goes with you. The last bike riding wins, and two that hit each other
+at the end draw. The bot decides every crash: browsers only send turns.
+
+- **Turn it on:** `LIGHTCYCLE_ENABLED=1` in `.env`, then `docker compose up -d`.
+- **Who can ride:** members of the server, logged in with Discord, in a voice channel with enough people
+  (`LIGHTCYCLE_MIN_RIDERS`, 2). Bots don't count, and neither do stages or the AFK channel. Everyone in one voice
+  channel shares one arena, up to 8 riders.
+- **Starting:** when enough riders press **Ready**, a countdown runs (`LIGHTCYCLE_START_SECONDS`, 5) so others can join.
+- **Leaving voice** mid-round gives `LIGHTCYCLE_GRACE_SECONDS` (15) to come back, then the bike is out.
+- **Watching:** members not in voice can watch an arena if they can see its channel in Discord.
+- **Controls:** arrow keys or W A S D, or swipe on a phone. Space is **Ready**.
+
+It runs inside the bot, so a restart ends any round. Wins are kept only while the page is open. Behind a reverse proxy,
+turn on WebSocket support for this address.
+
+**Test mode:** `LIGHTCYCLE_TEST_MODE=1` also turns the game on and lets anyone who can open the page ride with no login
+or voice. Pick 0 to 7 bots, add a second player on the same keyboard (W A S D and arrow keys), or open more tabs. The
+bot ignores it unless `WEB_BASE_URL` is `localhost` or a private network address. `/lightcycle?voice=1` plays by the
+real rules on the same bot.
+
 ## Renames
 
 - `/rename @member name` costs 25 Cipher Shards and lasts 7 days, or until someone else renames that
@@ -1159,6 +1188,9 @@ reverse proxy.
 | Turn it off | `docker compose down` (it stays off until the next `up`, and keeps its database) |
 | Start again with an empty database | `docker compose down`, then delete the `data` folder (Docker creates it, so on Linux this needs `sudo`) |
 
+To try [Light cycles](#light-cycles) there, add `LIGHTCYCLE_TEST_MODE=1` to `.env`, run `docker compose up -d --build` and
+open `http://localhost:8095/lightcycle`.
+
 The admin page's login only works at the address in `WEB_BASE_URL`. To open it from another device, use the
 computer's own address there and in the redirect, such as `http://192.168.1.50:8095`.
 
@@ -1185,6 +1217,12 @@ replace the live container with the test one.
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | (empty) | The application's OAuth2 client. |
 | `WEB_SESSION_SECRET` | (empty) | 32+ random characters that sign login cookies. |
 | `WEB_PORT` | `8095` | Port inside the container (the compose file maps it). |
+| `LIGHTCYCLE_ENABLED` | (empty) | `1` turns on the light cycle game at `/lightcycle`. It needs the admin web page. |
+| `LIGHTCYCLE_TEST_MODE` | (empty) | `1` lets anyone who can open the page play without login or voice. Test bots only; ignored unless `WEB_BASE_URL` is a local address. |
+| `LIGHTCYCLE_MIN_RIDERS` | `2` | People needed in the voice channel, and ready, for a round (2 to 8). |
+| `LIGHTCYCLE_GRACE_SECONDS` | `15` | Time to come back after leaving voice in a round (0 to 120). |
+| `LIGHTCYCLE_SPEED` | `14` | Bike speed in cells per second (5 to 30); the grid is 100 by 64. |
+| `LIGHTCYCLE_START_SECONDS` | `5` | Countdown once enough riders are ready (0 to 60). Test mode skips it. |
 
 ## Troubleshooting
 
@@ -1215,6 +1253,9 @@ replace the live container with the test one.
 | Recognizer Patrol says no message was found | It needs channels the member role can see with messages at least 30 days old, and MCP needs Read Message History there. Lower the age on its page if the server is new. |
 | A Data Heist vault didn't open | A vault opens only on its opening day, from the opening hour to the end of that day (Monday from 9 AM by default). If you turn it on later in the week, the first vault opens on the next opening day, or press **Open this week's vault now** on the Data Heist page to open one now. Only one vault is open at a time. |
 | A temporary game channel isn't made, and the round posts in the usual channel | MCP needs View Channel and Manage Channels on the category. Check the log for `couldn't make a channel`. |
+| `/lightcycle` says 404 | `LIGHTCYCLE_ENABLED` (or `LIGHTCYCLE_TEST_MODE` on a test bot) isn't set, or the container wasn't recreated after the change: `docker compose up -d`. |
+| `/lightcycle` asks for a login in test mode | The log says `LIGHTCYCLE_TEST_MODE ignored` when `WEB_BASE_URL` isn't `localhost` or a private address. |
+| Light cycles says it can't reach the bot | Open it at the same address as `WEB_BASE_URL`, and turn on WebSocket support in the reverse proxy. A login lasts 7 days; reload to log in again. |
 | A temporary game channel is left behind | MCP deletes it when the round closes. If it was offline at that moment, it closes the round and deletes the channel when it's back. A channel MCP couldn't delete (missing Manage Channels) has to be deleted by hand. |
 | Disc Check says the barcode library is empty | Its page shows how many films MCP found. Each film needs both its `.png` and its `.json` in the folder (`/data/barcodes`, or `BARCODE_DIR`), and the `.json` needs `title` and `tmdbId`. |
 | Audit, Barcodes shows no total or Still to make | Those come from the last scan's `.library-status.json`. Press **Scan for new movies** (or run your scan once). Without `BARCODE_SCAN_URL` the page counts only the barcodes made. |

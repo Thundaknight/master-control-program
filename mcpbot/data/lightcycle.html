@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Light cycles · Master Control Program</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Manrope:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/lightcycle/app.css">
+</head>
+<body>
+<header>
+  <img src="/logo.png" width="36" height="36" alt="">
+  <h1>Light cycles</h1>
+  <p id="where"></p>
+</header>
+<main>
+  <div id="stage">
+    <canvas id="grid" aria-label="The light cycle grid"></canvas>
+    <div id="banner" role="status" aria-live="polite"></div>
+  </div>
+  <aside>
+    <button id="ready" type="button" disabled>Ready</button>
+    <p id="note" role="status"></p>
+
+    <section id="practice" hidden>
+      <h2>Test mode</h2>
+      <label class="row">Bots <select id="bots"></select></label>
+      <label class="row">Second player on this keyboard <input type="checkbox" id="second"></label>
+      <p class="small">No login or voice check here. Open this page in another tab to add a rider.
+        <a href="/lightcycle?voice=1">Try it with Discord login and voice</a></p>
+    </section>
+
+    <section id="watching" hidden>
+      <h2>Watch</h2>
+      <div id="arenas"></div>
+    </section>
+
+    <section>
+      <h2>Riders</h2>
+      <ul id="people"></ul>
+    </section>
+
+    <section>
+      <h2>Controls</h2>
+      <p id="keys" class="small"></p>
+      <p class="small">Every bike leaves a wall. Hit a wall and you're out. The last one riding wins.</p>
+    </section>
+  </aside>
+</main>
+<script src="/lightcycle/app.js"></script>
+</body>
+</html>

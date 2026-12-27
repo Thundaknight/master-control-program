@@ -42,7 +42,7 @@ from . import heist as heist_rules
 from . import surge as surge_rules
 from . import trivia as trivia_rules
 from . import diskcheck as disk_rules
-from . import auditlog, grid, namefilter, posttext, rankbonus, slash, thoughts, webai, webbarcodes, webbell, webevents, webraid, webstats
+from . import auditlog, grid, namefilter, posttext, rankbonus, slash, thoughts, webai, webbarcodes, webbell, webevents, weblightcycle, webraid, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
                      rank_role_name, rank_roles, render_welcome, request_channel)
 from .cogs.decrypt import results_embed, round_embed
@@ -1769,6 +1769,12 @@ class WebApp:
             web.post("/s/{sid}/raid/action", self.raid_action),
             web.post("/s/{sid}/barcodes/scan", self.barcode_scan),
         ])
+        # The light cycle game shares this address and login. Without its setting its pages don't exist.
+        self.lightcycle: Optional[weblightcycle.Lightcycle] = None
+        game = weblightcycle.LightcycleConfig.from_env(config.base_url)
+        if game is not None:
+            self.lightcycle = weblightcycle.Lightcycle(bot, game, self)
+            self.lightcycle.attach(self.app)
         self.runner: Optional[web.AppRunner] = None
 
     async def start(self) -> None:
@@ -1840,13 +1846,15 @@ class WebApp:
     # ---- login ----
     async def login(self, request: web.Request) -> web.StreamResponse:
         state = secrets.token_urlsafe(24)
+        saved = {"state": state, "exp": time.time() + STATE_SECONDS}
+        if self.lightcycle is not None and request.query.get("next") in weblightcycle.LOGIN_TARGETS:
+            saved["next"] = request.query["next"]
         query = urlencode({
             "client_id": self.config.client_id, "redirect_uri": self.config.redirect_uri, "response_type": "code",
             "scope": "identify", "state": state,
         })
         response = web.HTTPFound(f"{AUTHORIZE_URL}?{query}")
-        self._cookie(response, STATE_COOKIE, sign(self.config.secret, {"state": state, "exp": time.time() + STATE_SECONDS}),
-                     STATE_SECONDS)
+        self._cookie(response, STATE_COOKIE, sign(self.config.secret, saved), STATE_SECONDS)
         raise response
 
     async def exchange_code(self, code: str) -> Optional[dict]:
@@ -1872,34 +1880,39 @@ class WebApp:
     async def callback(self, request: web.Request) -> web.StreamResponse:
         saved = unsign(self.config.secret, request.cookies.get(STATE_COOKIE))
         state, code = request.query.get("state", ""), request.query.get("code", "")
+        target = (saved or {}).get("next")
+        again = f"/login?next={target}" if target else "/login"
         if saved is None or not code or not hmac.compare_digest(str(saved.get("state", "")), state):
             return page("Login failed", '<h1>Login failed</h1><p>The login link expired or didn\'t match. '
-                                        '<a href="/login">Try again</a>.</p>')
+                                        f'<a href="{again}">Try again</a>.</p>')
         try:
             user = await self.exchange_code(code)
         except (aiohttp.ClientError, TimeoutError):
             user = None
         if not user or not str(user.get("id", "")).isdigit():
             return page("Login failed", '<h1>Login failed</h1><p>Discord didn\'t confirm the login. '
-                                        '<a href="/login">Try again</a>.</p>')
+                                        f'<a href="{again}">Try again</a>.</p>')
         name = user.get("global_name") or user.get("username") or "?"
         session = {"uid": int(user["id"]), "name": str(name)[:64], "exp": int(time.time()) + SESSION_SECONDS}
-        response = web.HTTPFound("/")
+        response = web.HTTPFound(weblightcycle.LOGIN_TARGETS.get(target, "/"))
         self._cookie(response, SESSION_COOKIE, sign(self.config.secret, session), SESSION_SECONDS)
         response.del_cookie(STATE_COOKIE, path="/")
         log.info("Web login: %s (%s)", name, user["id"])
-        await self.log_login(int(user["id"]), str(name)[:64])
+        await self.log_login(int(user["id"]), str(name)[:64], game=target is not None)
         raise response
 
-    async def log_login(self, uid: int, name: str) -> None:
+    async def log_login(self, uid: int, name: str, game: bool = False) -> None:
         """A Security entry in each server's audit log: a log in where they're an admin, a refused one where
-        they're only a member. Not posted to the audit channel (it would be noise)."""
+        they're only a member. Not posted to the audit channel (it would be noise). `game`: they were opening the game,
+        which any member may do, so only an admin's log in is worth an entry (it opens the admin pages too)."""
         for guild in list(getattr(self.bot, "guilds", [])):
             member = guild.get_member(uid)
             if member is None:
                 continue
             try:
                 ok = await is_admin(self.bot, member)
+                if game and not ok:
+                    continue
                 await self.bot.db.add_audit(guild.id, uid, "Web log in" if ok else "Web log in refused (not an admin)",
                                             name, "")
             except Exception:                           # noqa: BLE001 - a failed log mustn't block the login
