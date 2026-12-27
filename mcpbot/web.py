@@ -2108,6 +2108,8 @@ class WebApp:
         for title, items in groups:
             out.append(f'<p class="mgroup">{e(title)}</p>')
             for label, flag, channel_key, link in items:
+                if link in home.PAGES and not home.is_home(sid):
+                    continue
                 on = bool(settings[flag])
                 where = (channel_name(server, settings[channel_key]) if channel_key
                          else '<span class="muted">member list</span>' if channel_key == ""
@@ -3359,7 +3361,7 @@ class WebApp:
     async def save_section(self, request: web.Request) -> web.StreamResponse:
         server, member, form = await self._post(request)
         section = request.match_info["section"]
-        if section not in SECTIONS:
+        if section not in SECTIONS or (SECTION_PAGES.get(section, section) in home.PAGES and not home.is_home(server.id)):
             raise web.HTTPNotFound()
         db = self.bot.db
         current = await db.get_settings(server.id)
@@ -3766,6 +3768,8 @@ class WebApp:
             await cog.send_welcome(member, channel=channel, test=True)
             raise self._back(server, "welcome", f"Posted a test welcome in #{channel.name}, with you as the new member.")
         if action == "status_new":
+            if not home.is_home(server.id):
+                raise web.HTTPNotFound()
             cog = self.bot.get_cog("BotStatus")
             if cog is None:
                 raise self._back(server, "status", "The status module isn't loaded.", bad=True)
