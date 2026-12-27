@@ -14,7 +14,8 @@ const coarse = matchMedia('(pointer: coarse)').matches;     // phones: full thro
 const $ = id => document.getElementById(id);
 const hex = c => '#' + c.toString(16).padStart(6, '0');
 
-let socket = null, fails = 0, lobby = null, test = false, layout = null, lines = {}, clips = new Set();
+let socket = null, fails = 0, lobby = null, test = false, layout = null, home = null, lines = {}, clips = new Set();
+let purse = null, wantChallenge = false, paid = '';
 let round = null;       // {riders: {id: bike}, snaps: [], events: [], offset, bay, counted}
 let ended = '';
 
@@ -25,7 +26,7 @@ renderer.setPixelRatio(Math.min(2, devicePixelRatio));
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x02040A);
 scene.fog = new THREE.FogExp2(0x02040A, 0.0035);
-const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 1400);
+const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 2400);
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.35, 0.3));
@@ -45,7 +46,8 @@ function gridMat(rx, ry) {
   const t = new THREE.CanvasTexture(tile);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry);
   t.anisotropy = renderer.capabilities.getMaxAnisotropy(); t.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshBasicMaterial({map: t});
+  // Pushed back a little in depth, so the outlines drawn on the floor don't flicker through it.
+  return new THREE.MeshBasicMaterial({map: t, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4});
 }
 const side = new THREE.MeshStandardMaterial({color: 0x08111C, metalness: 0.6, roughness: 0.5});
 const none = new THREE.MeshBasicMaterial({visible: false});
@@ -63,8 +65,22 @@ function topAt(z, x, zz) {
   return z.k === 'bay' || z.k === 'bayramp' ? h * bayLevel : h;
 }
 
-let reshapeBay = [], bayWalls = null;
-function buildArena() {
+let reshapeBay = [], bayWalls = null, world = null, built = '';
+// The arena's size depends on how many ride, so each round can bring a new one.
+function buildArena(next) {
+  const key = JSON.stringify([next.w, next.h]);
+  if (key === built) return;
+  built = key;
+  if (world) {
+    world.traverse(o => {
+      if (o.geometry) o.geometry.dispose();
+      for (const m of [].concat(o.material || [])) if (m.map) { m.map.dispose(); m.dispose(); }
+    });
+    scene.remove(world);
+  }
+  world = new THREE.Group(); scene.add(world);
+  reshapeBay = [];
+  layout = next;
   const W = layout.w, H = layout.h, HW = W / 2, HH = H / 2, pit = layout.pit;
   const zones = layout.zones.map(z => ({...z, x0: z.r[0], x1: z.r[1], z0: z.r[2], z1: z.r[3]}));
   layout.list = zones;
@@ -77,12 +93,12 @@ function buildArena() {
     shape.holes.push(h);
   }
   const floor = new THREE.Mesh(new THREE.ShapeGeometry(shape), gridMat(1 / 16, 1 / 16));
-  floor.rotation.x = -Math.PI / 2; scene.add(floor);
+  floor.rotation.x = -Math.PI / 2; world.add(floor);
   const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(W, 8, H)), edgeMat);
-  edge.position.y = 4; scene.add(edge);
+  edge.position.y = 4; world.add(edge);
   const glass = new THREE.Mesh(new THREE.BoxGeometry(W, 8, H),
     new THREE.MeshBasicMaterial({color: 0x0A3448, transparent: true, opacity: 0.16, side: THREE.BackSide, depthWrite: false}));
-  glass.position.y = 4; scene.add(glass);
+  glass.position.y = 4; world.add(glass);
   for (const z of zones) {
     if (z.k === 'mesa' || z.k === 'ramp') block(z, 0);
     else if (z.k === 'tfloor' || z.k === 'tramp') block(z, pit - 0.5);
@@ -106,11 +122,12 @@ function buildArena() {
   }
   bayWalls.add(rim([[bx0, bz0, bx0, bz1], [bx1, bz0, bx1, bz1], [bx0, bz1, bx1, bz1]], bayWalls.position));
   for (let i = 0; i < 80; i++) {        // a far skyline for a horizon
-    const a = i / 80 * Math.PI * 2, r = 520 + Math.random() * 160, h = 30 + Math.random() * 120;
+    const a = i / 80 * Math.PI * 2, r = (520 + Math.random() * 160) * W / 400, h = 30 + Math.random() * 120;
     const t = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(18 + Math.random() * 26, h, 18 + Math.random() * 26)),
       new THREE.LineBasicMaterial({color: i % 5 ? 0x123A55 : 0xFF8A1F, transparent: true, opacity: i % 5 ? 0.8 : 0.5}));
-    t.position.set(Math.cos(a) * r, h / 2, Math.sin(a) * r); scene.add(t);
+    t.position.set(Math.cos(a) * r, h / 2, Math.sin(a) * r); world.add(t);
   }
+  bayLevel = -1;
   setBay(1);
 }
 
@@ -129,7 +146,7 @@ function block(z, bottom, lines = edgeMat) {
     line.geometry.dispose(); line.geometry = new THREE.EdgesGeometry(geo, 1);
   };
   mesh.position.set(cx, 0, cz); line.position.copy(mesh.position);
-  scene.add(mesh, line);
+  world.add(mesh, line);
   reshape();
   return reshape;
 }
@@ -138,7 +155,7 @@ function pitWalls(z, depth) {
   const m = new THREE.MeshStandardMaterial({color: 0x061019, metalness: 0.5, roughness: 0.6, side: THREE.BackSide});
   const box = new THREE.Mesh(new THREE.BoxGeometry(z.x1 - z.x0, depth, z.z1 - z.z0), [m, m, none, m, m, m]);
   box.position.set((z.x0 + z.x1) / 2, -depth / 2, (z.z0 + z.z1) / 2);
-  scene.add(box);
+  world.add(box);
   return box;
 }
 
@@ -150,7 +167,7 @@ function rim(segments, offset = null) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   const line = new THREE.LineSegments(geo, warmEdge);
   if (offset) line.position.set(-offset.x, -offset.y, -offset.z);
-  else scene.add(line);
+  else world.add(line);
   return line;
 }
 
@@ -247,16 +264,22 @@ function send(message) {
 function receive(m) {
   const now = performance.now() / 1000;
   if (m.t === 'hello') {
-    fails = 0; test = m.test; lines = m.lines; clips = new Set(m.voice);
-    $('practice').hidden = !test;
-    if (!layout) { layout = m.arena; buildArena(); }
+    fails = 0; test = m.test; lines = m.lines; clips = new Set(m.voice); home = m.arena;
+    if (!layout) buildArena(home);
     findVoice();
   } else if (m.t === 'lobby') {
-    lobby = m; show();
+    const was = lobby;
+    lobby = m;
+    if (!was || was.arena !== m.arena) entered();
+    show();
+  } else if (m.t === 'purse') {
+    purse = m; show();
+  } else if (m.t === 'paid') {
+    paid = m.text; purse = null; delete $('challenge').dataset.asked; show();
   } else if (m.t === 'round') {
     startRound(m, now);
   } else if (m.t === 'clear') {
-    clearRound(); ended = ''; show();
+    clearRound(); ended = ''; buildArena(home); show();
   } else if (m.t === 's' && round) {
     round.offset = Math.max(round.offset - 0.002, m.c - now);     // follows the bot's clock, never ahead of it
     round.snaps.push({c: m.c, bay: m.bay, r: new Map(m.r.map(s => [s[0], s]))});
@@ -271,7 +294,9 @@ function receive(m) {
 
 function startRound(m, now) {
   clearRound();
-  ended = '';
+  ended = ''; paid = '';
+  buildArena(m.arena);
+  lesson.start();
   round = {riders: {}, snaps: [], events: [], offset: m.c - now, counted: Math.ceil(-m.c) + 1, started: m.c >= 0};
   for (const r of m.riders) {
     const b = {id: r.id, name: r.name, color: COLORS[r.color], ci: r.color, bot: r.bot, alive: r.alive,
@@ -544,22 +569,86 @@ function followed() {
 function show() {
   const ready = $('ready'), on = !!lobby && !!lobby.arena, riding = on && lobby.riding;
   const grace = on && lobby.grace !== null && lobby.grace !== undefined;
-  const mine = myBike();
+  const mine = myBike(), menu = !!lobby && !on && lobby.mode === 'menu';
   document.body.classList.toggle('riding', !!(riding && mine && mine.alive));
-  ready.disabled = !on || riding || !!lobby.blocked;
+  $('menu').hidden = !menu;
+  $('map').hidden = menu;
+  $('panel').hidden = !lobby || menu;
+  ready.disabled = !on || riding || !!lobby.blocked || !!lobby.duel;
   ready.classList.toggle('on', on && lobby.ready && !riding);
-  text(ready, riding ? 'Round running' : on && lobby.ready ? 'Cancel' : ended ? 'Ride again' : 'Ready');
+  text(ready, riding ? 'Round running' : lobby && lobby.duel ? 'Challenge starting' : on && lobby.ready ? 'Cancel'
+    : ended ? 'Ride again' : 'Ready');
+  $('back').disabled = !!(riding && mine && mine.alive);
   text($('where'), on ? (lobby.server ? lobby.server + ', ' : '') + lobby.name : '');
   text($('note'), note(on, riding));
   text($('banner'), !lobby ? (fails > 4 ? 'Can\'t reach the bot.\nReload the page to log in again.' : fails ? 'Reconnecting…' : 'Connecting…')
     : grace && riding ? 'Rejoin the voice channel: ' + lobby.grace
-    : riding ? banner() : on && lobby.starts !== null ? 'Starting in ' + lobby.starts : ended);
+    : riding ? banner() : on && lobby.starts !== null ? (lobby.duel ? 'Challenge starts in ' : 'Starting in ') + lobby.starts
+    : paid ? ended + '\n' + paid : ended);
+  const bots = on && lobby.practice && !lobby.solo && lobby.arena !== 'practice';
+  $('practice').hidden = !(bots || (on && test && lobby.practice && !lobby.solo));
+  $('bots').closest('label').hidden = !bots;
+  $('secondrow').hidden = !test;
   $('bots').disabled = $('second').disabled = !on || riding;
-  if (on && test) { $('bots').value = String(lobby.bots); $('second').checked = lobby.second; }
-  text($('keys'), test && lobby && lobby.second ? 'You: W to speed up, A and D to steer. Player 2: up, left and right arrows. Space: ready.'
-    : 'Hold W to speed up, A and D to steer (or the arrow keys). Space: ready. On a phone, use the buttons at the bottom.');
+  if (on) { $('bots').value = String(lobby.bots); $('second').checked = lobby.second; }
+  showMenu();
+  showChallenge(on, riding);
   people(on);
   arenas();
+  lesson.show();
+}
+
+function showMenu() {
+  if (!lobby) return;
+  const voice = lobby.voice;
+  $('ridevoice').disabled = !voice;
+  text($('voicetext'), test ? 'Race other tabs on this computer.' : voice ? `Race everyone in ${voice}.`
+    : 'Join a voice channel in Discord to race other members.');
+  $('ridechallenge').disabled = !voice || test;
+  text($('challengetext'), test ? 'Needs Discord login: use the link below.' : voice
+    ? `Ride one on one for Cipher Shards with someone in ${voice}.` : 'Join a voice channel in Discord to challenge someone.');
+  $('testnote').hidden = !test;
+}
+
+function showChallenge(on, riding) {
+  const box = $('challenge');
+  box.hidden = !on || test || lobby.practice || !lobby.seat;
+  if (box.hidden) return;
+  if (!purse && !box.dataset.asked) { box.dataset.asked = '1'; send({t: 'purse'}); }
+  const names = Object.fromEntries(lobby.people.map(p => [p.id, p.name]));
+  const key = JSON.stringify([lobby.offers, lobby.duel]);
+  if ($('offers').dataset.key !== key) {        // rebuilding would take the focus off a button
+    $('offers').dataset.key = key;
+    $('offers').replaceChildren(...lobby.offers.map(o => {
+      const card = document.createElement('div'), line = document.createElement('p'), pair = document.createElement('div');
+      card.className = 'offer'; pair.className = 'pair';
+      line.textContent = `${names[o.from] || 'Someone'} challenges you for ${o.amount} Cipher Shards.`;
+      for (const [label, yes] of [['Accept', true], ['Decline', false]]) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = yes ? 'act' : 'act plain'; b.textContent = label;
+        b.onclick = () => { send({t: 'answer', from: o.from, yes}); purse = null; delete box.dataset.asked; };
+        pair.append(b);
+      }
+      card.append(line, pair);
+      return card;
+    }));
+  }
+  const rivals = lobby.people.filter(p => p.id !== lobby.me);
+  const rkey = JSON.stringify(rivals.map(p => [p.id, p.name]));
+  if ($('rival').dataset.key !== rkey) {
+    $('rival').dataset.key = rkey;
+    const was = $('rival').value;
+    $('rival').replaceChildren(...rivals.map(p => new Option(p.name, p.id, false, p.id === was)));
+  }
+  const out = lobby.offer, busy = riding || !!lobby.duel;
+  $('dare').hidden = !!out || busy;
+  $('dare').querySelector('button').disabled = !rivals.length || (purse && !purse.on);
+  $('sentdare').hidden = !out;
+  if (out) text($('sentdare'), `Waiting for ${names[out.to] || 'them'} to answer your ${out.amount} Cipher Shard challenge…`);
+  text($('purse'), !purse ? '' : !purse.on ? 'Challenges are off on this server.'
+    : !rivals.length ? 'Nobody else here has the game open yet.'
+    : `You have ${purse.have} Cipher Shards and can ride for ${purse.room} more today.`);
+  if (wantChallenge && rivals.length) { wantChallenge = false; $('stake').focus(); }
 }
 
 let bannerText = '';
@@ -567,20 +656,24 @@ function banner() { return bannerText; }
 
 function note(on, riding) {
   if (!lobby) return '';
-  if (!on) return 'Join a voice channel to ride. Rounds you can watch show up here.';
+  if (!on) return lobby.mode === 'watch' ? 'No rounds to watch right now.' : '';
   if (lobby.notice) return lobby.notice;
   if (riding) {
     const own = myBike();
-    return own && !own.alive ? 'You\'re out. The round goes on until one bike is left.' : '';
+    if (own && !own.alive) return lobby.solo ? '' : 'You\'re out. The round goes on until one bike is left.';
+    return own ? '' : 'You\'re watching this round.';
   }
-  if (lobby.blocked) return lobby.blocked;
+  if (lobby.blocked && lobby.seat) return lobby.blocked;
+  if (!lobby.seat) return 'You\'re watching.';
+  if (lobby.solo) return ended ? '' : 'Press Ready to start the tutorial.';
   if (!lobby.ready) return '';
   const riders = lobby.people.filter(p => p.color !== null).length + lobby.bots;
   if (riders >= lobby.min) return '';
-  return test ? 'Add a bot, a second player or another tab.' : 'Waiting for another rider to get ready.';
+  return test ? 'Add a second player or open another tab.' : 'Waiting for another rider to get ready.';
 }
 
 function people(on) {
+  $('people').closest('section').hidden = !on || lobby.solo;
   $('people').replaceChildren(...(on ? lobby.people : []).map(p => {
     const row = document.createElement('li'), mark = document.createElement('i');
     const name = document.createElement('span'), state = document.createElement('span');
@@ -597,7 +690,7 @@ function people(on) {
 }
 
 function arenas() {
-  const list = lobby && !lobby.seat && lobby.arenas ? lobby.arenas : [];
+  const list = lobby && lobby.arenas ? lobby.arenas.filter(a => a.riding || lobby.mode === 'watch') : [];
   $('watching').hidden = !list.length;
   const key = JSON.stringify([list, lobby && lobby.arena]);
   if ($('arenas').dataset.key === key) return;        // rebuilding would take the focus off a button
@@ -611,6 +704,51 @@ function arenas() {
     return button;
   }));
 }
+
+// A new arena: the tutorial starts by itself, and a challenge opens its form.
+function entered() {
+  purse = null; paid = ''; ended = '';
+  delete $('challenge').dataset.asked;
+  lesson.reset();
+  if (lobby.solo && lobby.seat && !lobby.ready && !lobby.riding) send({t: 'ready', on: true});
+}
+
+// ---- the tutorial: steps that move on as the rider does each thing ----
+const lesson = {
+  step: 0, held: 0, left: 0, right: 0, timer: 0, steps: [
+    ['The countdown runs, then your bike rolls out on its own.', () => false],
+    [coarse ? 'Your bike always speeds up on a phone. Hold the left and right buttons at the bottom to steer.'
+            : 'Hold W (or the up arrow) to speed up. Let go and the bike eases back to cruising speed.', l => l.held > 1],
+    [coarse ? 'Steer left and right with the buttons.' : 'Steer with A and D (or the left and right arrows).',
+     l => l.left > 0.3 && l.right > 0.3],
+    ['Ride up the ramp out of the launch bay. While you\'re in it your bike flashes and nothing can hurt it.',
+     () => { const b = myBike(); return b && !b.safe; }],
+    ['Your bike leaves a light wall. Hit a wall, the arena\'s edge or the side of a raised block and you\'re derezzed.',
+     l => l.timer > 6],
+    ['Ramps lead up onto the mesas. Drop into the trenches and ride under the bridges, or over them.', l => l.timer > 14],
+    ['That\'s everything. Ride as long as you like: the tutorial ends when you crash.', () => false],
+  ],
+  reset() { this.step = 0; this.held = this.left = this.right = this.timer = 0; },
+  start() { this.reset(); },
+  tick(dt, at) {
+    if (!lobby || !lobby.solo || !round || !lobby.riding) return;
+    if (this.step === 0 && at !== null && at >= 0) this.step = 1;
+    if (this.step === 0) return;
+    if (keys.KeyW || keys.ArrowUp || coarse) this.held += dt;
+    if (keys.KeyA || keys.ArrowLeft || keys.padL) this.left += dt;
+    if (keys.KeyD || keys.ArrowRight || keys.padR) this.right += dt;
+    if (this.step >= 4) this.timer += dt;
+    if (this.step < this.steps.length - 1 && this.steps[this.step][1](this)) { this.step += 1; this.show(); }
+  },
+  show() {
+    const on = !!lobby && lobby.solo && !!lobby.arena;
+    $('lesson').hidden = !on || (!lobby.riding && !ended);
+    if ($('lesson').hidden) return;
+    const done = !lobby.riding && ended;
+    text($('stepcount'), done ? 'Tutorial done' : `Step ${Math.max(1, this.step)} of ${this.steps.length - 1}`);
+    text($('steptext'), done ? 'Next, try a bot game from the menu, or press Ride again.' : this.steps[this.step][0]);
+  },
+};
 
 // ---- input ----
 const keys = {};
@@ -632,6 +770,15 @@ $('ready').onclick = toggleReady;
 $('bots').onchange = function () { send({t: 'bots', n: Number(this.value)}); };
 $('second').onchange = function () { send({t: 'second', on: this.checked}); };
 $('mute').onclick = () => { initAudio(); setMuted(!muted); $('mute').blur(); };
+for (const b of document.querySelectorAll('#modes button')) {
+  b.onclick = () => { initAudio(); wantChallenge = !!b.dataset.challenge; send({t: 'mode', m: b.dataset.mode}); };
+}
+$('back').onclick = () => send({t: 'mode', m: 'menu'});
+$('dare').onsubmit = e => {
+  e.preventDefault();
+  const n = Math.floor(Number($('stake').value));
+  if ($('rival').value && n > 0) { send({t: 'challenge', to: $('rival').value, n}); purse = null; delete $('challenge').dataset.asked; }
+};
 $('voice').onchange = () => {
   voice = voices.find(v => v.name === $('voice').value) || voice;
   try { localStorage.setItem('lc-voice', voice.name); } catch (e) { /* not kept */ }
@@ -644,8 +791,9 @@ addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const control = e.target.closest && e.target.closest('button,select,input,a');
   const riding = lobby && lobby.riding;
-  if (e.code === 'Space' && !control) { e.preventDefault(); if (!e.repeat) toggleReady(); return; }
+  if (e.code === 'Space' && !control && lobby && lobby.arena) { e.preventDefault(); if (!e.repeat) toggleReady(); return; }
   if (e.code === 'KeyM' && !e.repeat && !control) { setMuted(!muted); return; }
+  if (e.code === 'Escape' && lobby && lobby.arena && !$('back').disabled) { send({t: 'mode', m: 'menu'}); return; }
   if (!STEER_KEYS.includes(e.code) || (control && !riding)) return;
   e.preventDefault();
   keys[e.code] = true; sendControls();
@@ -694,6 +842,7 @@ function frame(nowMs) {
   sparks = sparks.filter(s => nowMs - s.born < 1400);
   const next = at === null ? '' : at < 0 ? String(Math.ceil(-at)) : at < 0.7 ? 'Go!' : '';
   if (next !== bannerText) { bannerText = next; show(); }
+  lesson.tick(dt, at);
   placeCamera(dt, nowMs);
   updateAudio();
   composer.render();
@@ -745,7 +894,7 @@ function drawMap() {
 
 function hudStats() {
   const bikes = round ? Object.values(round.riders) : [];
-  text($('left'), round ? bikes.filter(b => b.alive).length + ' riders left' : '');
+  text($('left'), round && !(lobby && lobby.solo) ? bikes.filter(b => b.alive).length + ' riders left' : '');
   const me = followed();
   $('speed').hidden = !me;
   if (me) document.querySelector('#speed i').style.width = (me.speed / TOP * 100).toFixed(1) + '%';

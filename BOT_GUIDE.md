@@ -18,8 +18,11 @@ For a short overview and quick install, see [README.md](README.md); every comman
   text-to-speech (at most `LIGHTCYCLE_TTS_PER_DAY` requests a day, 8 by default, which is enough for every line) and
   keeps them in an `announcer` folder beside the database; until then the browser's own voice reads them. Shows as
   **Light cycles announcer** on Audit, AI Usage. A member who logs in to play is returned to the game and isn't logged
-  as a refused admin log in. It pays nothing and posts nothing in Discord yet. See [Light cycles](#light-cycles). No
-  schema change.
+  as a refused admin log in. The page opens on a menu: a step-by-step tutorial, private bot games, voice channel
+  rounds, and challenges where two members in a voice channel ride for Cipher Shards, with an on/off switch and a
+  daily limit (0 = the gift limit) under the new **Games, Light cycles** tab. The arena grows 20% for each rider past
+  two. It posts nothing in Discord yet. See [Light cycles](#light-cycles). Schema v50 adds
+  `settings.lightcycle_challenge_enabled` and `lightcycle_challenge_daily_max`.
 - **2026-12-24, test bot:** a second copy of the bot can now run for trying changes on a test server first, on
   another computer or beside the live one. In `.env`, `MCP_NAME` names the container and its data folder,
   `HOST_PORT` is its port on the host, `DATA_DIR` moves the data folder, and `INSTANCE_LABEL` shows a badge on the
@@ -955,31 +958,44 @@ Hit a wall, the arena's edge or the side of a mesa and you're out, and your wall
 wins; if the last ones crash together it's a draw. The bot moves the bikes and decides every crash: browsers only
 send steering and throttle.
 
-- **Turn it on:** `LIGHTCYCLE_ENABLED=1` in `.env`, then `docker compose up -d`.
-- **Who can ride:** members of the server, logged in with Discord, in a voice channel with enough people
-  (`LIGHTCYCLE_MIN_RIDERS`, 2). Bots don't count, and neither do stages or the AFK channel. Everyone in one voice
-  channel shares one arena, up to 8 riders.
+- **Turn it on:** `LIGHTCYCLE_ENABLED=1` in `.env`, then `docker compose up -d`. Members of a server the bot is in log
+  in with Discord.
+- **Start menu:** **Tutorial** (a solo ride that teaches the controls step by step and ends when you crash), **Bot
+  game** (1 to 7 bots, private), **Ride with your voice channel** and **Challenge**. The last two need a voice channel.
+- **Voice channel rounds:** everyone in one voice channel shares one arena, up to 8 riders, once enough people are in
+  it (`LIGHTCYCLE_MIN_RIDERS`, 2). Bots don't count, and neither do stages or the AFK channel.
+- **Challenge:** in a voice channel, pick someone else there who has the game open and a number of Cipher Shards. If
+  they accept, the two ride alone; the winner takes the stake from the loser, a draw changes nothing. Shards move only
+  when the round ends, and a loser who spent theirs meanwhile pays what they have. Both need the shards when it's sent
+  and accepted. Turned on or off, with a daily limit (what one member can win or lose in 24 hours; 0 = the gift limit),
+  under **Games, Light cycles**, which also lists recent challenges. Leaving voice before the start calls it off.
 - **Starting:** when enough riders press **Ready**, a countdown runs (`LIGHTCYCLE_START_SECONDS`, 5) so others can join,
   then a 3 second count on the grid. Everyone starts side by side in the sunken launch bay. Bikes flash and can't crash
-  until they ride up its ramp; once the bay is empty, or after 10 seconds, it rises to flat ground.
+  until they ride up its ramp; once the bay is empty, or after 10 seconds, it rises to flat ground and any bike still
+  in it loses its shield.
 - **The arena:** a plateau in the middle and two corner mesas, each with ramps (their sides are walls), and two
-  trenches with ramps at the ends and bridges you can ride over or under. Walls on another level don't count.
+  trenches with ramps at the ends and bridges you can ride over or under. Walls on another level don't count. Orange
+  lines mark the floor's edge where it drops. It is 400 by 260 for two riders and 20% wider and longer for each rider
+  after that.
 - **Leaving voice** mid-round gives `LIGHTCYCLE_GRACE_SECONDS` (15) to come back, then the bike is out.
-- **Watching:** members not in voice can watch an arena if they can see its channel in Discord.
-- **Controls:** hold W (or up) to speed up, A and D (or left and right) to steer; letting go eases back to cruising
-  speed. On a phone the bike always speeds up and the buttons at the bottom steer. Space is **Ready**, M is sound.
+- **Watching:** members can watch a voice channel's round from the menu if they can see the channel in Discord.
+- **Controls** (taught by the tutorial): hold W (or up) to speed up, A and D (or left and right) to steer; letting go
+  eases back to cruising speed. On a phone the bike always speeds up and the buttons at the bottom steer. Space is
+  **Ready**, M is sound, Esc is the menu.
 - **Announcer:** counts down, calls the start, every crash (by bike colour, never a member's name) and the winner. With
   `GEMINI_API_KEY` set, the bot records the lines with Gemini's text-to-speech in the background, a whole colour's
   lines per request, at most `LIGHTCYCLE_TTS_PER_DAY` (8) requests a day. All the lines take 8 requests. The clips are
   kept in `announcer/` beside the database and made only once; changing `LIGHTCYCLE_VOICE` or `LIGHTCYCLE_TTS_MODEL`
   makes them again. A recording that doesn't cut cleanly into its lines is tried again the next day. Until a line has a
-  clip, the browser's own voice reads it (a **Backup voice** list picks which).
+  clip, the browser's own voice reads it (a **Backup voice** list picks which). To hear Gemini's 30 voices before
+  picking one, try them free in Google AI Studio's speech page.
 
 It runs inside the bot, so a restart ends any round. Wins are kept only while the page is open. The page loads its 3D
 library from cdn.jsdelivr.net. Behind a reverse proxy, turn on WebSocket support for this address.
 
 **Test mode:** `LIGHTCYCLE_TEST_MODE=1` also turns the game on and lets anyone who can open the page ride with no login
-or voice. Pick 0 to 7 bots, add a second player on the same keyboard (W A D and the arrow keys), or open more tabs. The
+or voice. **Ride with your voice channel** becomes a shared test arena for every tab on the computer, and a bot game or
+the test arena can add a second player on the same keyboard (W A D and the arrow keys). Challenges need a real login. The
 bot ignores it unless `WEB_BASE_URL` is `localhost` or a private network address. `/lightcycle?voice=1` plays by the
 real rules on the same bot.
 
@@ -1084,7 +1100,7 @@ the MCP admin role (picked under Settings, General by an Administrator). Top tab
 (sub tabs: Overview, Messages, Voice, Media, Emoji, Channels, Members, Games; see below), Members
 (set rank, upkeep hold, shards), Games (sub tabs: Decrypt the Grid, Glitch Hunt, Energy Surge, Data Heist,
 Recognizer Patrol, Grid Trivia, Disc Check, Firewall Breach with its own Schedule, Setup, Fight, Breakout, Rewards and
-Post text tabs), Events (sub tabs: Calendar, Events, Games, Settings; see Event planner below), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Bot status (the daily thought under MCP's name), Rewards with its own
+Post text tabs, Light cycles for its challenge settings), Events (sub tabs: Calendar, Events, Games, Settings; see Event planner below), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Bot status (the daily thought under MCP's name), Rewards with its own
 Shop, Rename, Mute, Shield, Decrypt hint and Gift tabs (Rename has the filter tester, terms and active renames),
 Commands (every slash command with an on/off switch, on Everyone and Admin sub tabs) and General) and Audit (sub tabs: Logs, the audit log with tags, search and 90/180 day retention; AI Usage, Gemini
 tokens by day, hour and feature; Barcodes, Disc Check library progress and the new film scan).
@@ -1240,7 +1256,7 @@ replace the live container with the test one.
 | `LIGHTCYCLE_MIN_RIDERS` | `2` | People needed in the voice channel, and ready, for a round (2 to 8). |
 | `LIGHTCYCLE_GRACE_SECONDS` | `15` | Time to come back after leaving voice in a round (0 to 120). |
 | `LIGHTCYCLE_START_SECONDS` | `5` | Countdown once enough riders are ready (0 to 60). Test mode skips it. |
-| `LIGHTCYCLE_VOICE` | `Alnilam` | Gemini voice for the announcer's recorded lines. Changing it records them again. |
+| `LIGHTCYCLE_VOICE` | `Alnilam` | One of Gemini's 30 voices (hear them in Google AI Studio) for the announcer's recorded lines. Changing it records them again. |
 | `LIGHTCYCLE_TTS_MODEL` | `gemini-3.8-flash-tts` | Gemini text-to-speech model for the announcer. |
 | `LIGHTCYCLE_TTS_PER_DAY` | `8` | Most announcer recording requests a day (0 to 50); 8 records every line. `0` keeps the browser's voice. |
 

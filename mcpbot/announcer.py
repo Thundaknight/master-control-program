@@ -48,9 +48,10 @@ PER_COLOR = {
     "voice": ["{c} rider left the channel and was derezzed!", "{c} rider lost the signal. Derezzed!"],
     "win": ["{c} rider is the last program standing!", "{c} rider wins! End of line.", "Victory to {c} rider!"],
 }
-STYLE = ("You are the announcer of a futuristic light cycle arena. Read every line below in a booming, heroic, "
-         "dramatic voice, like a stadium announcer at a championship. Read the lines exactly as written, in order, "
-         "and leave a pause of two full seconds of silence after each line.")
+# Gemini's speech models read `text` word for word, so delivery goes in the style and the gaps between lines are pause
+# tags, long enough for `split_pcm` to find.
+STYLE = "Booming, heroic stadium announcer at a championship light cycle race, thrilled and dramatic"
+GAP = " <long pause> <long pause> "
 DEFAULT_MODEL = "gemini-3.8-flash-tts"
 DEFAULT_VOICE = "Alnilam"
 DEFAULT_PER_DAY = 8
@@ -100,7 +101,7 @@ def folder() -> Path:
 
 def fingerprint(text: str) -> str:
     """What a clip was made from. A changed line, voice or style means the clip is made again."""
-    return hashlib.sha256(f"{voice()}|{model()}|{STYLE}|{text}".encode()).hexdigest()[:16]
+    return hashlib.sha256(f"{voice()}|{model()}|{STYLE}|{GAP}|{text}".encode()).hexdigest()[:16]
 
 
 # ---- cutting a recording into lines ---------------------------------------------------------------
@@ -123,7 +124,7 @@ def split_pcm(pcm: bytes, count: int, rate: int = RATE) -> Optional[list[bytes]]
         elif loud[i] and start is not None:
             gaps.append((i - start, start, i - 1))
             start = None
-    gaps = [g for g in gaps if g[0] * window >= rate * 0.45]
+    gaps = [g for g in gaps if g[0] * window >= rate * 0.3]
     if len(gaps) < count - 1:
         return None
     cuts = sorted(gaps, key=lambda g: -g[0])[:count - 1]
@@ -164,15 +165,15 @@ async def record(http: aiohttp.ClientSession, lines: list[str]) -> Optional[byte
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         return None
-    body = {"contents": [{"role": "user", "parts": [{"text": STYLE + "\n\n" + "\n\n".join(lines)}]}],
+    body = {"contents": [{"role": "user", "parts": [{"text": GAP.join(lines), "speech_metadata": {"style": STYLE}}]}],
             "generationConfig": {"responseModalities": ["AUDIO"],
-                                 "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice()}}}}}
+                                 "speechConfig": {"voiceConfig": {"voice": voice()}}}}
     data: Any = None
     try:
         async with http.post(URL.format(model=model()), json=body,
                              headers={"x-goog-api-key": key, "Content-Type": "application/json"}) as resp:
             if resp.status != 200:
-                log.warning("Announcer: Gemini answered HTTP %s", resp.status)
+                log.warning("Announcer: Gemini answered HTTP %s: %s", resp.status, (await resp.text())[:300])
                 await aiusage.record(LABEL, model(), ok=False)
                 return None
             data = await resp.json()

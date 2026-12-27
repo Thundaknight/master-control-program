@@ -20,30 +20,50 @@
     <button class="chip" id="mute" type="button" aria-pressed="false">Sound on</button>
   </header>
 
-  <aside id="panel">
+  <main id="menu" hidden>
+    <h2 id="menutitle">Choose how to ride</h2>
+    <div id="modes">
+      <button type="button" data-mode="tutorial"><b>Tutorial</b><span>Learn to ride in a quick solo run.</span></button>
+      <button type="button" data-mode="bots"><b>Bot game</b><span>Race against 1 to 7 bots.</span></button>
+      <button type="button" data-mode="voice" id="ridevoice"><b>Ride with your voice channel</b><span id="voicetext"></span></button>
+      <button type="button" data-mode="voice" data-challenge="1" id="ridechallenge"><b>Challenge</b><span id="challengetext"></span></button>
+    </div>
+    <section id="watching" hidden>
+      <h2>Watch a round</h2>
+      <div id="arenas"></div>
+    </section>
+    <p class="small" id="testnote" hidden>Test mode: no login or voice check here.
+      <a href="/lightcycle?voice=1">Try it with Discord login and voice</a></p>
+  </main>
+
+  <aside id="panel" hidden>
+    <button class="back" id="back" type="button">‹ Menu</button>
     <button id="ready" type="button" disabled>Ready</button>
     <p id="note" role="status"></p>
     <section id="practice" hidden>
-      <h2>Test mode</h2>
       <label class="row">Bots <select id="bots"></select></label>
-      <label class="row">Second player on this keyboard <input type="checkbox" id="second"></label>
-      <p class="small">No login or voice check here. Open this page in another tab to add a rider.
-        <a href="/lightcycle?voice=1">Try it with Discord login and voice</a></p>
+      <label class="row" id="secondrow">Second player on this keyboard <input type="checkbox" id="second"></label>
     </section>
-    <section id="watching" hidden>
-      <h2>Watch</h2>
-      <div id="arenas"></div>
+    <section id="challenge" hidden>
+      <h2>Challenge</h2>
+      <div id="offers"></div>
+      <form id="dare">
+        <label class="row">Rider <select id="rival"></select></label>
+        <label class="row">Cipher Shards <input id="stake" type="number" min="1" step="1" inputmode="numeric" value="10"></label>
+        <button type="submit" class="act">Send challenge</button>
+        <p class="small" id="purse"></p>
+      </form>
+      <p class="small" id="sentdare" hidden></p>
     </section>
     <section>
       <h2>Riders</h2>
       <ul id="people"></ul>
     </section>
-    <section>
-      <h2>Controls</h2>
-      <p id="keys" class="small"></p>
-      <p class="small">Every bike leaves a light wall. Hit a wall, the terrain or the arena's edge and you're out. Bikes
-        flash and can't crash until they leave the launch bay. The last one riding wins.</p>
-    </section>
+  </aside>
+
+  <aside id="lesson" hidden aria-live="polite">
+    <p class="step" id="stepcount"></p>
+    <p id="steptext"></p>
   </aside>
 
   <div id="banner" role="status" aria-live="polite"></div>

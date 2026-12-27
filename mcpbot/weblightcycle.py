@@ -1,7 +1,9 @@
 """The light cycle page at /lightcycle: sockets, login and voice channels around the rules in `lightcycle`.
 
-It runs in the bot's process, because that is where Discord's live voice information is. Everyone in one voice channel
-shares one arena. Other members can watch the arenas of channels they can see. Browsers send their steering, throttle
+It runs in the bot's process, because that is where Discord's live voice information is. The page opens on a menu:
+the tutorial and bot games are private arenas anyone logged in can use; everyone in one voice channel shares that
+channel's arena, where they can also challenge each other for Cipher Shards. Other members can watch the arenas of
+channels they can see. Browsers send their steering, throttle
 and button presses only; the bot moves the bikes and decides crashes. The announcer's recorded clips (`announcer`) are
 served from here too.
 
@@ -18,6 +20,7 @@ import math
 import os
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlsplit
@@ -26,7 +29,7 @@ from aiohttp import WSCloseCode, WSMsgType, web
 
 from . import announcer
 from .cogs.voice import trackable
-from .lightcycle import Arena, Rules, Terrain
+from .lightcycle import MAX_BOTS, Arena, Rules, Terrain
 
 log = logging.getLogger("mcp")
 
@@ -34,7 +37,10 @@ PATH = "/lightcycle"
 VOICE_PATH = PATH + "?voice=1"          # the real rules, on a bot that is in test mode
 LOGIN_TARGETS = {"lightcycle": PATH, "lightcycle-voice": VOICE_PATH}     # /login?next=, the only places it may return to
 FILES = Path(__file__).parent / "data"
-PRACTICE = "practice"
+PRACTICE = "practice"                   # test mode's shared arena, standing in for a voice channel
+MODES = ("menu", "tutorial", "bots", "voice", "watch")
+OFFER_SECONDS = 60
+MAX_STAKE = 100000
 IDLE_SECONDS = 0.1
 SYNC_SECONDS = 0.5
 OUTBOX = 200                            # messages a slow browser may fall behind before it is dropped
@@ -148,6 +154,8 @@ class Client:
     transport: Optional[asyncio.Transport] = None
     arena: Optional[Arena] = None
     watch: str = ""                     # the arena picked to watch
+    mode: str = "menu"
+    voice: str = ""                     # the voice channel they're in, for the menu
     second: bool = False                # test mode: a second rider on the same keyboard
     notice: str = ""
     last_lobby: str = ""
@@ -176,10 +184,29 @@ class Client:
         return self.count > MESSAGES_PER_SECOND
 
 
+@dataclass
+class Offer:
+    """A challenge one rider has sent another, waiting for an answer."""
+    arena: str
+    to: str
+    amount: int
+    until: float
+
+
+def iso(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def ciphers(n: int) -> str:
+    return f"{n} Cipher{'' if n == 1 else 's'}"
+
+
 class Lightcycle:
     def __init__(self, bot, config: LightcycleConfig, webapp):
         self.bot, self.config, self.webapp = bot, config, webapp
         self.arenas: dict[str, Arena] = {}
+        self.offers: dict[str, Offer] = {}      # by who sent it
+        self.tasks: set[asyncio.Task] = set()
         self.clients: set[Client] = set()
         self.loop_task: Optional[asyncio.Task] = None
         self.record_task: Optional[asyncio.Task] = None
@@ -200,7 +227,7 @@ class Lightcycle:
 
     async def shutdown(self, app: web.Application) -> None:
         """Close open pages first: aiohttp would otherwise wait for them and hold up the bot's stop."""
-        for task in (self.loop_task, self.record_task):
+        for task in (self.loop_task, self.record_task, *self.tasks):
             if task is not None:
                 task.cancel()
         await asyncio.gather(*(c.ws.close(code=WSCloseCode.GOING_AWAY) for c in list(self.clients)),
@@ -255,7 +282,7 @@ class Lightcycle:
         sender = asyncio.create_task(self._send(client))
         try:
             client.send({"t": "hello", "test": client.uid is None, "can_test": self.config.test_mode,
-                         "arena": Terrain.layout(), "lines": announcer.all_lines(), "voice": self.clips.ready()})
+                         "arena": Terrain().layout(), "lines": announcer.all_lines(), "voice": self.clips.ready()})
             self.place(client, time.monotonic())
             self.push(time.monotonic())
             if self.loop_task is None or self.loop_task.done():
@@ -307,27 +334,171 @@ class Lightcycle:
             else:
                 arena.leave(client.id + "b")
         elif kind == "watch" and client.uid is not None:
-            client.watch = str(data.get("id", ""))[:64]
+            client.watch, client.mode = str(data.get("id", ""))[:64], "watch"
             self.place(client, time.monotonic())
+        elif kind == "mode" and data.get("m") in MODES and not (arena is not None and arena.rides(client.id)):
+            client.mode = data["m"]
+            if client.mode != "bots":
+                client.second = False
+            self.place(client, time.monotonic())
+        elif kind == "purse":
+            self.spawn(self.purse(client))
+        elif kind == "challenge":
+            to, amount = data.get("to"), data.get("n")
+            if to is None:
+                self.offers.pop(client.id, None)
+            elif isinstance(to, str) and type(amount) is int:
+                self.spawn(self.offer(client, to[:32], amount))
+        elif kind == "answer" and isinstance(data.get("from"), str):
+            self.spawn(self.answer(client, data["from"][:32], bool(data.get("yes"))))
         self.push(time.monotonic())
+
+    # ---- challenges ----
+    def spawn(self, job) -> None:
+        task = asyncio.create_task(job)
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+
+    def challenge_arena(self, client: Client) -> Optional[Arena]:
+        arena = client.arena
+        if client.uid is None or arena is None or arena.practice or arena.id not in self.arenas:
+            return None
+        seat = arena.seats.get(client.id)
+        return arena if seat is not None and seat.present else None
+
+    async def room(self, server_id: int, uid: int, settings) -> tuple[int, int]:
+        """(their Cipher Shards, how many more they may stake today)."""
+        db = self.bot.db
+        row = await db.get_member(server_id, uid)
+        have = row["cipher_shards"] if row else 0
+        limit = settings["lightcycle_challenge_daily_max"] or settings["gift_daily_max"]
+        used = await db.challenged_since(server_id, uid, iso(datetime.now(timezone.utc) - timedelta(hours=24)))
+        used += sum(o.amount for k, o in self.offers.items() if str(uid) in (k, o.to))
+        used += sum(a.duel.amount for a in self.arenas.values() if a.duel and str(uid) in (a.duel.a, a.duel.b))
+        return have, max(0, limit - used)
+
+    async def problem(self, arena: Arena, a: str, b: str, amount: int, exclude: str = "") -> str:
+        """Why a challenge between these two for this much can't go ahead, or an empty string."""
+        server_id = int(arena.id.split(":")[0])
+        settings = await self.bot.db.get_settings(server_id)
+        if not settings["lightcycle_challenge_enabled"]:
+            return "Challenges are off on this server."
+        if amount < 1 or amount > MAX_STAKE:
+            return "Pick how many Cipher Shards to ride for."
+        if a == b or b not in arena.seats or not arena.seats[b].present:
+            return "You can only challenge someone in this voice channel with the game open."
+        held = self.offers.pop(exclude, None)        # an offer being answered doesn't count against itself
+        try:
+            for who, you in ((a, True), (b, False)):
+                have, room = await self.room(server_id, int(who), settings)
+                if have < amount:
+                    return (f"You have {ciphers(have)}." if you else
+                            f"{arena.seats[who].name} doesn't have {ciphers(amount)}.")
+                if room < amount:
+                    return (f"You can ride for {ciphers(room)} more today." if you else
+                            f"{arena.seats[who].name} can't ride for that much more today.")
+        finally:
+            if held is not None:
+                self.offers[exclude] = held
+        return ""
+
+    async def purse(self, client: Client) -> None:
+        arena = self.challenge_arena(client)
+        if arena is None:
+            return
+        server_id = int(arena.id.split(":")[0])
+        settings = await self.bot.db.get_settings(server_id)
+        have, room = await self.room(server_id, client.uid, settings)
+        client.send({"t": "purse", "have": have, "room": room, "on": bool(settings["lightcycle_challenge_enabled"])})
+
+    async def offer(self, client: Client, to: str, amount: int) -> None:
+        arena = self.challenge_arena(client)
+        if arena is None or arena.riding or arena.duel is not None:
+            client.notice = "Challenges are for voice channels, between rounds."
+        else:
+            self.offers.pop(client.id, None)
+            client.notice = await self.problem(arena, client.id, to, amount)
+            if not client.notice:
+                self.offers[client.id] = Offer(arena.id, to, amount, time.monotonic() + OFFER_SECONDS)
+        self.push(time.monotonic())
+
+    async def answer(self, client: Client, sender: str, yes: bool) -> None:
+        offer = self.offers.get(sender)
+        arena = self.challenge_arena(client)
+        if offer is None or offer.to != client.id or arena is None or offer.arena != arena.id:
+            client.notice = "That challenge has ended."
+        elif not yes:
+            self.offers.pop(sender, None)
+            self.tell(sender, f"{client.name} said no to your challenge.")
+        else:
+            reason = await self.problem(arena, sender, client.id, offer.amount, exclude=sender)
+            if self.offers.get(sender) is not offer:
+                reason = "That challenge has ended."
+            reason = reason or arena.start_duel(sender, client.id, offer.amount, time.monotonic())
+            self.offers.pop(sender, None)
+            client.notice = reason
+            if reason:
+                self.tell(sender, reason)
+        self.push(time.monotonic())
+
+    def tell(self, seat_id: str, text: str) -> None:
+        for c in self.clients:
+            if c.id == seat_id:
+                c.notice = text
+
+    async def settle(self, arena_id: str, end: dict) -> None:
+        duel, winner = end["duel"], end["winner"]
+        text = "A draw: no Cipher Shards change hands."
+        if winner in (duel["a"], duel["b"]):
+            loser = duel["b"] if winner == duel["a"] else duel["a"]
+            server_id = int(arena_id.split(":")[0])
+            names = {c.id: c.name for c in self.clients}
+            try:
+                moved = await self.bot.db.settle_challenge(server_id, int(winner), int(loser), duel["amount"])
+            except Exception:                   # noqa: BLE001 - the page must hear something either way
+                log.exception("Light cycles: couldn't pay a challenge")
+                moved = 0
+            win, lose = names.get(winner, "The winner"), names.get(loser, "the other rider")
+            text = (f"{win} wins {ciphers(moved)} from {lose}." if moved else
+                    f"{win} wins, but {lose} has no Cipher Shards left to pay.")
+        for c in self.clients:
+            if c.arena is not None and c.arena.id == arena_id:
+                c.send({"t": "paid", "text": text})
 
     # ---- arenas ----
     def watchable(self, client: Client) -> list[Arena]:
         return [a for a in self.arenas.values() if not a.practice and can_watch(self.bot, client.uid, a.id)]
 
+    def private(self, client: Client, kind: str) -> Arena:
+        arena_id = f"{kind}:{client.id}"
+        arena = self.arenas.get(arena_id)
+        if arena is None:
+            arena = self.arenas[arena_id] = Arena(arena_id, "Tutorial" if kind == "tutorial" else "Bot game",
+                                                  self.config.rules, practice=True, solo=kind == "tutorial",
+                                                  bots=3)
+        return arena
+
     def place(self, client: Client, now: float) -> None:
-        """Put a client in the arena they belong to: their voice channel's, or one to watch."""
+        """Put a client in the arena their menu choice and voice channel give them, or none for the menu."""
+        here = client.arena
+        if here is not None and here.rides(client.id):
+            return                          # keep the round on screen, through the grace period too
+        place = find_place(self.bot, client.uid) if client.uid is not None else None
+        client.voice = "Test channel" if client.uid is None else place.name if place else ""
+        if client.mode in ("tutorial", "bots"):
+            self.move(client, self.private(client, client.mode), seat=True)
+            return
+        if client.mode == "menu":
+            self.move(client, None)
+            return
         if client.uid is None:
             arena = self.arenas.get(PRACTICE)
             if arena is None:
-                arena = self.arenas[PRACTICE] = Arena(PRACTICE, "Practice grid", self.config.rules, practice=True)
+                arena = self.arenas[PRACTICE] = Arena(PRACTICE, "Test channel", self.config.rules, practice=True,
+                                                      bots=0)
             self.move(client, arena, seat=True)
             return
-        here = client.arena
-        if here is not None and here.rides(client.id):
-            return                          # keep the round on screen through the grace period
-        place = find_place(self.bot, client.uid)
-        if place is not None:
+        if place is not None and client.mode == "voice":
             arena = self.arenas.get(place.arena_id)
             if arena is None:
                 arena = self.arenas[place.arena_id] = Arena(place.arena_id, place.name, self.config.rules, place.server)
@@ -355,7 +526,7 @@ class Lightcycle:
             arena.join(client.id, client.name)
         if old is not arena:
             if arena.round is not None and arena.riding:
-                client.send(arena.snapshot(time.monotonic()))
+                client.send(arena.snapshot())
             else:
                 client.send({"t": "clear"})
 
@@ -363,6 +534,11 @@ class Lightcycle:
         """Follow people between voice channels, and forget riders whose page is closed once their round is over."""
         for client in list(self.clients):
             self.place(client, now)
+        mono = time.monotonic()
+        for sender, offer in list(self.offers.items()):
+            arena = self.arenas.get(offer.arena)
+            if offer.until < mono or arena is None or sender not in arena.seats or offer.to not in arena.seats:
+                del self.offers[sender]
         for arena in list(self.arenas.values()):
             if arena.practice:
                 here = {s for c in self.clients if c.arena is arena for s in c.seats}
@@ -378,7 +554,8 @@ class Lightcycle:
 
     def lobby(self, client: Client, now: float) -> dict:
         arena = client.arena
-        out = {"t": "lobby", "me": client.id, "arena": None, "notice": client.notice}
+        out = {"t": "lobby", "me": client.id, "arena": None, "notice": client.notice, "mode": client.mode,
+               "voice": client.voice}
         if client.uid is not None:
             out["arenas"] = [{"id": a.id, "name": a.name, "server": a.server, "riding": a.riding}
                              for a in self.watchable(client)]
@@ -386,13 +563,18 @@ class Lightcycle:
             return out
         seat = arena.seats.get(client.id)
         riding = arena.riding
+        mine = self.offers.get(client.id)
         out.update({
             "arena": arena.id, "name": arena.name, "server": arena.server, "riding": riding,
             "seat": seat is not None, "ready": bool(seat and seat.ready), "min": arena.rules.min_riders,
             "blocked": arena.blocked(seat) if seat else "Join a voice channel to ride.",
             "starts": None if arena.start_at is None else max(0, math.ceil(arena.start_at - now)),
             "grace": arena.grace_left(seat, now) if seat else None,
-            "bots": arena.bots, "second": client.second,
+            "bots": arena.bots, "second": client.second, "practice": arena.practice, "solo": arena.solo,
+            "duel": None if arena.duel is None else {"a": arena.duel.a, "b": arena.duel.b, "amount": arena.duel.amount},
+            "offers": [{"from": k, "amount": o.amount} for k, o in self.offers.items()
+                       if o.to == client.id and o.arena == arena.id],
+            "offer": ({"to": mine.to, "amount": mine.amount} if mine is not None and mine.arena == arena.id else None),
             "people": [{"id": s.id, "name": s.name, "color": s.color, "wins": s.wins,
                         "grace": arena.grace_left(s, now),
                         "riding": arena.rides(s.id)} for s in arena.seats.values()],
@@ -420,7 +602,13 @@ class Lightcycle:
                     if client.arena is arena:
                         client.arena = None     # the next sync gives them a fresh arena
                 continue
-            texts = [json.dumps(event, separators=(",", ":")) for event in events]
+            for event in events:
+                if event["t"] == "end" and "duel" in event:
+                    self.spawn(self.settle(arena.id, event))
+                elif event["t"] == "duel-off":
+                    for seat_id in (event["a"], event["b"]):
+                        self.tell(seat_id, "The challenge is off: you both need to stay in the voice channel.")
+            texts = [json.dumps(event, separators=(",", ":")) for event in events if event["t"] != "duel-off"]
             for client in self.clients:
                 if client.arena is arena:
                     for text in texts:

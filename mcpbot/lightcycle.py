@@ -7,7 +7,8 @@ starts. Bikes are shielded until they leave the bay, and the bay rises to flat g
 
 `Round` is one race. `Arena` is what a group shares: who is ready, the countdown, the round, and the grace period for
 a rider who leaves voice. Times are passed in as monotonic seconds, so tests need no waiting. `weblightcycle` connects
-both to the web page and to Discord's voice channels; the page draws the arena from `Terrain.layout()`.
+both to the web page and to Discord's voice channels; the page draws the arena from `Terrain.layout()`,
+which grows with the number of riders.
 """
 from __future__ import annotations
 
@@ -110,9 +111,26 @@ BAY_AREA = Zone("bayarea", -22, 22, 62, 126)
 BAY_Z = 116.0
 
 
+def arena_scale(riders: int) -> float:
+    """How much wider and longer the arena is for this many riders: the base size for two, 20% more for each one
+    after that."""
+    return 1 + 0.2 * max(0, riders - 2)
+
+
+def scaled(zone: Zone, k: float) -> Zone:
+    """The zone stretched across the floor by k. Heights stay, so ramps get gentler."""
+    return Zone(zone.kind, zone.x0 * k, zone.x1 * k, zone.z0 * k, zone.z1 * k, zone.top, zone.bottom, zone.axis,
+                zone.a * k, zone.ha, zone.b * k, zone.hb)
+
+
 class Terrain:
-    def __init__(self, zones: tuple[Zone, ...] = ZONES):
-        self.zones = zones
+    def __init__(self, scale: float = 1.0):
+        self.scale = scale
+        self.zones = tuple(scaled(z, scale) for z in ZONES)
+        self.hw, self.hh = HW * scale, HH * scale
+        self.bay_area = scaled(BAY_AREA, scale)
+        self.bay_z = BAY_Z * scale
+        zones = self.zones
         self.bay = 1.0                  # 1 = sunken, 0 = risen to flat ground
         self.cells: dict[tuple[int, int], list[Zone]] = {}
         for zone in zones:
@@ -130,7 +148,7 @@ class Terrain:
 
     def ground(self, x: float, z: float, y: float) -> tuple[float, bool]:
         """(the surface to ride on, whether something solid is in the way) for a bike at (x, z) and height y."""
-        if not (-HW <= x <= HW and -HH <= z <= HH):
+        if not (-self.hw <= x <= self.hw and -self.hh <= z <= self.hh):
             return -math.inf, True
         support, blocked, floor = -math.inf, False, True
         for zone in self.cells.get((math.floor(x / BUCKET), math.floor(z / BUCKET)), ()):
@@ -152,12 +170,12 @@ class Terrain:
                 blocked = True
         return support, blocked
 
-    @staticmethod
-    def layout() -> dict:
+    def layout(self) -> dict:
         """The arena for the page to draw."""
-        return {"w": AW, "h": AH, "pit": PIT, "wall": WALL, "bay": [BAY_AREA.x0, BAY_AREA.x1, BAY_AREA.z0, BAY_AREA.z1],
+        b = self.bay_area
+        return {"w": AW * self.scale, "h": AH * self.scale, "pit": PIT, "wall": WALL, "bay": [b.x0, b.x1, b.z0, b.z1],
                 "zones": [{"k": z.kind, "r": [z.x0, z.x1, z.z0, z.z1], "top": z.top, "bottom": z.bottom,
-                           **({"ramp": [z.axis, z.a, z.ha, z.b, z.hb]} if z.axis else {})} for z in ZONES]}
+                           **({"ramp": [z.axis, z.a, z.ha, z.b, z.hb]} if z.axis else {})} for z in self.zones]}
 
 
 # ---- riders and walls ---------------------------------------------------------------------------
@@ -213,8 +231,10 @@ def bay_lanes(count: int) -> list[float]:
 
 
 class Round:
-    def __init__(self, riders: list[Rider], rng: Optional[random.Random] = None, terrain: Optional[Terrain] = None):
+    def __init__(self, riders: list[Rider], rng: Optional[random.Random] = None, terrain: Optional[Terrain] = None,
+                 solo: bool = False):
         self.rng = rng or random.Random()
+        self.solo = solo                # the tutorial: one bike, riding until it crashes
         self.terrain = terrain or Terrain()
         self.riders = riders
         self.clock = -COUNTDOWN
@@ -225,7 +245,7 @@ class Round:
         order = list(range(len(riders)))
         self.rng.shuffle(order)
         for rider, lane in zip(riders, (lanes[i] for i in order)):
-            rider.x, rider.y, rider.z, rider.h = lane, PIT, BAY_Z, -math.pi / 2
+            rider.x, rider.y, rider.z, rider.h = lane, PIT, self.terrain.bay_z, -math.pi / 2
             rider.pts = [[rider.x, rider.y, rider.z]]
 
     def rider(self, rider_id: str) -> Optional[Rider]:
@@ -239,6 +259,8 @@ class Round:
     def over(self) -> bool:
         """One bike left, or only bots left: nobody should have to wait for bots to finish."""
         alive = self.alive
+        if self.solo:
+            return not alive
         return len(alive) <= 1 or all(r.bot for r in alive)
 
     # ---- walls ----
@@ -329,7 +351,7 @@ class Round:
                 continue
             hit, owner = (math.inf, None) if solid or r.safe else self.wall_hit(r, r.x, r.z, fx, fz, r.y)
             if solid or hit <= 1:
-                out = abs(fx) > HW - 0.5 or abs(fz) > HH - 0.5
+                out = abs(fx) > self.terrain.hw - 0.5 or abs(fz) > self.terrain.hh - 0.5
                 r.cause = ("edge" if out else "terrain") if solid else "self" if owner is r else "other"
                 r.by = owner
                 crashed.append(r)
@@ -347,7 +369,7 @@ class Round:
             r.alive = False
         for r, (x, y, z) in moves.items():
             r.x, r.y, r.z = x, y, z
-            if r.safe and not BAY_AREA.inside(x, z):
+            if r.safe and not self.terrain.bay_area.inside(x, z):
                 r.safe = False
             last = r.pts[-1]
             if math.dist(last, (x, y, z)) >= PIECE and len(r.pts) < MAX_POINTS:
@@ -358,13 +380,15 @@ class Round:
 
     def _raise_bay(self, dt: float) -> None:
         if self.bay_up is None and (self.clock > BAY_SECONDS
-                                    or not any(BAY_AREA.inside(r.x, r.z) for r in self.alive)):
+                                    or not any(self.terrain.bay_area.inside(r.x, r.z) for r in self.alive)):
             self.bay_up = self.clock
         if self.bay_up is not None and self.terrain.bay > 0:
             self.terrain.bay = max(0.0, 1 - (self.clock - self.bay_up) / BAY_RISE)
             for r in self.alive:            # anyone still in the bay rises with it
-                if BAY_AREA.inside(r.x, r.z) and r.vy == 0:
+                if self.terrain.bay_area.inside(r.x, r.z) and r.vy == 0:
                     r.y = self.terrain.ground(r.x, r.z, 0)[0]
+                if self.terrain.bay == 0:   # a bike that stayed behind loses its shield with the bay, or it could
+                    r.safe = False          # ride through the walls others left on their way out
 
     def remove(self, rider: Rider, cause: str) -> None:
         rider.alive, rider.cause, rider.by = False, cause, None
@@ -386,14 +410,24 @@ class Seat:
         return self.color is not None
 
 
+@dataclass(frozen=True)
+class Duel:
+    """A challenge: two riders alone in a round, for `amount` Cipher Shards."""
+    a: str
+    b: str
+    amount: int
+
+
 class Arena:
     def __init__(self, arena_id: str, name: str, rules: Rules, server: str = "", practice: bool = False,
-                 rng: Optional[random.Random] = None):
+                 rng: Optional[random.Random] = None, solo: bool = False, bots: Optional[int] = None):
         self.id, self.name, self.server, self.rules, self.practice = arena_id, name, server, rules, practice
+        self.solo = solo                # the tutorial
         self.rng = rng or random.Random()
         self.seats: dict[str, Seat] = {}
         self.people = 0                 # humans in the voice channel, playing or not
-        self.bots = 1 if practice else 0
+        self.bots = 0 if solo or not practice else (1 if bots is None else max(0, min(MAX_BOTS, bots)))
+        self.duel: Optional[Duel] = None
         self.round: Optional[Round] = None
         self.riding = False
         self.start_at: Optional[float] = None
@@ -435,6 +469,10 @@ class Arena:
             return None
         return max(0, math.ceil(seat.away_since + self.rules.grace_seconds - now))
 
+    @property
+    def min_riders(self) -> int:
+        return 1 if self.solo else self.rules.min_riders
+
     def blocked(self, seat: Seat) -> str:
         """Why this person can't get ready now, or an empty string."""
         if self.practice:
@@ -453,6 +491,13 @@ class Arena:
             return "You're watching."
         if self.riding:
             return "A round is running. You can join the next one."
+        if self.duel is not None:
+            if seat_id in (self.duel.a, self.duel.b) and not ready:
+                self.duel, self.start_at = None, None       # stepping back calls the challenge off
+                for s in self.seats.values():
+                    s.color = None
+                return ""
+            return "A challenge is about to start. You can ride in the next round."
         if not ready:
             seat.color = None
             return ""
@@ -466,8 +511,23 @@ class Arena:
         seat.color = free[0]
         return ""
 
+    def start_duel(self, a: str, b: str, amount: int, now: float) -> str:
+        """Begin a challenge's countdown: only these two ride. Returns the reason when it can't."""
+        if self.riding or self.duel is not None:
+            return "A round is running here. Try again when it ends."
+        for seat_id in (a, b):
+            seat = self.seats.get(seat_id)
+            if seat is None or not seat.present:
+                return "You both need to be in this voice channel with the game open."
+        for seat in self.seats.values():
+            seat.color = None
+        self.seats[a].color, self.seats[b].color = 0, 1
+        self.duel = Duel(a, b, amount)
+        self.start_at = now + self.rules.start_seconds
+        return ""
+
     def set_bots(self, count: int) -> None:
-        if self.practice and not self.riding:
+        if self.practice and not self.solo and not self.riding:
             self.bots = max(0, min(MAX_BOTS, count))
 
     def control(self, seat_id: str, steer: int, gas: bool) -> None:
@@ -480,33 +540,44 @@ class Arena:
         """Move the arena on to `now`. Returns what everyone watching should be told, in order."""
         if self.riding:
             return self._ride(now)
+        events = []
         ready = [s for s in self.seats.values() if s.ready]
         for seat in ready:
-            if self.blocked(seat):
+            if self.duel is not None and seat.id in (self.duel.a, self.duel.b):
+                if not seat.present:            # left voice before the start: the challenge is off
+                    seat.color = None
+            elif self.blocked(seat):
                 seat.color = None
         ready = [s for s in ready if s.ready]
-        if not ready or len(ready) + self.bots < self.rules.min_riders:
+        if self.duel is not None and len(ready) < 2:
+            events.append({"t": "duel-off", "a": self.duel.a, "b": self.duel.b})
+            self.duel = None
+            for seat in ready:
+                seat.color = None
+            ready = []
+        bots = 0 if self.duel is not None else self.bots
+        if not ready or len(ready) + bots < self.min_riders:
             self.start_at = None
-            return []
+            return events
         if self.start_at is None:
             self.start_at = now + (0 if self.practice else self.rules.start_seconds)
         if now < self.start_at:
-            return []
+            return events
         self.start_at = None
         riders = [Rider(s.id, s.name, s.color) for s in ready]
         free = [c for c in range(MAX_RIDERS) if c not in {s.color for s in ready}]
-        riders += [Rider(f"bot:{name}", name, color, bot=True) for name, color in zip(BOT_NAMES[:self.bots], free)]
-        self.round = Round(riders, rng=self.rng)
+        riders += [Rider(f"bot:{name}", name, color, bot=True) for name, color in zip(BOT_NAMES[:bots], free)]
+        self.round = Round(riders, rng=self.rng, terrain=Terrain(arena_scale(len(riders))), solo=self.solo)
         for r in riders:
             r.sent = len(r.pts)
         self.riding = True
         self.next_tick = now
-        return [self.snapshot()]
+        return events + [self.snapshot()]
 
     def snapshot(self) -> dict:
         """The whole round, for its start and for someone who opens the page during it."""
         rnd = self.round
-        return {"t": "round", "c": round(rnd.clock, 3), "bay": rnd.terrain.bay,
+        return {"t": "round", "c": round(rnd.clock, 3), "bay": rnd.terrain.bay, "arena": rnd.terrain.layout(),
                 "riders": [{**r.public(r.sent), "s": r.state()} for r in rnd.riders]}
 
     def _state(self) -> dict:
@@ -547,7 +618,9 @@ class Arena:
     def _finish(self) -> dict:
         self.riding = False
         alive = self.round.alive
-        if not alive:
+        if self.solo:
+            winner, text = None, "Derezzed. That's the tutorial done."
+        elif not alive:
             winner, text = None, "Draw. Nobody is left on the grid."
         elif len(alive) > 1:
             winner, text = None, "The bots win."
@@ -557,5 +630,9 @@ class Arena:
                 self.seats[winner].wins += 1
         for seat in self.seats.values():
             seat.color, seat.away_since = None, None
-        return {"t": "end", "c": round(self.round.clock, 3), "winner": winner,
-                "color": alive[0].color if len(alive) == 1 else None, "text": text}
+        end = {"t": "end", "c": round(self.round.clock, 3), "winner": winner,
+               "color": alive[0].color if len(alive) == 1 and not self.solo else None, "text": text}
+        if self.duel is not None:
+            end["duel"] = {"a": self.duel.a, "b": self.duel.b, "amount": self.duel.amount}
+            self.duel = None
+        return end

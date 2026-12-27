@@ -340,9 +340,13 @@ def cookie(uid):
     return {"Cookie": f"{w.SESSION_COOKIE}={w.sign(SECRET, session)}"}
 
 
-async def open_game(client, uid=None, query=""):
+async def open_game(client, uid=None, query="", mode="voice"):
+    """A page, with `mode` picked from its start menu (None stays on the menu)."""
     origin = f"http://{client.host}:{client.port}"
-    return await client.ws_connect("/lightcycle/ws" + query, headers={"Origin": origin, **(cookie(uid) if uid else {})})
+    ws = await client.ws_connect("/lightcycle/ws" + query, headers={"Origin": origin, **(cookie(uid) if uid else {})})
+    if mode:
+        await ws.send_json({"t": "mode", "m": mode})
+    return ws
 
 
 async def until(ws, test):
@@ -430,8 +434,12 @@ def test_test_mode_plays_a_round_in_one_tab(monkeypatch):
         bot, guild, app, client = await setup()
         page = await (await client.get("/lightcycle")).text()
         assert "app.js" in page and (await client.get("/lightcycle/app.js")).status == 200
-        ws = await open_game(client)
+        ws = await open_game(client, mode=None)
         hello = await until(ws, lambda m: m["t"] == "hello")
+        assert (await until(ws, lobby_with(mode="menu")))["voice"] == "Test channel"
+        await ws.send_json({"t": "mode", "m": "bots"})
+        await until(ws, lobby_with(name="Bot game", bots=3))
+        await ws.send_json({"t": "bots", "n": 1})
         assert hello["test"] and hello["arena"]["zones"] and hello["lines"]["count.0"] == "Three!"
         assert hello["voice"] == [] and (await client.get("/lightcycle/voice/count.0.wav")).status == 404
         await ws.send_json({"t": "second", "on": True})
@@ -464,7 +472,7 @@ def test_voice_channels_are_arenas_and_others_watch(monkeypatch):
         lounge = guild.add_channel(Voice(70, "Lounge"))
         lounge.guild = guild
         one, two, three = (guild.get_member(i) for i in (1, 2, 3))
-        a, watcher = await open_game(client, 1), await open_game(client, 3)
+        a, watcher = await open_game(client, 1), await open_game(client, 3, mode="watch")
         await until(a, lobby_with(arena=None))
         sit(one, lounge)
         await until(a, lambda m: m["t"] == "lobby" and "1 more person" in m.get("blocked", ""))
@@ -488,3 +496,114 @@ def test_voice_channels_are_arenas_and_others_watch(monkeypatch):
         assert not app.lightcycle.clients and not app.lightcycle.arenas
         await bot.db.close()
     run(go())
+
+
+def test_tutorial_and_bot_games_are_private_and_need_no_voice(monkeypatch):
+    monkeypatch.setenv("LIGHTCYCLE_ENABLED", "1")
+    monkeypatch.setattr("mcpbot.lightcycle.COUNTDOWN", 0.05)
+
+    async def go():
+        bot, guild, app, client = await setup()
+        a, b = await open_game(client, 1, mode="tutorial"), await open_game(client, 2, mode="bots")
+        assert (await until(a, lobby_with(name="Tutorial")))["blocked"] == ""
+        await until(b, lobby_with(name="Bot game"))
+        assert len(app.lightcycle.arenas) == 2 and app.lightcycle.watchable(app.lightcycle.clients.pop()) == []
+        await client.close()
+        await bot.db.close()
+    run(go())
+
+
+def test_tutorial_rides_alone_until_it_crashes():
+    arena = Arena("tutorial:1", "Tutorial", Rules(), practice=True, solo=True)
+    arena.join("1", "A")
+    arena.set_bots(5)
+    assert arena.bots == 0 and arena.set_ready("1", True) == ""
+    events = arena.update(0)
+    assert events[-1]["t"] == "round" and len(events[-1]["riders"]) == 1
+    assert not arena.round.over
+    arena.round.remove(arena.round.riders[0], "edge")
+    assert arena.round.over and "tutorial" in arena._finish()["text"]
+
+
+def test_the_arena_grows_with_more_riders():
+    from mcpbot.lightcycle import AW, arena_scale
+    assert arena_scale(1) == arena_scale(2) == 1 and arena_scale(3) == pytest.approx(1.2)
+    assert arena_scale(8) == pytest.approx(2.2)
+    big = Terrain(arena_scale(4))
+    assert big.layout()["w"] == pytest.approx(AW * 1.4) and big.ground(-55 * 1.4, 0, 3.8)[0] == pytest.approx(4)
+    arena = Arena("p", "P", Rules(), practice=True, bots=5)
+    arena.join("1", "A")
+    arena.set_ready("1", True)
+    snap = arena.update(0)[-1]
+    assert snap["arena"]["w"] == pytest.approx(AW * 1.8) and arena.round.terrain.hw == pytest.approx(200 * 1.8)
+
+
+def test_a_duel_is_two_riders_and_ends_with_the_stake():
+    arena = voice_arena(people=3)
+    for seat in ("0", "1", "2"):
+        arena.join(seat, f"P{seat}")
+    arena.bots = 2
+    arena.set_ready("2", True)
+    assert arena.start_duel("0", "1", 20, 0) == "" and not arena.seats["2"].ready
+    assert "challenge" in arena.set_ready("2", True)
+    events = arena.update(arena.rules.start_seconds)
+    assert [r["id"] for r in events[-1]["riders"]] == ["0", "1"]
+    now = arena.rules.start_seconds
+    arena.round.remove(arena.round.rider("1"), "voice")
+    end = arena.update(now + 1)[-1]
+    assert end["winner"] == "0" and end["duel"] == {"a": "0", "b": "1", "amount": 20} and arena.duel is None
+
+
+def test_a_duel_is_off_if_one_leaves_voice_first():
+    arena = voice_arena()
+    arena.start_duel("0", "1", 5, 0)
+    arena.set_present("1", False, 1)
+    assert arena.update(2) == [{"t": "duel-off", "a": "0", "b": "1"}] and arena.duel is None
+    arena.start_duel("0", "1", 5, 3)
+    assert arena.set_ready("1", False) == "" and arena.duel is None and not arena.seats["0"].ready
+
+
+def test_challenge_for_cipher_shards(monkeypatch):
+    monkeypatch.setenv("LIGHTCYCLE_ENABLED", "1")
+    monkeypatch.setenv("LIGHTCYCLE_START_SECONDS", "0")
+    monkeypatch.setattr("mcpbot.lightcycle.COUNTDOWN", 0.05)
+    monkeypatch.setattr(wl, "SYNC_SECONDS", 0.05)
+
+    async def go():
+        bot, guild, app, client = await setup()
+        lounge = guild.add_channel(Voice(70, "Lounge"))
+        lounge.guild = guild
+        for uid in (1, 2):
+            sit(guild.get_member(uid), lounge)
+        await bot.db.change_shards(guild.id, 1, 100, "test")
+        await bot.db.change_shards(guild.id, 2, 30, "test")
+        await bot.db.set_setting(guild.id, "gift_daily_max", 40)
+        a, b = await open_game(client, 1), await open_game(client, 2)
+        await until(b, lobby_with(name="Lounge"))
+        await a.send_json({"t": "purse"})
+        assert (await until(a, lambda m: m["t"] == "purse")) == {"t": "purse", "have": 100, "room": 40, "on": True}
+        await a.send_json({"t": "challenge", "to": "2", "n": 35})
+        await until(a, lobby_with(notice="user2 doesn't have 35 Ciphers."))
+        await a.send_json({"t": "challenge", "to": "2", "n": 50})
+        await until(a, lobby_with(notice="You can ride for 40 Ciphers more today."))
+        await a.send_json({"t": "challenge", "to": "2", "n": 25})
+        assert (await until(b, lambda m: m["t"] == "lobby" and m["offers"]))["offers"] == [{"from": "1", "amount": 25}]
+        await b.send_json({"t": "answer", "from": "1", "yes": True})
+        riders = (await until(a, lambda m: m["t"] == "round"))["riders"]
+        assert [r["id"] for r in riders] == ["1", "2"]
+        sit(guild.get_member(2), None)              # leaving voice loses (no grace set in this test: 15 s is long)
+        app.lightcycle.arenas[f"{guild.id}:70"].round.remove(
+            app.lightcycle.arenas[f"{guild.id}:70"].round.rider("2"), "voice")
+        assert (await until(a, lambda m: m["t"] == "paid"))["text"] == "user1 wins 25 Ciphers from user2."
+        assert (await bot.db.get_member(guild.id, 1))["cipher_shards"] == 125
+        assert (await bot.db.get_member(guild.id, 2))["cipher_shards"] == 5
+        assert [r["amount"] for r in await bot.db.recent_challenges(guild.id)] == [25]
+        await client.close()
+        await bot.db.close()
+    run(go())
+
+
+def test_a_bike_left_in_the_bay_loses_its_shield_when_the_bay_rises():
+    game = started("A", "B")
+    go(game, BAY_SECONDS + 2)
+    assert game.terrain.bay == 0 and not any(r.safe for r in game.alive)

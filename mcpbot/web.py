@@ -93,7 +93,7 @@ TABS = (("dashboard", "Dashboard"), ("stats", "Overview"), ("stats_messages", "M
         ("stats_media", "Media"), ("stats_emoji", "Emoji"), ("stats_channels", "Channels"), ("stats_members", "Members"),
         ("stats_games", "Games"), ("ranks", "Ranks"), ("members", "Members"), ("activity", "Energy"),
         ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("glitch", "Glitch Hunt"), ("surge", "Energy Surge"),
-        ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("diskcheck", "Disc Check"), ("raid", "Firewall Breach"), ("welcome", "Welcome"), ("status", "Bot status"), ("rewards", "Rewards"),
+        ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("diskcheck", "Disc Check"), ("raid", "Firewall Breach"), ("lightcycle", "Light cycles"), ("welcome", "Welcome"), ("status", "Bot status"), ("rewards", "Rewards"),
         ("commands", "Commands"), ("settings", "General"), ("audit", "Logs"), ("audit_ai", "AI Usage"), ("audit_barcodes", "Barcodes"),
         ("events_calendar", "Calendar"), ("events", "Events"), ("events_games", "Games"),
         ("events_settings", "Settings"))
@@ -102,7 +102,7 @@ NAV = (("dashboard", "Dashboard", ()),
        ("stats", "Stats", ("stats", "stats_messages", "stats_voice", "stats_media", "stats_emoji", "stats_channels",
                            "stats_members", "stats_games")),
        ("members", "Members", ()), ("games", "Games", ("game", "glitch", "surge", "heist", "recognizer", "trivia",
-                                                                     "diskcheck", "raid")),
+                                                                     "diskcheck", "raid", "lightcycle")),
        ("events", "Events", ("events_calendar", "events", "events_games", "events_settings")),
        ("config", "Settings", ("ranks", "activity", "telemetry", "welcome", "status", "rewards", "commands", "settings")),
        ("audit", "Audit", ("audit", "audit_ai", "audit_barcodes")))
@@ -1397,6 +1397,12 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
          "don't lower the buyer's reward.", "bool"),
         ("hint_ranks", "Who can buy", "Ranks that can buy hints. None ticked means every rank.", "ranks"),
         ("hint_cost", "Hint cost", "Cipher Shards each hint costs.", "int:0:10000"),
+    ],
+    "lightcycle": [
+        ("lightcycle_challenge_enabled", "Challenges", "Let members in a voice channel challenge each other to a light "
+         "cycle round for Cipher Shards. The winner takes the stake from the loser; a draw changes nothing.", "bool"),
+        ("lightcycle_challenge_daily_max", "Daily challenge limit", "Most Cipher Shards one member can win or lose in "
+         "challenges in 24 hours. 0 means the same as the daily gift limit.", "int:0:100000"),
     ],
     "reward_gift": [
         ("gift_enabled", "Gifts", "Let members send their Cipher Shards to each other from the shop.", "bool"),
@@ -2971,6 +2977,26 @@ class WebApp:
                 + "<h2>Recent hints bought</h2>" + table("hints", [("Member", None), ("Round", None), ("Hint", None),
                                                                    ("Ciphers", None), ("When (Pacific)", None)], rows,
                                                          "No hints bought yet.", search=False))
+
+    async def tab_lightcycle(self, server, member, csrf, request) -> tuple[str, str]:
+        settings = await self.bot.db.get_settings(server.id)
+        limit = settings["lightcycle_challenge_daily_max"] or settings["gift_daily_max"]
+        rows = [[(member_name(server, c["user_id"]), c["user_id"]),
+                 (member_name(server, int(c["reason"].split()[-1])), 0), (str(c["amount"]), c["amount"]),
+                 (pacific(c["created_at"]), c["created_at"])]
+                for c in await self.bot.db.recent_challenges(server.id, 20)]
+        state = ("The game is on: members play it at <code>/lightcycle</code> on this page's address."
+                 if self.lightcycle is not None else
+                 "The game is off on this bot (<code>LIGHTCYCLE_ENABLED</code> in <code>.env</code>). These settings "
+                 "apply once it's on.")
+        return (f"A 3D light cycle game in the browser. {state} Members can play the tutorial and bot games any time; "
+                "riding against others and challenges need a shared voice channel.",
+                self.settings_form(server, "lightcycle", settings, csrf)
+                + f"<p class='muted'>Right now a member can stake up to {limit} Cipher Shards a day. Stakes only move "
+                  "when a challenge ends; a member who left can lose only what they still have.</p>"
+                + "<h2>Recent challenges</h2>" + table("challenges", [("Winner", None), ("Loser", None),
+                                                                       ("Ciphers", None), ("When (Pacific)", None)],
+                                                        rows, "No challenges yet.", search=False))
 
     async def rewards_gift(self, server, settings, csrf, request) -> str:
         rows = [[(member_name(server, g["user_id"]), g["user_id"]),

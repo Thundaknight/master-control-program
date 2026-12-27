@@ -100,3 +100,44 @@ def test_no_key_no_requests(tmp_path):
     run(an.keep_recording(clips))                                 # returns at once without a key
     assert clips.missing()
     assert run(an.record(None, ["Three!"])) is None
+
+
+class FakeResponse:
+    def __init__(self, status, data):
+        self.status, self.data = status, data
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def json(self):
+        return self.data
+
+    async def text(self):
+        return json.dumps(self.data)
+
+
+class FakeHttp:
+    def __init__(self, response):
+        self.response, self.calls = response, []
+
+    def post(self, url, json=None, headers=None):
+        self.calls.append((url, json, headers))
+        return self.response
+
+
+def test_the_request_reads_only_the_lines_and_keeps_the_key_in_a_header(monkeypatch):
+    import base64
+    monkeypatch.setenv("GEMINI_API_KEY", "k" * 20)
+    audio = b"\1\0" * 10
+    http = FakeHttp(FakeResponse(200, {"candidates": [{"content": {"parts": [
+        {"inlineData": {"mimeType": "audio/L16;rate=24000", "data": base64.b64encode(audio).decode()}}]}}]}))
+    assert run(an.record(http, ["Three!", "Two!"])) == audio
+    url, body, headers = http.calls[0]
+    part = body["contents"][0]["parts"][0]
+    assert part["text"] == "Three!" + an.GAP + "Two!" and part["speech_metadata"]["style"] == an.STYLE
+    assert body["generationConfig"]["speechConfig"]["voiceConfig"]["voice"] == "Alnilam"
+    assert headers["x-goog-api-key"] == "k" * 20 and "k" * 20 not in url
+    assert run(an.record(FakeHttp(FakeResponse(429, {"error": "busy"})), ["Three!"])) is None
