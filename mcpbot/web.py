@@ -3260,9 +3260,7 @@ class WebApp:
 
     async def tab_settings(self, server, member, csrf, request) -> str:
         settings = await self.bot.db.get_settings(server.id)
-        return (self.settings_form(server, "settings", settings, csrf, member)
-                + '<p class="muted">The bot token, Discord login secret and Gemini key are set in the container\'s '
-                  'environment, never here.</p>')
+        return self.settings_form(server, "settings", settings, csrf, member)
 
     # ---- Events (webevents.py) ----
     async def tab_events_calendar(self, server, member, csrf, request) -> str:

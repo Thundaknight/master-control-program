@@ -12,7 +12,8 @@ For a short overview and quick install, see [README.md](README.md); every comman
   IDs. **Set it when you update:** without it no server can use Gemini, and AI Usage and Barcodes are hidden. Servers
   not on the list use the built-in text, word list and questions, their Gemini switches say it isn't available, and
   the AI Usage and Barcodes pages and the Scan button are hidden and blocked. MCP logs a warning at startup when
-  `GEMINI_API_KEY` is set and the list is empty. No schema change.
+  `GEMINI_API_KEY` is set and the list is empty. The note about the bot token, login secret and Gemini key is gone from
+  Settings, General. No schema change.
 - **2026-12-27, Terms of Service and Privacy Policy:** two public pages, `/terms` and `/privacy`, that need no log in
   and are linked under the login button. They name no server, domain or person. New optional variable `LEGAL_CONTACT`
   sets the contact they show; empty tells people to message an administrator of their Discord server. See
