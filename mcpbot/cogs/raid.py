@@ -570,12 +570,13 @@ class FirewallBreach(commands.Cog):
         rows = await db.recent_raid_questions(guild_id, 40)
         text = await gemini_text(trivia.prompt(rules.BATCH, trivia.pick_categories(rules.BATCH, self.rng),
                                                [json.loads(r["question"])["q"] for r in rows]),
-                                 temperature=1.0, label=GAME)
+                                 server_id=guild_id, temperature=1.0, label=GAME)
         questions = [q for q in trivia.parse_ai(text, self.rng) if trivia.key(q.text) not in asked]
         if not questions:
             self.gemini_rest[guild_id] = now + GEMINI_REST
             return 0
-        extras = await gemini_text(rules.extras_prompt(rules.BATCH, 3, sorted(used_words)), temperature=1.0, label=GAME)
+        extras = await gemini_text(rules.extras_prompt(rules.BATCH, 3, sorted(used_words)), server_id=guild_id,
+                                   temperature=1.0, label=GAME)
         lists = await self.term_lists(guild_id)
         words, phrases = rules.parse_extras(extras, lists)
         words = [w for w in dict(words).items() if w[0] not in used_words]

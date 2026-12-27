@@ -7,6 +7,7 @@ import pytest
 from mcpbot import aiusage, telemetry
 from mcpbot.db import Database
 
+from .fakes import SERVER
 from .test_web import client_for
 
 
@@ -92,8 +93,8 @@ def test_gemini_text_logs_usage_and_failures(monkeypatch):
     async def go():
         aiusage.set_recorder(recorder)
         try:
-            ok = await telemetry.gemini_text("p", session=FakeSession(200, reply), label="Grid Trivia")
-            bad = await telemetry.gemini_text("p", session=FakeSession(400, {}), label="Rename check")
+            ok = await telemetry.gemini_text("p", server_id=SERVER, session=FakeSession(200, reply), label="Grid Trivia")
+            bad = await telemetry.gemini_text("p", server_id=SERVER, session=FakeSession(400, {}), label="Rename check")
         finally:
             aiusage.set_recorder(None)
         return ok, bad
@@ -117,11 +118,11 @@ def test_gemini_text_tries_again_when_gemini_is_busy(monkeypatch):
         aiusage.set_recorder(recorder)
         try:
             busy = FakeSession(503, {}, (503, {}), (200, reply))
-            ok = await telemetry.gemini_text("p", session=busy, label="Decrypt word", retry_delays=(0, 0))
+            ok = await telemetry.gemini_text("p", server_id=SERVER, session=busy, label="Decrypt word", retry_delays=(0, 0))
             down = FakeSession(503, {})
-            gone = await telemetry.gemini_text("p", session=down, label="Decrypt word", retry_delays=(0, 0))
+            gone = await telemetry.gemini_text("p", server_id=SERVER, session=down, label="Decrypt word", retry_delays=(0, 0))
             refused = FakeSession(400, {}, (200, reply))
-            bad = await telemetry.gemini_text("p", session=refused, label="Rename check", retry_delays=(0, 0))
+            bad = await telemetry.gemini_text("p", server_id=SERVER, session=refused, label="Rename check", retry_delays=(0, 0))
         finally:
             aiusage.set_recorder(None)
         return ok, busy.posts, gone, down.posts, bad, refused.posts

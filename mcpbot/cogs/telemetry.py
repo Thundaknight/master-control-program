@@ -354,7 +354,8 @@ async def make_report(bot, guild: discord.Guild, settings, now: Optional[datetim
     today = end.date()
     quips = builtin_quips(lines, today, guild.name)
     if settings["report_ai"]:
-        quips = merge_quips(await gemini_quips(lines, stats, today, thresholds, server=guild.name), quips)
+        quips = merge_quips(await gemini_quips(lines, stats, today, thresholds, server=guild.name,
+                                               server_id=guild.id), quips)
     return build_embed(lines, quips, start, yesterday, test=test)
 
 

@@ -501,7 +501,7 @@ class Decrypt(commands.Cog):
         since = (today - timedelta(days=rules.REUSE_DAYS)).isoformat()
         avoid = await self.bot.db.words_since(guild_id, since)
         for _ in range(2):
-            text = await gemini_text(rules.word_prompt(avoid), temperature=1.0, label="Decrypt word")
+            text = await gemini_text(rules.word_prompt(avoid), server_id=guild_id, temperature=1.0, label="Decrypt word")
             if text is None:
                 break                                   # no key or Gemini is down: don't wait on a second try
             picked = rules.parse_word_reply(text, avoid)
@@ -515,8 +515,8 @@ class Decrypt(commands.Cog):
         Rewards shop is the same one the public hint shows later."""
         if rnd["clue"]:
             return
-        text = await gemini_text(rules.clue_prompt(rnd["word"]), temperature=0.9, json_reply=False,
-                                 label="Decrypt clue")
+        text = await gemini_text(rules.clue_prompt(rnd["word"]), server_id=rnd["server_id"], temperature=0.9,
+                                 json_reply=False, label="Decrypt clue")
         await self.bot.db.update_round(rnd["id"], clue=rules.safe_clue(text, rnd["word"]) or fallback_clue(rnd["word"]))
 
     async def open_round_for(self, guild_id: int):
@@ -754,7 +754,7 @@ class Decrypt(commands.Cog):
             if real is None:
                 await interaction.response.defer(ephemeral=True, thinking=True)     # Discord only waits 3 seconds
                 reply = interaction.followup.send
-                real = await self.ask_word(guess)
+                real = await self.ask_word(guild.id, guess)
                 rnd = await db.get_round(round_id)
                 if rnd is None or rnd["closed"]:
                     await reply("Too late: this transmission has closed.", ephemeral=True)
@@ -799,11 +799,11 @@ class Decrypt(commands.Cog):
             return True
         return await self.bot.db.word_check(guess)
 
-    async def ask_word(self, guess: str) -> bool:
+    async def ask_word(self, guild_id: int, guess: str) -> bool:
         """Gemini's answer on a guess, saved so each word is asked once. No clear answer (no key, an error, too slow)
         lets the guess through and isn't saved: Gemini being down mustn't stop the game."""
-        text = await gemini_text(rules.guess_prompt(guess), temperature=0, label="Decrypt guess", retry_delays=(),
-                                 timeout=WORD_CHECK_TIMEOUT)
+        text = await gemini_text(rules.guess_prompt(guess), server_id=guild_id, temperature=0,
+                                 label="Decrypt guess", retry_delays=(), timeout=WORD_CHECK_TIMEOUT)
         real = rules.parse_guess_reply(text)
         if real is None:
             return True

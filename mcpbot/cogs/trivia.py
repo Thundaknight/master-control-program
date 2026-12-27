@@ -176,8 +176,8 @@ class GridTrivia(commands.Cog):
         avoid = [q.text for row in await self.bot.db.recent_trivia(guild_id, 8) for q in rules.load(row["questions"])]
         # Ask for a few extra so a bad or repeated one can be dropped.
         categories = rules.pick_categories(count + 2, rng)
-        text = await gemini_text(rules.prompt(len(categories), categories, avoid), temperature=1.0,
-                                 label="Grid Trivia")
+        text = await gemini_text(rules.prompt(len(categories), categories, avoid), server_id=guild_id,
+                                 temperature=1.0, label="Grid Trivia")
         ai = rules.parse_ai(text, rng)
         return rules.choose(ai, rules.load_builtin(rng), recent, count, rng)
 
