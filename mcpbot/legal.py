@@ -9,7 +9,7 @@ import html
 import os
 import re
 
-from . import auditlog
+from . import auditlog, forget
 
 UPDATED = "December 27, 2026"        # change it whenever the wording below changes
 BOT = "Master Control Program"
@@ -156,7 +156,9 @@ report is sent. If no daily report is being sent, they are kept until it is or u
 <li><b>Audit log:</b> {short} days for general changes and {long} days for security, rank and Energy changes.</li>
 <li><b>AI usage counts</b> (no member information): {ai} days.</li>
 <li><b>Everything else</b>, including activity counts, ranks, balances, game history and rename records: kept while the bot
-is in use, until deleted. Leaving a server doesn't delete it automatically.</li>
+is in the server, until deleted on request.</li>
+<li><b>When the bot is removed from a server:</b> everything stored for that server is deleted {left} days later, unless the
+bot is added back before then.</li>
 </ul>
 <p>Posts the bot makes in Discord, including copies of audit entries, stay there until someone deletes them. Technical logs
 and backups can hold some of the same information until they are replaced.</p>
@@ -184,9 +186,14 @@ advertising or tracking cookies.</p>
 <p>You can ask for a copy of the information stored about you, or ask for it to be deleted. {contact} Include
 your Discord user ID and the server's name so the right records can be found. We may ask you to show that the account is
 yours.</p>
-<p>Deleting your data resets your Energy, rank, Cipher Shards and game history, and can't be undone. If you stay
-in the server, new activity is recorded again. We may keep what is needed for security or by law. Messages in Discord
-are deleted through Discord.</p>
+<p>A server's administrators can delete everything the bot stores about you in that server. This resets your Energy,
+rank, Cipher Shards and game history, and can't be undone. Where other members' records mention you, such as a gift
+you sent them or a game you won, the mention is removed and their record is kept. If something you're part of is still
+running, such as a game round or a rename, it is done once that ends. If you stay in the server, you go back to the first
+rank and new activity is recorded again.</p>
+<p>Two things are kept: audit log entries, which are the security record and are deleted on the schedule above, and
+your <code>/recognizer optout</code> choice, so your messages stay out of the "who said it?" game. We may also keep what is needed by law.
+Messages in Discord are deleted through Discord.</p>
 
 <h2>Changes</h2>
 <p>We may update this policy when the bot or the rules change. The date at the top shows the latest version.</p>
@@ -204,4 +211,5 @@ def terms() -> str:
 
 def privacy() -> str:
     days = [kept for _, kept, _ in auditlog.TAGS.values()]
-    return _document("Privacy Policy", PRIVACY, short=min(days), long=max(days), ai=auditlog.AI_USAGE_DAYS)
+    return _document("Privacy Policy", PRIVACY, short=min(days), long=max(days), ai=auditlog.AI_USAGE_DAYS,
+                     left=forget.LEFT_DAYS)

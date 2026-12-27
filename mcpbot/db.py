@@ -16,11 +16,11 @@ from typing import Any, Iterable, Optional
 
 import aiosqlite
 
-from . import auditlog
+from . import auditlog, forget
 from .events import join_tags, parse_tags
 from .grid import ZONE
 
-SCHEMA_VERSION = 49
+SCHEMA_VERSION = 50
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1366,6 +1366,14 @@ CREATE TABLE raid_alerts (
 );
 """
 
+# v50: servers MCP was removed from, and when. Their data is deleted forget.LEFT_DAYS later unless MCP is added back.
+_SCHEMA_V50 = """
+CREATE TABLE departed_servers (
+    server_id INTEGER PRIMARY KEY,
+    left_at   TEXT    NOT NULL
+);
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
@@ -1376,7 +1384,7 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36, 37: _SCHEMA_V37,
               38: _SCHEMA_V38, 39: _SCHEMA_V39, 40: _SCHEMA_V40, 41: _SCHEMA_V41, 42: _SCHEMA_V42,
               43: _SCHEMA_V43, 44: _SCHEMA_V44, 45: _SCHEMA_V45, 46: _SCHEMA_V46,
-              47: _SCHEMA_V47, 48: _SCHEMA_V48, 49: _SCHEMA_V49}
+              47: _SCHEMA_V47, 48: _SCHEMA_V48, 49: _SCHEMA_V49, 50: _SCHEMA_V50}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1919,6 +1927,83 @@ class Database:
         year = ((when or datetime.now(timezone.utc)) - timedelta(days=auditlog.AI_USAGE_DAYS)).astimezone(ZONE)
         await self._count("DELETE FROM ai_usage WHERE day < ?", (year.date().isoformat(),))
         return gone
+
+    # ---- deleting data (forget.py) ----------------------------------------------------
+    async def member_busy(self, server_id: int, user_id: int) -> Optional[str]:
+        """Why a member's data can't be deleted right now, or None."""
+        values = {"s": server_id, "u": user_id, "now": now()}
+        for sql, why in forget.BUSY:
+            if await (await self.conn.execute(sql, values)).fetchone():
+                return why
+        return None
+
+    async def delete_member(self, server_id: int, user_id: int) -> int:
+        """Delete everything stored about one member in one server, in one transaction. Returns how many rows went.
+        Check member_busy first."""
+        values = {"s": server_id, "u": user_id}
+        gone = 0
+        try:
+            # A quiz on their message takes its guesses with it.
+            await self.conn.execute("DELETE FROM recognizer_guesses WHERE round_id IN "
+                                    "(SELECT id FROM recognizer_rounds WHERE server_id = :s AND author_id = :u)", values)
+            # Other members typing their raid charge's phrase hang off their charge.
+            await self.conn.execute("DELETE FROM raid_typers WHERE charge_id IN (SELECT id FROM raid_charges WHERE "
+                                    "user_id = :u AND raid_id IN (SELECT id FROM raids WHERE server_id = :s))", values)
+            for table, columns in forget.MEMBER_ROWS:
+                cur = await self.conn.execute(f"DELETE FROM {table} WHERE {forget.where_member(table, columns)}", values)
+                gone += cur.rowcount
+            for table, column in forget.MEMBER_REFS:
+                scope = f"{forget.CHILDREN[table][0]} IN ({forget.CHILDREN[table][1]})" if table in forget.CHILDREN \
+                    else "server_id = :s"
+                await self.conn.execute(f"UPDATE {table} SET {column} = NULL WHERE {scope} AND {column} = :u", values)
+            for reason in forget.LEDGER_REASONS:
+                await self.conn.execute("UPDATE shard_ledger SET reason = ? WHERE server_id = ? AND reason = ?",
+                                        (reason.format(uid=forget.DELETED), server_id, reason.format(uid=user_id)))
+            await self.conn.commit()
+        except Exception:
+            await self.conn.rollback()
+            raise
+        return gone
+
+    async def delete_server(self, server_id: int) -> int:
+        """Delete everything stored for a server, its settings included. Returns how many rows went."""
+        values = {"s": server_id}
+        gone = 0
+        try:
+            for table in forget.CHILDREN:               # listed children first, before the parents they point at
+                gone += (await self.conn.execute(f"DELETE FROM {table} WHERE {forget.where_server(table)}", values)).rowcount
+            for table in await self.server_tables():
+                gone += (await self.conn.execute(f"DELETE FROM {table} WHERE server_id = :s", values)).rowcount
+            await self.conn.commit()
+        except Exception:
+            await self.conn.rollback()
+            raise
+        return gone
+
+    async def server_tables(self) -> list[str]:
+        """Every table with a server_id column, so a new one is covered without being listed."""
+        out = []
+        for row in await self._all("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"):
+            columns = {c["name"] for c in await self._all(f"PRAGMA table_info({row['name']})")}
+            if "server_id" in columns:
+                out.append(row["name"])
+        return out
+
+    async def known_servers(self) -> set[int]:
+        rows = await self._all("SELECT server_id FROM settings UNION SELECT server_id FROM members")
+        return {r["server_id"] for r in rows}
+
+    async def mark_departed(self, server_id: int, at: Optional[str] = None) -> None:
+        """Remember when MCP left a server. A second call keeps the first time."""
+        await self._run("INSERT OR IGNORE INTO departed_servers (server_id, left_at) VALUES (?, ?)",
+                        (server_id, at or now()))
+
+    async def clear_departed(self, server_id: int) -> None:
+        await self._run("DELETE FROM departed_servers WHERE server_id = ?", (server_id,))
+
+    async def departed_before(self, cutoff: str) -> list[int]:
+        rows = await self._all("SELECT server_id FROM departed_servers WHERE left_at < ?", (cutoff,))
+        return [r["server_id"] for r in rows]
 
     # ---- voice stays (from Frostgate) -------------------------------------------------
     async def open_voice(self, server_id: int, channel_id: int, user_id: int, at: str,

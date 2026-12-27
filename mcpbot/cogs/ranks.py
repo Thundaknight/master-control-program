@@ -1,20 +1,21 @@
 """Scheduled rank checks and the member-facing /status command.
 
-- Every night at 00:10 Pacific: re-check promotions for everyone (catches anything missed).
+- Every night at 00:10 Pacific: re-check promotions for everyone (catches anything missed), prune the audit log and
+  delete the data of servers MCP left (forget.py).
 - Monday 09:00 Pacific: the weekly demotion check for last Monday to Sunday.
 - Thursday 09:00 Pacific: upkeep warnings by DM, when turned on.
 """
 from __future__ import annotations
 
 import logging
-from datetime import time
+from datetime import datetime, time, timedelta, timezone
 from typing import Optional
 
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import grid
+from .. import forget, grid
 from ..common import rank_role_name
 
 log = logging.getLogger("mcp")
@@ -49,6 +50,23 @@ class Ranks(commands.Cog):
                 log.info("Pruned %d old audit log entries", gone)
         except Exception:
             log.exception("Audit log prune failed")
+        try:
+            await self.forget_departed()
+        except Exception:
+            log.exception("Deleting departed servers failed")
+
+    async def forget_departed(self, when: Optional[datetime] = None) -> list[int]:
+        """Delete servers MCP left more than forget.LEFT_DAYS ago. Returns their ids."""
+        cutoff = ((when or datetime.now(timezone.utc)) - timedelta(days=forget.LEFT_DAYS)).isoformat(timespec="seconds")
+        gone = []
+        for server_id in await self.bot.db.departed_before(cutoff):
+            if self.bot.get_guild(server_id) is not None:      # added back while no event reached MCP
+                await self.bot.db.clear_departed(server_id)
+                continue
+            rows = await self.bot.db.delete_server(server_id)
+            log.info("Deleted %d rows for server %s, %d days after MCP left it", rows, server_id, forget.LEFT_DAYS)
+            gone.append(server_id)
+        return gone
 
     @tasks.loop(time=time(9, 0, tzinfo=grid.ZONE))
     async def morning(self) -> None:

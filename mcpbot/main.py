@@ -9,7 +9,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from . import aiusage, decrypt, grid, home, slash
+from . import aiusage, decrypt, forget, grid, home, slash
 from .common import BotError
 from .db import Database
 from .engine import RankEngine
@@ -128,10 +128,23 @@ class MasterControlProgram(commands.Bot):
         for guild in self.guilds:
             await self.prepare_guild(guild)
 
+        # A server that went while MCP was offline sent no remove event.
+        present = {g.id for g in self.guilds}
+        for server_id in await self.db.known_servers() - present:
+            await self.db.mark_departed(server_id)
+
     async def on_guild_join(self, guild: discord.Guild) -> None:
         await self.prepare_guild(guild)
 
+    async def on_guild_available(self, guild: discord.Guild) -> None:
+        await self.db.clear_departed(guild.id)
+
+    async def on_guild_remove(self, guild: discord.Guild) -> None:
+        await self.db.mark_departed(guild.id)
+        log.info("Removed from %s; its data is deleted in %d days unless MCP is added back", guild.id, forget.LEFT_DAYS)
+
     async def prepare_guild(self, guild: discord.Guild) -> None:
+        await self.db.clear_departed(guild.id)
         added = await self.db.seed_ranks(guild.id, grid.DEFAULT_RANKS)
         if added:
             log.info("Created %d default ranks for %s; map them to roles with /mcp rank set", added, guild.id)
