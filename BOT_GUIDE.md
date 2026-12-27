@@ -8,6 +8,10 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-27, Terms of Service and Privacy Policy:** two public pages, `/terms` and `/privacy`, that need no log in
+  and are linked under the login button. They name no server, domain or person. New optional variable `LEGAL_CONTACT`
+  sets the contact they show; empty tells people to message an administrator of their Discord server. See
+  [Terms and privacy pages](#terms-and-privacy-pages). No schema change.
 - **2026-12-24, Firewall Breach:** a new raid game, off by default (Games, Firewall Breach). The server fights one
   Firewall with a shared HP bar over a weekend, in three teams: Scanners, Breakers and Patchers. Schedule a raid or
   open sign-up at once from the page; see [Firewall Breach](#firewall-breach) for the rules. **Pay Cipher Shards** is
@@ -1058,6 +1062,16 @@ under the heading narrow the page to one game. Answers in the Rounds table stay 
 Gifts, admin changes and event rewards are left out of the Cipher Shard donuts. A member's profile (Members,
 click a name) also shows their game rounds, guesses, wins and most played game.
 
+### Terms and privacy pages
+
+`/terms` and `/privacy` on your `WEB_BASE_URL` are public. Paste both addresses into **Terms of Service URL** and
+**Privacy Policy URL** under **General Information** in the developer portal. The text is in `mcpbot/legal.py`: it is a
+template, so review it before you rely on it. The audit log's retention is filled in from the code; everything else has to be updated by hand when
+the bot starts storing or sharing something new (change `UPDATED` too).
+
+MCP has no command that deletes a member's data. A deletion request means removing that user ID's rows from the
+database by hand. Voice stays and stream starts are only cleared (after 30 days) when the daily Telemetry Report posts.
+
 ## Setup
 
 ### Discord developer portal
@@ -1125,6 +1139,7 @@ doesn't pick up changes).
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | (empty) | The application's OAuth2 client. |
 | `WEB_SESSION_SECRET` | (empty) | 32+ random characters that sign login cookies. |
 | `WEB_PORT` | `8095` | Port inside the container (the compose file maps it). |
+| `LEGAL_CONTACT` | (empty) | Contact on `/terms` and `/privacy`: a link (`https://...`), an email address or a sentence. Empty points people to their server's administrators. |
 
 ## Troubleshooting
 

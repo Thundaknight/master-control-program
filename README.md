@@ -26,8 +26,10 @@ admin web page so most settings can be changed without typing commands.
   safe-for-work filter that sees through leetspeak and lookalike letters.
 - **Admin web page** with Discord login: a dashboard, server stats with charts and CSV export, member
   management, game settings with live previews of each post, and a tagged, searchable audit log and Gemini AI token usage.
-- **Privacy by design.** Only counts and ids are stored, never message text. The optional Gemini
+- **Privacy by design.** Ordinary messages are only counted, never stored. The optional Gemini
   integration never receives usernames or messages; puzzle guesses go to it as single words, with no name attached.
+- **Terms of Service and Privacy Policy** pages, public at `/terms` and `/privacy` on the admin page's address.
+  They are a template: review them before you rely on them.
 
 ## Requirements
 
@@ -71,6 +73,7 @@ Edit `.env`. Only `DISCORD_TOKEN` is required.
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | (empty) | From the application's **OAuth2** page. |
 | `WEB_SESSION_SECRET` | (empty) | 32 or more random characters that sign login cookies. |
 | `WEB_PORT` | `8095` | Port the admin page listens on. |
+| `LEGAL_CONTACT` | (empty) | Contact shown on the public `/terms` and `/privacy` pages: a link, an email address or a sentence. Empty points people to their server's administrators. |
 
 The admin page starts only when `WEB_BASE_URL`, both client values and `WEB_SESSION_SECRET` are set.
 Add `WEB_BASE_URL/callback` (for example `https://bot.example.com/callback`) under **OAuth2 >
