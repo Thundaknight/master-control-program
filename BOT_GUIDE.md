@@ -8,6 +8,14 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-27, Gemini, bot status and shared pages only for your own servers:** new variable `HOME_SERVER_IDS`, a list of server
+  IDs. **Set it when you update:** without it no server can use Gemini, the
+  bot shows no status, and AI Usage and Barcodes are hidden. Servers
+  not on the list use the built-in text, word list and questions, their Gemini switches say it isn't available, and
+  the AI Usage and Barcodes pages and the Scan button are hidden and blocked. So is Settings, Bot status, because the
+  bot has one status line for every server. MCP logs a warning at startup when
+  `GEMINI_API_KEY` is set and the list is empty. The note about the bot token, login secret and Gemini key is gone from
+  Settings, General. No schema change.
 - **2026-12-27, Terms of Service and Privacy Policy:** two public pages, `/terms` and `/privacy`, that need no log in
   and are linked under the login button. They name no server, domain or person. New optional variable `LEGAL_CONTACT`
   sets the contact they show; empty tells people to message an administrator of their Discord server. See
@@ -1099,6 +1107,7 @@ database by hand. Voice stays and stream starts are only cleared (after 30 days)
    at `http://<docker host>:8095`, and add the domain's DNS record. Behind Cloudflare's proxy, use SSL
    mode **Full**.
 4. Optional: `GEMINI_API_KEY` from Google AI Studio.
+5. Set `HOME_SERVER_IDS` to your server's ID. Only the servers listed can use Gemini, set the bot status and see AI Usage and Barcodes.
 
 ### On the Docker host
 
@@ -1135,6 +1144,7 @@ doesn't pick up changes).
 | `LOG_LEVEL` | `INFO` | Logging detail. |
 | `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, the daily Decrypt word and clue, the real word check on Decrypt guesses, clues for list words without one, the rename check, Grid Trivia questions, Firewall Breach questions, ciphers and phrases, the daily status thought. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model. Token use per call shows under Audit, AI Usage. |
+| `HOME_SERVER_IDS` | (empty) | Server IDs, separated by commas, that can use Gemini, set the bot status and see Audit, AI Usage and Barcodes. Empty means none can. To copy an ID, turn on Developer Mode in Discord (Settings, Advanced) and right-click the server. |
 | `WEB_BASE_URL` | (empty) | The admin page's public address, such as `https://bot.example.com`. The page starts only when all four web variables are set. |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | (empty) | The application's OAuth2 client. |
 | `WEB_SESSION_SECRET` | (empty) | 32+ random characters that sign login cookies. |
@@ -1192,6 +1202,7 @@ doesn't pick up changes).
 | Shop buttons say "This interaction failed" | The bot was offline when pressed, or the post is from an old version: press Post shop again. |
 | A slash command is missing from the / menu | Is it switched off on Settings, Commands? A change there can take a minute to reach Discord apps; restarting Discord (Ctrl+R on desktop) refreshes the list. If the page says Discord refused the list, MCP retries when it restarts; the log has `Couldn't sync commands` lines. |
 | Commands show up twice | An old copy of MCP's global commands is cached by the Discord app. Restart Discord; MCP clears the global list every time it starts. |
+| Gemini isn't used, or Bot status, AI Usage and Barcodes are missing | Add the server's ID to `HOME_SERVER_IDS` in `.env` and recreate the container (`docker compose up -d`). |
 | Web page "Login failed" | The redirect in the developer portal must be exactly `WEB_BASE_URL/callback`. |
 | `Conflict. The container name "/master-control-program" is already in use` | A container from another compose project has the name. Run `docker rm -f master-control-program` once, then `docker compose up -d --build`. |
 | Scheduled checks happen at the wrong hour | They run on `America/Vancouver`; the image needs tzdata 2026.2 or newer (in `requirements.txt`). |

@@ -27,7 +27,7 @@ from typing import Any, Optional
 import aiohttp
 import discord
 
-from . import aiusage
+from . import aiusage, home
 from .grid import ZONE, discord_ts
 
 log = logging.getLogger("mcp")
@@ -606,15 +606,15 @@ GEMINI_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 GEMINI_RETRY_DELAYS = (3.0, 10.0)           # seconds to wait before the 2nd and 3rd tries
 
 
-async def gemini_text(prompt: str, *, temperature: float = 1.0, json_reply: bool = True,
+async def gemini_text(prompt: str, *, server_id: int, temperature: float = 1.0, json_reply: bool = True,
                       session: Optional[aiohttp.ClientSession] = None, label: str = "Gemini",
                       retry_delays: tuple[float, ...] = GEMINI_RETRY_DELAYS, timeout: float = 30) -> Optional[str]:
     """One Gemini call over plain REST, tried again after `retry_delays` when Gemini is busy or down (HTTP 429/5xx,
     a dropped connection or a timeout). None on no key, any other error, or every try failing. Each try has `timeout`
-    seconds (a `session` passed in keeps its own).
+    seconds (a `session` passed in keeps its own). None too for a server that isn't in HOME_SERVER_IDS (home.py).
     Never logs the key. AI Usage gets one row per try."""
     key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not key:
+    if not key or not home.is_home(server_id):
         return None
     model = os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
     config: dict[str, Any] = {"temperature": temperature, "maxOutputTokens": 1024}
@@ -663,10 +663,12 @@ async def _gemini_try(http, model: str, key: str, body: dict, label: str, attemp
 
 
 async def gemini_quips(lines: list[Line], stats: Stats, today: date, thresholds: tuple[int, ...] = DEFAULT_THRESHOLDS,
-                       session: Optional[aiohttp.ClientSession] = None, server: str = "") -> Optional[dict[str, str]]:
+                       session: Optional[aiohttp.ClientSession] = None, server: str = "", *,
+                       server_id: int) -> Optional[dict[str, str]]:
     if not lines:
         return None
-    text = await gemini_text(prompt_for(lines, stats, today, thresholds, server), session=session, label="Telemetry")
+    text = await gemini_text(prompt_for(lines, stats, today, thresholds, server), server_id=server_id, session=session,
+                             label="Telemetry")
     if text is None:
         return None
     result = parse_ai(text)

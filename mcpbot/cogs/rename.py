@@ -142,9 +142,9 @@ class Rename(commands.Cog):
             (lists.block if row["list"] == "block" else lists.allow).add(row["term"])
         return lists
 
-    async def ai_ok(self, name: str) -> bool:
+    async def ai_ok(self, guild_id: int, name: str) -> bool:
         """Gemini's second opinion. Fails open: the word filter already passed."""
-        text = await gemini_text(namefilter.ai_prompt(name), temperature=0, label="Rename check")
+        text = await gemini_text(namefilter.ai_prompt(name), server_id=guild_id, temperature=0, label="Rename check")
         if text is None:
             return True
         try:
@@ -155,7 +155,7 @@ class Rename(commands.Cog):
     async def name_verdict(self, guild: discord.Guild, target: discord.Member, name: str,
                            settings) -> namefilter.Verdict:
         verdict = namefilter.check(name, await self.term_lists(guild.id), protected_names(guild, target))
-        if verdict.ok and settings["rename_ai_check"] and not await self.ai_ok(name):
+        if verdict.ok and settings["rename_ai_check"] and not await self.ai_ok(guild.id, name):
             return namefilter.Verdict(False, "AI check")
         return verdict
 

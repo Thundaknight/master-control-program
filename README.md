@@ -69,6 +69,7 @@ Edit `.env`. Only `DISCORD_TOKEN` is required.
 | `LOG_LEVEL` | `INFO` | Logging detail. |
 | `GEMINI_API_KEY` | (empty) | Optional. Report quips, puzzle clues, a real word check on puzzle guesses, trivia and raid questions, a second check on renames and the bot's daily status. Built-in text is used without it. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model. |
+| `HOME_SERVER_IDS` | (empty) | Your own server's ID, or several separated by commas. Only these can use Gemini, set the bot status and see the AI Usage and Barcodes pages; empty means none can. |
 | `WEB_BASE_URL` | (empty) | Public address of the admin page, such as `https://bot.example.com`. |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | (empty) | From the application's **OAuth2** page. |
 | `WEB_SESSION_SECRET` | (empty) | 32 or more random characters that sign login cookies. |

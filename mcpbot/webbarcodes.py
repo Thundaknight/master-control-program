@@ -13,8 +13,9 @@ import time
 from datetime import timedelta
 
 import aiohttp
+from aiohttp import web
 
-from . import barcodes, grid
+from . import barcodes, grid, home
 from .webstats import BAR, CSS, JS, card, chart, kpis, n1
 
 e = html.escape
@@ -141,6 +142,8 @@ async def call_scan(url: str) -> dict:
 async def scan(app, request):
     """The Scan for new movies button."""
     server, member, _ = await app._post(request)
+    if not home.is_home(server.id):      # one library and one workflow for the whole bot
+        raise web.HTTPNotFound()
     url = scan_url()
     if not url:
         raise app._back(server, "audit_barcodes", "BARCODE_SCAN_URL isn't set, so MCP can't start a scan.", bad=True)

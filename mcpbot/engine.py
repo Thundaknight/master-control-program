@@ -113,7 +113,7 @@ class RankEngine:
                 top = max((r["rank_number"] for r in ranks), default=new_rank)
                 old_name = rank_role_name(guild, _role_of(ranks, from_rank), from_rank)
                 prompt = rankup.prompt_for(new_rank, new_name, old_name, top, recent, guild.name)
-                line = rankup.parse_reply(await gemini_text(prompt, temperature=1.1, label="Rank up"))
+                line = rankup.parse_reply(await gemini_text(prompt, server_id=guild.id, temperature=1.1, label="Rank up"))
             line = line or rankup.pick_fallback(recent)
             self.recent_lines.add(guild.id, line)
             await self._post(channel, rankup.render(line, member.mention, new_name))

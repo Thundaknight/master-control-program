@@ -2,7 +2,7 @@
 
 Checked every minute: a fixed message wins until it ends; otherwise each Pacific day gets one thought, picked
 when the day's first check runs (just after midnight) and kept in settings, so a restart doesn't change it.
-A bot has one presence for every server, so the first server with the thought turned on decides it.
+A bot has one presence for every server, so the first of the operator's own servers (home.py) with the thought turned on decides it.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from typing import Optional
 import discord
 from discord.ext import commands, tasks
 
-from .. import grid, thoughts
+from .. import grid, home, thoughts
 from ..telemetry import gemini_text
 
 log = logging.getLogger("mcp")
@@ -52,6 +52,8 @@ class BotStatus(commands.Cog):
         now = now or datetime.now(timezone.utc)
         text = None
         for guild in list(self.bot.guilds):
+            if not home.is_home(guild.id):
+                continue
             settings = await self.bot.db.get_settings(guild.id)
             if not settings["status_enabled"]:
                 continue
@@ -81,7 +83,7 @@ class BotStatus(commands.Cog):
         yesterday = settings["status_today"]
         thought = None
         if settings["status_ai"]:
-            reply = await gemini_text(thoughts.prompt_for(lines, [yesterday], guild.name), label="Status")
+            reply = await gemini_text(thoughts.prompt_for(lines, [yesterday], guild.name), server_id=guild.id, label="Status")
             thought = thoughts.clean_reply(reply)
             if thought is None:
                 log.info("Status: no usable Gemini thought, using the built-in list")

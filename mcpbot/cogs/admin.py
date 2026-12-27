@@ -14,7 +14,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from .. import grid
+from .. import grid, home
 from .activity import channel_ids
 from ..common import (
     DEFAULT_WELCOME, NO_PINGS, WELCOME_PLACEHOLDERS, BotError, audit, check_can_post, hierarchy_warnings,
@@ -29,6 +29,12 @@ WeightKey = Literal["message", "media", "message_cooldown", "media_cooldown", "v
                     "stream_points", "stream_minutes", "game_win"]
 
 BACKFILL_TARGET = 5
+
+
+def need_gemini(guild_id: int, enabled: bool) -> None:
+    """Refuse to turn a Gemini feature on in a server that can't use Gemini (home.py)."""
+    if enabled and not home.is_home(guild_id):
+        raise BotError(home.NO_AI)
 
 
 class WelcomeTemplateModal(discord.ui.Modal, title="Welcome message"):
@@ -308,6 +314,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
 
     @report.command(name="ai", description="Turn Gemini's quips on or off (built-in quips are used otherwise)")
     async def report_ai(self, interaction: discord.Interaction, enabled: bool):
+        need_gemini(interaction.guild_id, enabled)
         await self.bot.db.set_setting(interaction.guild_id, "report_ai", int(enabled))
         await audit(self.bot, interaction.guild, interaction.user, "Telemetry AI quips", "on" if enabled else "off")
         await interaction.response.send_message(f"Gemini quips are {'on' if enabled else 'off'}.", ephemeral=True)
@@ -368,7 +375,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
         watches = await self.bot.db.list_watches(gid)
         lines = [
             "Channel: " + (f"<#{s['report_channel_id']}>" if s["report_enabled"] and s["report_channel_id"] else "off"),
-            f"Gemini quips: {'on' if s['report_ai'] else 'off'}",
+            f"Gemini quips: {'on' if s['report_ai'] and home.is_home(gid) else 'off'}",
             f"Live streams: {'on' if s['report_streams'] else 'off'}",
             f"Thresholds: {s['report_thresholds']}",
             "Member role: " + (f"<@&{s['report_member_role_id']}>" if s["report_member_role_id"] else "none"),
@@ -423,6 +430,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
 
     @game.command(name="ai", description="Let Gemini pick each day's word and clue (the word list is the fallback)")
     async def game_ai(self, interaction: discord.Interaction, enabled: bool):
+        need_gemini(interaction.guild_id, enabled)
         await self.bot.db.set_setting(interaction.guild_id, "decrypt_ai", int(enabled))
         await audit(self.bot, interaction.guild, interaction.user, "Decrypt the Grid Gemini words", "on" if enabled else "off")
         text = ("Gemini picks each day's word and clue. The word list is used when Gemini can't answer."
@@ -466,7 +474,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
             words = await db.list_words(gid)
         cutoff = (grid.local_day() - timedelta(days=rules.REUSE_DAYS)).isoformat()
         fresh = sum(1 for w in words if not w["last_used"] or w["last_used"] < cutoff)
-        ai = (await db.get_settings(gid))["decrypt_ai"]
+        ai = (await db.get_settings(gid))["decrypt_ai"] and home.is_home(gid)
         lines = [f"{len(words)} words on the list, {fresh} not used in the last {rules.REUSE_DAYS} days.",
                  "Gemini picks each round's word; the list is the fallback." if ai else "Words come from the list.", ""]
         for r in await db.recent_rounds(gid, 7):
@@ -535,6 +543,7 @@ class Admin(commands.GroupCog, group_name="mcp", group_description="Master Contr
 
     @renames.command(name="aicheck", description="Also ask Gemini whether a name is OK (after the word filter)")
     async def rename_aicheck(self, interaction: discord.Interaction, enabled: bool):
+        need_gemini(interaction.guild_id, enabled)
         await self.bot.db.set_setting(interaction.guild_id, "rename_ai_check", int(enabled))
         await audit(self.bot, interaction.guild, interaction.user, "Rename AI check", "on" if enabled else "off")
         await interaction.response.send_message(f"Gemini name check is {'on' if enabled else 'off'}.", ephemeral=True)

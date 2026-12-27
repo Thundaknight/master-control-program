@@ -42,7 +42,7 @@ from . import heist as heist_rules
 from . import surge as surge_rules
 from . import trivia as trivia_rules
 from . import diskcheck as disk_rules
-from . import auditlog, grid, legal, namefilter, posttext, rankbonus, slash, thoughts, webai, webbarcodes, webbell, webevents, webraid, webstats
+from . import auditlog, grid, home, legal, namefilter, posttext, rankbonus, slash, thoughts, webai, webbarcodes, webbell, webevents, webraid, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
                      rank_role_name, rank_roles, render_welcome, request_channel)
 from .cogs.decrypt import results_embed, round_embed
@@ -1943,12 +1943,14 @@ class WebApp:
         if name == "renames":       # the old Renames tab is now Rewards > Rename
             raise web.HTTPFound(f"/s/{server.id}/rewards?view=rename")
         render = getattr(self, f"tab_{name}", None)
-        if name not in dict(TABS) or render is None:
+        if name not in dict(TABS) or render is None or (name in home.PAGES and not home.is_home(server.id)):
             raise web.HTTPNotFound()
         csrf = csrf_token(self.config.secret, session)
         labels = dict(TABS)
         nav, menu, sub, group = [], [], "", ""
         for key, label, pages in NAV:
+            if not home.is_home(server.id):
+                pages = tuple(p for p in pages if p not in home.PAGES)
             here = name == key or name in pages
             nav.append(f'<a href="/s/{server.id}/{pages[0] if pages else key}"'
                        f'{' class="active" aria-current="page"' if here else ""}>{e(label)}</a>')
@@ -1999,7 +2001,8 @@ class WebApp:
                 if kind == "slots":
                     rows.append(disk_slots_card(key, settings[key], help_text))
                     continue
-                ctl = (switch(key, settings[key]) if kind == "bool" else
+                ctl = (f'<span class="muted">{e(home.NO_AI)}</span>' if self.no_ai(server, key) else
+                       switch(key, settings[key]) if kind == "bool" else
                        rank_boxes(key, settings[key], settings.get("_ranks", ())) if kind == "ranks" else
                        control(server, key, kind, settings[key]))
                 rows.append(f'<div class="field"><div class="tipname"><strong>{e(label)}</strong>'
@@ -2012,7 +2015,8 @@ class WebApp:
                 rows.append(field(label, help_text, f'<span class="muted">{e(self.role_label(server, settings[key]))}'
                                                     ' (only Administrators can change it)</span>'))
                 continue
-            ctl = (rank_boxes(key, settings[key], settings.get("_ranks", ())) if kind == "ranks"
+            ctl = (f'<span class="muted">{e(home.NO_AI)}</span>' if self.no_ai(server, key)
+                   else rank_boxes(key, settings[key], settings.get("_ranks", ())) if kind == "ranks"
                    else control(server, key, kind, settings[key]))
             if key in QTIP_FIELDS:
                 rows.append(f'<div class="field"><div class="tipname"><strong>{e(label)}</strong>{qtip(help_text)}'
@@ -2021,6 +2025,11 @@ class WebApp:
             rows.append(field(label, help_text, ctl))
         return (f'<form class="settings" method="post" action="/s/{server.id}/save/{section}">'
                 f'<input type="hidden" name="csrf" value="{csrf}">{"".join(rows)}<button>{e(button)}</button></form>')
+
+    @staticmethod
+    def no_ai(server, key: str) -> bool:
+        """Whether this is a Gemini switch in a server that can't use Gemini."""
+        return key in home.AI_SETTINGS and not home.is_home(server.id)
 
     @staticmethod
     def role_label(server, role_id) -> str:
@@ -2099,6 +2108,8 @@ class WebApp:
         for title, items in groups:
             out.append(f'<p class="mgroup">{e(title)}</p>')
             for label, flag, channel_key, link in items:
+                if link in home.PAGES and not home.is_home(sid):
+                    continue
                 on = bool(settings[flag])
                 where = (channel_name(server, settings[channel_key]) if channel_key
                          else '<span class="muted">member list</span>' if channel_key == ""
@@ -2483,7 +2494,7 @@ class WebApp:
                     + table("rounds", [("Day", "text"), ("Round", "text"), ("Word", "text"), ("From", "text"), ("Winner", None), ("Guesses", "num"),
                                        ("Ciphers", "num")], rounds, "No rounds yet.", search=False)
                     + f"<h2>Word list ({len(words)})</h2><p class='muted'>Words aren't reused for 90 days. "
-                    + ("Gemini picks each round's word; this list is the fallback.</p>" if settings["decrypt_ai"]
+                    + ("Gemini picks each round's word; this list is the fallback.</p>" if settings["decrypt_ai"] and home.is_home(server.id)
                        else "Gemini words are off, so every word comes from this list.</p>") + add
                     + table("words", [("Word", "text"), ("Clue", "text"), ("Last used", "text"), ("", None)], word_rows,
                             "The list is empty; the built-in words load with the first round."))
@@ -2772,8 +2783,9 @@ class WebApp:
                                  "privately.", channel_key="trivia_channel_id",
                                  where=f"#grid-trivia (temporary)" if settings["trivia_category_id"] else None, settings=settings,
                                  game="trivia", csrf=csrf))
-                + f"<p class='muted'>{when} Gemini writes a fresh set of questions for each round; if it can't, MCP "
-                  "uses its built-in list. Questions from the last 60 rounds aren't asked again. Members answer "
+                + f"<p class='muted'>{when} " + ("Gemini writes a fresh set of questions for each round; if it can't, MCP "
+                  "uses its built-in list." if home.is_home(server.id) else "Questions come from the built-in list.")
+                + " Questions from the last 60 rounds aren't asked again. Members answer "
                   "privately and only learn their score when the results post at midnight Pacific. Changes apply "
                   "from the next round.</p><h2>Recent rounds</h2>"
                 + table("trivia", [("Day", "text"), ("Questions from", "text"), ("Players", "num"),
@@ -2821,8 +2833,9 @@ class WebApp:
                          ("closed" if r["closed"] else f"open until {clock(r['closes_at'])}", r["closed"])])
         status = (f"<p><b>{len(library):,}</b> film{'s' if len(library) != 1 else ''} in the barcode library"
                   + (f", {skipped} skipped" if skipped else "") + f". <b>{fresh:,}</b> haven't had a round yet; once "
-                  "every film has had one, they come round again in a new random order. "
-                  f'<a href="/s/{server.id}/audit_barcodes">Barcode progress and new film scans</a> are under Audit.</p>')
+                  "every film has had one, they come round again in a new random order."
+                  + (f' <a href="/s/{server.id}/audit_barcodes">Barcode progress and new film scans</a> are under Audit.'
+                     if home.is_home(server.id) else "") + "</p>")
         if not library:
             status = ("<p class='bad'>The barcode library is empty. Disc Check reads <code>Title (Year) [tmdb-ID].png"
                       "</code> files and the <code>.json</code> beside each from the <code>barcodes</code> folder "
@@ -3249,9 +3262,7 @@ class WebApp:
 
     async def tab_settings(self, server, member, csrf, request) -> str:
         settings = await self.bot.db.get_settings(server.id)
-        return (self.settings_form(server, "settings", settings, csrf, member)
-                + '<p class="muted">The bot token, Discord login secret and Gemini key are set in the container\'s '
-                  'environment, never here.</p>')
+        return self.settings_form(server, "settings", settings, csrf, member)
 
     # ---- Events (webevents.py) ----
     async def tab_events_calendar(self, server, member, csrf, request) -> str:
@@ -3350,13 +3361,15 @@ class WebApp:
     async def save_section(self, request: web.Request) -> web.StreamResponse:
         server, member, form = await self._post(request)
         section = request.match_info["section"]
-        if section not in SECTIONS:
+        if section not in SECTIONS or (SECTION_PAGES.get(section, section) in home.PAGES and not home.is_home(server.id)):
             raise web.HTTPNotFound()
         db = self.bot.db
         current = await db.get_settings(server.id)
         changed, problems = [], []
         for key, label, _, kind in SECTIONS[section]:
             if key == "admin_role_id" and not member.guild_permissions.administrator:
+                continue
+            if self.no_ai(server, key):         # shown as text, so the form doesn't carry it: keep what was saved
                 continue
             raw = form.get(key)
             if kind == "times":      # the Round times card: one row per time, each with its own switch
@@ -3755,6 +3768,8 @@ class WebApp:
             await cog.send_welcome(member, channel=channel, test=True)
             raise self._back(server, "welcome", f"Posted a test welcome in #{channel.name}, with you as the new member.")
         if action == "status_new":
+            if not home.is_home(server.id):
+                raise web.HTTPNotFound()
             cog = self.bot.get_cog("BotStatus")
             if cog is None:
                 raise self._back(server, "status", "The status module isn't loaded.", bad=True)

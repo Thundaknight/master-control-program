@@ -9,7 +9,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from . import aiusage, decrypt, grid, slash
+from . import aiusage, decrypt, grid, home, slash
 from .common import BotError
 from .db import Database
 from .engine import RankEngine
@@ -115,6 +115,7 @@ class MasterControlProgram(commands.Bot):
             await self.http.bulk_upsert_global_commands(self.application_id, payload=[])
         except discord.HTTPException as exc:
             log.warning("Couldn't clear global commands: %s", exc)
+        home.warn_if_unset()
         web_config = WebConfig.from_env()
         if web_config is not None:
             self.web = WebApp(self, web_config)

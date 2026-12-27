@@ -88,7 +88,7 @@ channel when none is set). An MCP admin server mutes the member by hand and pres
 | Command | What it does |
 | --- | --- |
 | `/mcp report channel [channel]` | Where the report posts at 09:00 Pacific. Empty turns it off. |
-| `/mcp report ai <enabled>` | Gemini quips on or off (built-in quips otherwise). |
+| `/mcp report ai <enabled>` | Gemini quips on or off (built-in quips otherwise). Only for servers in `HOME_SERVER_IDS`. |
 | `/mcp report thresholds <values>` | Where IDLE, STABLE, ENERGIZED and POWER SURGE start, e.g. `40,100,200,350`. |
 | `/mcp report memberrole [role]` | Channels this role can see count as public (named in the report). |
 | `/mcp report exclude <channel or category>` / `include` | Leave a channel out of the report, or count it again. |
@@ -104,7 +104,7 @@ channel when none is set). An MCP admin server mutes the member by hand and pres
 | `/mcp game channel [channel]` | Where the rounds post (at the admin page's Round times, noon Pacific by default). Empty turns the game off. |
 | `/mcp game start` | Start a new round now. It closes the current one and runs until the next round time. |
 | `/mcp game reopen` | Repost the current round with its **Transmit guess** button. For a round that was locked when it was solved (before rounds stayed open all day): it opens again, the old round post and "Grid decrypted" post are deleted, the hints so far post again and the winner is announced again without the word. On an open round it just reposts it. |
-| `/mcp game ai <true/false>` | Gemini picks each day's word and clue (any word in UK spelling, 5 to 10 letters), with the word list as the fallback. On by default. |
+| `/mcp game ai <true/false>` | Gemini picks each day's word and clue (any word in UK spelling, 5 to 10 letters), with the word list as the fallback. On by default. Only for servers in `HOME_SERVER_IDS`. |
 | `/mcp game addword <word> [clue]` | Add a word (4 to 10 letters). An American spelling is saved in UK spelling. Without a clue, Gemini writes one at the 4-hour hint. |
 | `/mcp game removeword <word>` | Take a word off the list. |
 | `/mcp game words` | Word list size, whether Gemini picks the words, and the last 7 rounds (Gemini's marked). |
@@ -117,7 +117,7 @@ channel when none is set). An MCP admin server mutes the member by hand and pres
 | `/mcp rename setup <enabled> [channel]` | Turn renames on or off and pick where they are announced. |
 | `/mcp rename prices [cost] [undo_cost] [days]` | Defaults: 25 Cipher Shards, 10 to undo, 7 days. |
 | `/mcp rename immune [role]` | Members with this role can't be renamed or muted. |
-| `/mcp rename aicheck <enabled>` | Also ask Gemini about each name after the word filter. |
+| `/mcp rename aicheck <enabled>` | Also ask Gemini about each name after the word filter. Only for servers in `HOME_SERVER_IDS`. |
 | `/mcp rename block <term>` | Add a word or phrase to the filter. |
 | `/mcp rename allow <word>` | Allow an ordinary word the filter blocks by mistake. |
 | `/mcp rename unlist <term> <list>` | Remove a term you blocked or allowed. |
