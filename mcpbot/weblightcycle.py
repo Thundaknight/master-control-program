@@ -1,8 +1,9 @@
 """The light cycle page at /lightcycle: sockets, login and voice channels around the rules in `lightcycle`.
 
 It runs in the bot's process, because that is where Discord's live voice information is. Everyone in one voice channel
-shares one arena. Other members can watch the arenas of channels they can see. Browsers send turns and button presses
-only.
+shares one arena. Other members can watch the arenas of channels they can see. Browsers send their steering, throttle
+and button presses only; the bot moves the bikes and decides crashes. The announcer's recorded clips (`announcer`) are
+served from here too.
 
 Off unless LIGHTCYCLE_ENABLED is set. LIGHTCYCLE_TEST_MODE also turns it on and lets anyone who can open the page ride
 without Discord login or voice, against bots; it's refused unless WEB_BASE_URL is a local address.
@@ -23,8 +24,9 @@ from urllib.parse import urlsplit
 
 from aiohttp import WSCloseCode, WSMsgType, web
 
+from . import announcer
 from .cogs.voice import trackable
-from .lightcycle import Arena, Rules
+from .lightcycle import Arena, Rules, Terrain
 
 log = logging.getLogger("mcp")
 
@@ -88,7 +90,6 @@ class LightcycleConfig:
         return cls(Rules(
             min_riders=_number("LIGHTCYCLE_MIN_RIDERS", base.min_riders, 2, 8),
             grace_seconds=_number("LIGHTCYCLE_GRACE_SECONDS", base.grace_seconds, 0, 120),
-            speed=_number("LIGHTCYCLE_SPEED", base.speed, 5, 30),
             start_seconds=_number("LIGHTCYCLE_START_SECONDS", base.start_seconds, 0, 60),
         ), test)
 
@@ -181,19 +182,27 @@ class Lightcycle:
         self.arenas: dict[str, Arena] = {}
         self.clients: set[Client] = set()
         self.loop_task: Optional[asyncio.Task] = None
+        self.record_task: Optional[asyncio.Task] = None
         self.guests = 0
+        self.clips = announcer.Clips()
 
     def attach(self, app: web.Application) -> None:
         app.add_routes([
             web.get(PATH, self.page), web.get(PATH + "/ws", self.socket),
             web.get(PATH + "/app.js", self.file), web.get(PATH + "/app.css", self.file),
+            web.get(PATH + "/voice/{key}.wav", self.voice),
         ])
+        app.on_startup.append(self.startup)
         app.on_shutdown.append(self.shutdown)
+
+    async def startup(self, app: web.Application) -> None:
+        self.record_task = asyncio.create_task(announcer.keep_recording(self.clips))
 
     async def shutdown(self, app: web.Application) -> None:
         """Close open pages first: aiohttp would otherwise wait for them and hold up the bot's stop."""
-        if self.loop_task is not None:
-            self.loop_task.cancel()
+        for task in (self.loop_task, self.record_task):
+            if task is not None:
+                task.cancel()
         await asyncio.gather(*(c.ws.close(code=WSCloseCode.GOING_AWAY) for c in list(self.clients)),
                              return_exceptions=True)
 
@@ -214,6 +223,13 @@ class Lightcycle:
     async def file(self, request: web.Request) -> web.StreamResponse:
         return web.FileResponse(FILES / ("lightcycle.js" if request.path.endswith(".js") else "lightcycle.css"),
                                 headers=HEADERS)
+
+    async def voice(self, request: web.Request) -> web.StreamResponse:
+        """An announcer clip. No login needed: they're the same fixed lines for everyone."""
+        path = self.clips.file(request.match_info["key"])
+        if path is None:
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})
 
     async def socket(self, request: web.Request) -> web.StreamResponse:
         # Browsers send cookies with a socket opened by any site, so another site's page must be turned away here.
@@ -238,7 +254,8 @@ class Lightcycle:
         self.clients.add(client)
         sender = asyncio.create_task(self._send(client))
         try:
-            client.send({"t": "hello", "test": client.uid is None, "can_test": self.config.test_mode})
+            client.send({"t": "hello", "test": client.uid is None, "can_test": self.config.test_mode,
+                         "arena": Terrain.layout(), "lines": announcer.all_lines(), "voice": self.clips.ready()})
             self.place(client, time.monotonic())
             self.push(time.monotonic())
             if self.loop_task is None or self.loop_task.done():
@@ -270,10 +287,10 @@ class Lightcycle:
         if not isinstance(data, dict):
             return
         kind, arena = data.get("t"), client.arena
-        if kind == "turn" and arena is not None:
-            d, second = data.get("d"), bool(data.get("p"))
-            if type(d) is int and (client.second or not second):
-                arena.turn(client.seats[1 if second else 0], d)
+        if kind == "in" and arena is not None:
+            steer, second = data.get("s"), bool(data.get("p"))
+            if type(steer) is int and (client.second or not second):
+                arena.control(client.seats[1 if second else 0], steer, bool(data.get("g")))
             return
         client.notice = ""
         if kind == "ready" and arena is not None:

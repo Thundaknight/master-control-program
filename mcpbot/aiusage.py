@@ -27,6 +27,7 @@ FEATURES = {
     "Status": "Bot status",
     "Rename check": "Rename check",
     "Rank up": "Rank-up lines",
+    "Light cycles voice": "Light cycles announcer",
 }
 TOKEN_KEYS = ("prompt_tokens", "output_tokens", "thoughts_tokens", "total_tokens")
 

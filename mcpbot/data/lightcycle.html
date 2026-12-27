@@ -10,20 +10,19 @@
 <link rel="stylesheet" href="/lightcycle/app.css">
 </head>
 <body>
-<header>
-  <img src="/logo.png" width="36" height="36" alt="">
-  <h1>Light cycles</h1>
-  <p id="where"></p>
-</header>
-<main>
-  <div id="stage">
-    <canvas id="grid" aria-label="The light cycle grid"></canvas>
-    <div id="banner" role="status" aria-live="polite"></div>
-  </div>
-  <aside>
+<canvas id="view" aria-label="The light cycle arena"></canvas>
+<div id="hud">
+  <header>
+    <img src="/logo.png" width="32" height="32" alt="">
+    <h1>Light cycles</h1>
+    <p id="where"></p>
+    <label id="voicebox" hidden><span class="vh">Backup voice</span><select id="voice"></select></label>
+    <button class="chip" id="mute" type="button" aria-pressed="false">Sound on</button>
+  </header>
+
+  <aside id="panel">
     <button id="ready" type="button" disabled>Ready</button>
     <p id="note" role="status"></p>
-
     <section id="practice" hidden>
       <h2>Test mode</h2>
       <label class="row">Bots <select id="bots"></select></label>
@@ -31,24 +30,28 @@
       <p class="small">No login or voice check here. Open this page in another tab to add a rider.
         <a href="/lightcycle?voice=1">Try it with Discord login and voice</a></p>
     </section>
-
     <section id="watching" hidden>
       <h2>Watch</h2>
       <div id="arenas"></div>
     </section>
-
     <section>
       <h2>Riders</h2>
       <ul id="people"></ul>
     </section>
-
     <section>
       <h2>Controls</h2>
       <p id="keys" class="small"></p>
-      <p class="small">Every bike leaves a wall. Hit a wall and you're out. The last one riding wins.</p>
+      <p class="small">Every bike leaves a light wall. Hit a wall, the terrain or the arena's edge and you're out. Bikes
+        flash and can't crash until they leave the launch bay. The last one riding wins.</p>
     </section>
   </aside>
-</main>
-<script src="/lightcycle/app.js"></script>
+
+  <div id="banner" role="status" aria-live="polite"></div>
+  <div id="stats"><span id="left"></span><span id="speed" aria-hidden="true"><i></i></span></div>
+  <canvas id="map" aria-label="Minimap of the arena"></canvas>
+  <div id="pads"><button class="l" type="button" aria-label="Steer left">◀</button><button class="r" type="button" aria-label="Steer right">▶</button></div>
+</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+<script type="module" src="/lightcycle/app.js"></script>
 </body>
 </html>

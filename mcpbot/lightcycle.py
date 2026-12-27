@@ -1,75 +1,232 @@
 """Light cycles: the rules of the browser game. No Discord calls, no sockets and no clock of its own.
 
-`Round` is one race on a grid: every tick each bike moves one cell and leaves a wall behind it. Browsers only send
-turns; crashes are decided here. `Arena` is what a group shares: who is ready, the countdown, the round, and the
-grace period for a rider who leaves voice. Times are passed in as monotonic seconds, so tests need no waiting.
-`weblightcycle` connects both to the web page and to Discord's voice channels.
+Bikes ride freely on a 3D arena: a position, a heading and a speed, steered left and right, faster while the rider
+holds the throttle. Every bike leaves a light wall behind it, kept as a chain of short straight pieces. The arena has
+a floor, raised mesas with ramps, sunken trenches with bridges over them, and a sunken launch bay where every round
+starts. Bikes are shielded until they leave the bay, and the bay rises to flat ground once everyone is out.
+
+`Round` is one race. `Arena` is what a group shares: who is ready, the countdown, the round, and the grace period for
+a rider who leaves voice. Times are passed in as monotonic seconds, so tests need no waiting. `weblightcycle` connects
+both to the web page and to Discord's voice channels; the page draws the arena from `Terrain.layout()`.
 """
 from __future__ import annotations
 
 import math
 import random
-from collections import deque
 from dataclasses import dataclass, field
 from typing import Optional
 
-WIDTH, HEIGHT = 100, 64
-UP, RIGHT, DOWN, LEFT = range(4)
-STEPS = ((0, -1), (1, 0), (0, 1), (-1, 0))
-MAX_RIDERS = 8                  # one colour each; the page has the same number of colours
+AW, AH = 400, 260                   # arena size; the floor is at height 0
+HW, HH = AW / 2, AH / 2
+WALL = 1.7                          # light wall height
+PIECE = 1.5                         # a new wall corner every this far
+BIKE_H = 1.4
+STEP_UP = 1.0                       # a ledge this high is ridden over, a higher one is a crash
+STICK = 0.7                         # a drop this small keeps the bike on the ground (down a ramp)
+GRAVITY = 45.0
+CRUISE, TOP, ACCEL, BRAKE, STEER = 18.0, 40.0, 18.0, 10.0, 2.0
+NOSE = 1.3                          # the front wheel, ahead of the bike's middle, is what hits things
+PIT = -6.0                          # depth of the trenches and the launch bay
+STEP = 1 / 60                       # the simulation's fixed step
+SNAPSHOT_STEPS = 3                  # positions go to the browsers every 3 steps (20 a second)
+COUNTDOWN = 3.0
+BAY_SECONDS = 10.0                  # the bay rises after this long even if someone is still in it
+BAY_RISE = 1.5
+MAX_RIDERS = 8                      # one colour each; the page and the announcer have the same eight
 MAX_BOTS = MAX_RIDERS - 1
-HOLD_SECONDS = 2.0              # bikes are shown standing still, so riders can find theirs
-QUEUED_TURNS = 3                # enough for a quick U-turn typed within one tick
+MAX_POINTS = 6000                   # wall corners per bike; about 4 minutes at top speed
+BUCKET = 10.0
 BOT_NAMES = ("CLU", "Rinzler", "Sark", "Gem", "Castor", "Jarvis", "Dyson")
-LOOKAHEAD = 350                 # cells a bot counts when it compares its ways out; keeps a tick cheap
+BOT_THINK = 0.12
+BOT_REACH = 48.0
+BOT_RAYS = (-1.1, -0.55, -0.22, 0.0, 0.22, 0.55, 1.1)
+CAUSES = ("self", "other", "edge", "terrain", "voice")
 
 
 @dataclass(frozen=True)
 class Rules:
     min_riders: int = 2
     grace_seconds: int = 15
-    speed: int = 14             # cells per second
-    start_seconds: int = 5      # from enough riders being ready to the grid, so others can still join
+    start_seconds: int = 5      # from enough riders being ready to the round, so others can still join
 
 
-@dataclass
+# ---- the arena ----------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Zone:
+    """A rectangle with a top surface. A solid (mesa, ramp, trench floor) fills from `bottom` to its top; a bridge is
+    a thin deck with room under it. A ramp's top slopes along `axis` from height `ha` at `a` to `hb` at `b`."""
+    kind: str
+    x0: float
+    x1: float
+    z0: float
+    z1: float
+    top: float = 0.0
+    bottom: float = -50.0
+    axis: str = ""
+    a: float = 0.0
+    ha: float = 0.0
+    b: float = 0.0
+    hb: float = 0.0
+
+    def inside(self, x: float, z: float) -> bool:
+        return self.x0 <= x < self.x1 and self.z0 <= z < self.z1
+
+
+def _ramp(kind, x0, x1, z0, z1, axis, a, ha, b, hb, bottom=-50.0) -> Zone:
+    return Zone(kind, x0, x1, z0, z1, max(ha, hb), bottom, axis, a, ha, b, hb)
+
+
+def build_zones() -> tuple[Zone, ...]:
+    zones = [
+        # The middle: a plateau with ramps on three sides.
+        Zone("mesa", -40, 40, -25, 25, 8),
+        _ramp("ramp", -70, -40, -8, 8, "x", -70, 0, -40, 8),
+        _ramp("ramp", 40, 70, -8, 8, "x", 40, 8, 70, 0),
+        _ramp("ramp", -8, 8, 25, 55, "z", 25, 8, 55, 0),
+        # Corner mesas.
+        Zone("mesa", 150, 192, -122, -86, 5),
+        _ramp("ramp", 160, 182, -86, -60, "z", -86, 5, -60, 0),
+        Zone("mesa", -192, -150, 86, 122, 5),
+        _ramp("ramp", -182, -160, 60, 86, "z", 60, 0, 86, 5),
+    ]
+    # Two trenches, north to south, with a ramp at each end and two bridges over each (the tunnels).
+    for x0, x1 in ((-128, -114), (114, 128)):
+        zones += [
+            Zone("trench", x0, x1, -110, 110),
+            _ramp("tramp", x0, x1, -110, -86, "z", -110, 0, -86, PIT),
+            Zone("tfloor", x0, x1, -86, 86, PIT),
+            _ramp("tramp", x0, x1, 86, 110, "z", 86, PIT, 110, 0),
+            Zone("bridge", x0, x1, -58, -22, 0, -0.8),
+            Zone("bridge", x0, x1, 18, 62, 0, -0.8),
+        ]
+    # The launch bay, sunk into the south edge, and its ramp up to the floor.
+    zones += [Zone("bay", -22, 22, 90, 126, PIT), _ramp("bayramp", -22, 22, 62, 90, "z", 62, 0, 90, PIT)]
+    return tuple(zones)
+
+
+ZONES = build_zones()
+HOLES = frozenset(("mesa", "ramp", "trench", "bay", "bayramp"))      # where the floor at 0 isn't
+BAY_AREA = Zone("bayarea", -22, 22, 62, 126)
+BAY_Z = 116.0
+
+
+class Terrain:
+    def __init__(self, zones: tuple[Zone, ...] = ZONES):
+        self.zones = zones
+        self.bay = 1.0                  # 1 = sunken, 0 = risen to flat ground
+        self.cells: dict[tuple[int, int], list[Zone]] = {}
+        for zone in zones:
+            for cx in range(math.floor(zone.x0 / BUCKET), math.floor(zone.x1 / BUCKET) + 1):
+                for cz in range(math.floor(zone.z0 / BUCKET), math.floor(zone.z1 / BUCKET) + 1):
+                    self.cells.setdefault((cx, cz), []).append(zone)
+
+    def top(self, zone: Zone, x: float, z: float) -> float:
+        if zone.axis:
+            k = ((x if zone.axis == "x" else z) - zone.a) / (zone.b - zone.a)
+            h = zone.ha + (zone.hb - zone.ha) * min(1.0, max(0.0, k))
+        else:
+            h = zone.top
+        return h * self.bay if zone.kind in ("bay", "bayramp") else h
+
+    def ground(self, x: float, z: float, y: float) -> tuple[float, bool]:
+        """(the surface to ride on, whether something solid is in the way) for a bike at (x, z) and height y."""
+        if not (-HW <= x <= HW and -HH <= z <= HH):
+            return -math.inf, True
+        support, blocked, floor = -math.inf, False, True
+        for zone in self.cells.get((math.floor(x / BUCKET), math.floor(z / BUCKET)), ()):
+            if not zone.inside(x, z):
+                continue
+            if zone.kind in HOLES:
+                floor = False
+            if zone.kind == "trench":
+                continue
+            top = self.top(zone, x, z)
+            if top <= y + STEP_UP:
+                support = max(support, top)
+            elif zone.bottom < y + BIKE_H:
+                blocked = True
+        if floor:
+            if y + STEP_UP >= 0:
+                support = max(support, 0.0)
+            else:
+                blocked = True
+        return support, blocked
+
+    @staticmethod
+    def layout() -> dict:
+        """The arena for the page to draw."""
+        return {"w": AW, "h": AH, "pit": PIT, "wall": WALL, "bay": [BAY_AREA.x0, BAY_AREA.x1, BAY_AREA.z0, BAY_AREA.z1],
+                "zones": [{"k": z.kind, "r": [z.x0, z.x1, z.z0, z.z1], "top": z.top, "bottom": z.bottom,
+                           **({"ramp": [z.axis, z.a, z.ha, z.b, z.hb]} if z.axis else {})} for z in ZONES]}
+
+
+# ---- riders and walls ---------------------------------------------------------------------------
+@dataclass(eq=False)
 class Rider:
     id: str
     name: str
     color: int
     bot: bool = False
-    x: int = 0
-    y: int = 0
-    d: int = RIGHT
+    x: float = 0.0
+    y: float = 0.0
+    z: float = 0.0
+    h: float = -math.pi / 2         # heading: 0 is +x, and -pi/2 faces north (the bay's ramp)
+    speed: float = 0.0
+    vy: float = 0.0
     alive: bool = True
-    path: list = field(default_factory=list)            # the start and every corner, for someone who joins mid-round
-    turns: deque = field(default_factory=deque)
+    safe: bool = True               # shielded until it leaves the launch bay
+    steer: float = 0.0              # -1 full left to 1 full right; people send -1, 0 or 1
+    room: float = BOT_REACH         # a bot's clear road ahead, for its throttle
+    gas: bool = False
+    think: float = 0.0
+    pts: list = field(default_factory=list)
+    sent: int = 0                   # how many of `pts` the browsers already have
+    cause: str = ""
+    by: Optional["Rider"] = None
 
-    def turn(self, d: int) -> bool:
-        """Queue a turn. A turn straight on or back into the own wall is ignored."""
-        last = self.turns[-1] if self.turns else self.d
-        if d not in (UP, RIGHT, DOWN, LEFT) or d % 2 == last % 2 or len(self.turns) >= QUEUED_TURNS:
-            return False
-        self.turns.append(d)
-        return True
+    def public(self, upto: Optional[int] = None) -> dict:
+        """Who the rider is, and their wall's corners up to `upto` (the rest come with the next positions)."""
+        return {"id": self.id, "name": self.name, "color": self.color, "bot": self.bot, "alive": self.alive,
+                "pts": [[round(v, 2) for v in p] for p in self.pts[:upto]]}
 
-    def public(self) -> dict:
-        return {"id": self.id, "name": self.name, "color": self.color, "bot": self.bot, "x": self.x, "y": self.y,
-                "d": self.d, "alive": self.alive, "path": [*self.path, [self.x, self.y]]}
+    def state(self) -> list:
+        return [self.id, round(self.x, 2), round(self.y, 2), round(self.z, 2), round(self.h, 3), round(self.speed, 1),
+                int(self.safe), int(self.vy != 0)]
+
+
+@dataclass(eq=False)
+class Piece:
+    ax: float
+    ay: float
+    az: float
+    bx: float
+    by: float
+    bz: float
+    rider: Rider
+    n: int
+
+
+def bay_lanes(count: int) -> list[float]:
+    """x for each bike, side by side across the bay."""
+    gap = min(8.0, 36.0 / max(1, count - 1))
+    return [(i - (count - 1) / 2) * gap for i in range(count)]
 
 
 class Round:
-    def __init__(self, riders: list[Rider], width: int = WIDTH, height: int = HEIGHT,
-                 rng: Optional[random.Random] = None):
-        self.w, self.h, self.rng = width, height, rng or random.Random()
+    def __init__(self, riders: list[Rider], rng: Optional[random.Random] = None, terrain: Optional[Terrain] = None):
+        self.rng = rng or random.Random()
+        self.terrain = terrain or Terrain()
         self.riders = riders
-        self.board = bytearray(width * height)          # 0 = free, otherwise the rider's place in the list + 1
-        self.ticks = 0
-        slots = start_slots(len(riders), width, height)
-        self.rng.shuffle(slots)
-        for i, (rider, (x, y, d)) in enumerate(zip(riders, slots)):
-            rider.x, rider.y, rider.d, rider.path = x, y, d, [[x, y]]
-            self.board[y * width + x] = i + 1
+        self.clock = -COUNTDOWN
+        self.buckets: dict[tuple[int, int], list[Piece]] = {}
+        self.bay_up: Optional[float] = None
+        self.steps = 0
+        lanes = bay_lanes(len(riders))
+        order = list(range(len(riders)))
+        self.rng.shuffle(order)
+        for rider, lane in zip(riders, (lanes[i] for i in order)):
+            rider.x, rider.y, rider.z, rider.h = lane, PIT, BAY_Z, -math.pi / 2
+            rider.pts = [[rider.x, rider.y, rider.z]]
 
     def rider(self, rider_id: str) -> Optional[Rider]:
         return next((r for r in self.riders if r.id == rider_id), None)
@@ -84,95 +241,136 @@ class Round:
         alive = self.alive
         return len(alive) <= 1 or all(r.bot for r in alive)
 
-    def free(self, x: int, y: int) -> bool:
-        return 0 <= x < self.w and 0 <= y < self.h and not self.board[y * self.w + x]
+    # ---- walls ----
+    def _add_piece(self, rider: Rider, a: list, b: list) -> None:
+        piece = Piece(*a, *b, rider, len(rider.pts))
+        for cx in range(math.floor(min(a[0], b[0]) / BUCKET), math.floor(max(a[0], b[0]) / BUCKET) + 1):
+            for cz in range(math.floor(min(a[2], b[2]) / BUCKET), math.floor(max(a[2], b[2]) / BUCKET) + 1):
+                self.buckets.setdefault((cx, cz), []).append(piece)
 
-    def remove(self, rider: Rider) -> None:
-        """Take a bike and its wall off the grid."""
-        rider.alive = False
-        mark = self.riders.index(rider) + 1
-        self.board = self.board.replace(bytes([mark]), b"\0")
-
-    def step(self) -> list[Rider]:
-        """Move every bike one cell. Returns the bikes that crashed.
-
-        All bikes move at once: they're checked against the walls as they stood before the move, and two bikes that
-        enter the same cell both crash. Nobody gains from their place in the list."""
-        self.ticks += 1
-        moving = self.alive
-        for rider in moving:
-            if rider.bot:
-                rider.turns.clear()
-                rider.turn(self.bot_turn(rider))
-        target = {}
-        for rider in moving:
-            if rider.turns:
-                rider.d = rider.turns.popleft()
-                rider.path.append([rider.x, rider.y])
-            dx, dy = STEPS[rider.d]
-            target[rider.id] = (rider.x + dx, rider.y + dy)
-        cells = list(target.values())
-        crashed = [r for r in moving if not self.free(*target[r.id]) or cells.count(target[r.id]) > 1]
-        for rider in moving:
-            if rider not in crashed:
-                rider.x, rider.y = target[rider.id]
-                self.board[rider.y * self.w + rider.x] = self.riders.index(rider) + 1
-        for rider in crashed:
-            self.remove(rider)
-        return crashed
+    def wall_hit(self, rider: Rider, px: float, pz: float, qx: float, qz: float, y: float
+                 ) -> tuple[float, Optional[Rider]]:
+        """(where along p→q a light wall is first crossed at height y, as a fraction, or inf; whose wall)."""
+        best, owner, seen = math.inf, None, set()
+        live = [Piece(*o.pts[-1], o.x, o.y, o.z, o, -1) for o in self.riders if o.alive and o is not rider]
+        cells = (self.buckets.get((cx, cz), ())
+                 for cx in range(math.floor((min(px, qx) - 1) / BUCKET), math.floor((max(px, qx) + 1) / BUCKET) + 1)
+                 for cz in range(math.floor((min(pz, qz) - 1) / BUCKET), math.floor((max(pz, qz) + 1) / BUCKET) + 1))
+        rx, rz = qx - px, qz - pz
+        for piece in (p for cell in [*cells, live] for p in cell):
+            if id(piece) in seen or not piece.rider.alive or (piece.rider is rider and piece.n >= len(rider.pts) - 2):
+                continue
+            seen.add(id(piece))
+            sx, sz = piece.bx - piece.ax, piece.bz - piece.az
+            d = rx * sz - rz * sx
+            if abs(d) < 1e-9:
+                continue
+            t = ((piece.ax - px) * sz - (piece.az - pz) * sx) / d
+            u = ((piece.ax - px) * rz - (piece.az - pz) * rx) / d
+            if not (0 <= t <= 1 and 0 <= u <= 1) or t >= best:
+                continue
+            wy = piece.ay + (piece.by - piece.ay) * u
+            if y + BIKE_H > wy and y < wy + WALL:       # a wall on another level is passed by
+                best, owner = t, piece.rider
+        return best, owner
 
     # ---- bots ----
-    def room(self, x: int, y: int, limit: int = LOOKAHEAD) -> int:
-        """How many free cells can be reached from here, counted up to `limit`."""
-        if not self.free(x, y):
-            return 0
-        seen, queue = {(x, y)}, deque([(x, y)])
-        while queue and len(seen) < limit:
-            cx, cy = queue.popleft()
-            for dx, dy in STEPS:
-                cell = (cx + dx, cy + dy)
-                if cell not in seen and self.free(*cell):
-                    seen.add(cell)
-                    queue.append(cell)
-        return min(len(seen), limit)
+    def bot_steer(self, rider: Rider) -> float:
+        """Look along a fan of rays, following the ground, and turn towards the longest clear one."""
+        best, score = 0.0, -math.inf
+        for off in BOT_RAYS:
+            a = rider.h + off
+            cos, sin = math.cos(a), math.sin(a)
+            y, d = rider.y, BOT_REACH
+            s = 4.0
+            while s <= BOT_REACH:
+                support, blocked = self.terrain.ground(rider.x + cos * s, rider.z + sin * s, y)
+                if blocked:
+                    d = s - 4
+                    break
+                y = max(support, y - 6)
+                s += 4.0
+            if not rider.safe:
+                hit, _ = self.wall_hit(rider, rider.x, rider.z, rider.x + cos * BOT_REACH, rider.z + sin * BOT_REACH,
+                                       rider.y)
+                d = min(d, hit * BOT_REACH)
+            if off == 0:
+                rider.room = d
+            value = d - abs(off) * 4 + self.rng.random() * 2
+            if value > score:
+                best, score = off, value
+        return max(-1.0, min(1.0, best * 2.2))
 
-    def bot_turn(self, rider: Rider) -> int:
-        """The way a bot goes next: the most room, away from cells another bike could enter in the same tick, and
-        straight on when it makes no difference. Now and then it wanders, so it isn't the same race every time."""
-        rivals = {(r.x + dx, r.y + dy) for r in self.alive if r is not rider for dx, dy in STEPS}
-        best, best_score = rider.d, -math.inf
-        for d in (rider.d, (rider.d + 1) % 4, (rider.d + 3) % 4):
-            dx, dy = STEPS[d]
-            x, y = rider.x + dx, rider.y + dy
-            score = float(self.room(x, y))
-            if score and (x, y) in rivals:
-                score /= 4
-            if d == rider.d:
-                score += 3
-                if self.rng.random() < 0.04:
-                    score -= 6
+    # ---- one step ----
+    def step(self, dt: float = STEP) -> list[Rider]:
+        """Move every bike on by dt. Returns the bikes that crashed, each with its `cause` and `by`."""
+        self.clock += dt
+        self.steps += 1
+        if self.clock < 0:
+            return []
+        crashed, moves = [], {}
+        for r in self.alive:
+            if r.bot:
+                r.think -= dt
+                if r.think <= 0:
+                    r.steer, r.think = self.bot_steer(r), BOT_THINK
+                r.gas = r.room > 30          # bots ease off when the road ahead is short
+            r.speed = min(TOP, max(CRUISE, r.speed) + ACCEL * dt) if r.gas else max(CRUISE, r.speed - BRAKE * dt)
+            grounded = r.vy == 0
+            if grounded:                # no steering in the air
+                r.h += r.steer * STEER * dt
+            nx, nz = r.x + math.cos(r.h) * r.speed * dt, r.z + math.sin(r.h) * r.speed * dt
+            fx, fz = nx + math.cos(r.h) * NOSE, nz + math.sin(r.h) * NOSE
+            under, _ = self.terrain.ground(nx, nz, r.y)
+            _, solid = self.terrain.ground(fx, fz, r.y)
+            solid = solid or under == -math.inf
+            if solid and r.safe:        # shielded: the bay's walls stop the bike instead
+                r.speed = CRUISE
+                continue
+            hit, owner = (math.inf, None) if solid or r.safe else self.wall_hit(r, r.x, r.z, fx, fz, r.y)
+            if solid or hit <= 1:
+                out = abs(fx) > HW - 0.5 or abs(fz) > HH - 0.5
+                r.cause = ("edge" if out else "terrain") if solid else "self" if owner is r else "other"
+                r.by = owner
+                crashed.append(r)
+                continue
+            y = r.y
+            if grounded and under >= y - STICK:
+                y = under                   # follow ramps up and down
             else:
-                score += self.rng.random()
-            if score > best_score:
-                best, best_score = d, score
-        return best
+                r.vy = min(r.vy, -0.01) - GRAVITY * dt
+                y += r.vy * dt
+                if y <= under:
+                    y, r.vy = under, 0.0
+            moves[r] = (nx, y, nz)
+        for r in crashed:
+            r.alive = False
+        for r, (x, y, z) in moves.items():
+            r.x, r.y, r.z = x, y, z
+            if r.safe and not BAY_AREA.inside(x, z):
+                r.safe = False
+            last = r.pts[-1]
+            if math.dist(last, (x, y, z)) >= PIECE and len(r.pts) < MAX_POINTS:
+                self._add_piece(r, last, [x, y, z])
+                r.pts.append([x, y, z])
+        self._raise_bay(dt)
+        return crashed
+
+    def _raise_bay(self, dt: float) -> None:
+        if self.bay_up is None and (self.clock > BAY_SECONDS
+                                    or not any(BAY_AREA.inside(r.x, r.z) for r in self.alive)):
+            self.bay_up = self.clock
+        if self.bay_up is not None and self.terrain.bay > 0:
+            self.terrain.bay = max(0.0, 1 - (self.clock - self.bay_up) / BAY_RISE)
+            for r in self.alive:            # anyone still in the bay rises with it
+                if BAY_AREA.inside(r.x, r.z) and r.vy == 0:
+                    r.y = self.terrain.ground(r.x, r.z, 0)[0]
+
+    def remove(self, rider: Rider, cause: str) -> None:
+        rider.alive, rider.cause, rider.by = False, cause, None
 
 
-def start_slots(count: int, width: int, height: int) -> list[tuple[int, int, int]]:
-    """(x, y, direction) for each bike: spread around the grid, heading inwards."""
-    slots = []
-    for i in range(count):
-        angle = math.pi + 2 * math.pi * i / count
-        cos, sin = math.cos(angle), math.sin(angle)
-        x, y = round((width - 1) * (0.5 + 0.38 * cos)), round((height - 1) * (0.5 + 0.38 * sin))
-        if abs(cos) >= abs(sin) - 1e-9:
-            d = RIGHT if cos < 0 else LEFT
-        else:
-            d = DOWN if sin < 0 else UP
-        slots.append((x, y, d))
-    return slots
-
-
+# ---- the arena a voice channel shares -------------------------------------------------------------
 @dataclass
 class Seat:
     """A person in an arena who may ride."""
@@ -272,9 +470,10 @@ class Arena:
         if self.practice and not self.riding:
             self.bots = max(0, min(MAX_BOTS, count))
 
-    def turn(self, seat_id: str, d: int) -> None:
+    def control(self, seat_id: str, steer: int, gas: bool) -> None:
         if self.rides(seat_id):
-            self.round.rider(seat_id).turn(d)
+            rider = self.round.rider(seat_id)
+            rider.steer, rider.gas = float(max(-1, min(1, steer))), gas
 
     # ---- time ----
     def update(self, now: float) -> list[dict]:
@@ -296,39 +495,54 @@ class Arena:
         self.start_at = None
         riders = [Rider(s.id, s.name, s.color) for s in ready]
         free = [c for c in range(MAX_RIDERS) if c not in {s.color for s in ready}]
-        riders += [Rider(f"bot:{name}", name, color, bot=True)
-                   for name, color in zip(BOT_NAMES[:self.bots], free)]
+        riders += [Rider(f"bot:{name}", name, color, bot=True) for name, color in zip(BOT_NAMES[:self.bots], free)]
         self.round = Round(riders, rng=self.rng)
+        for r in riders:
+            r.sent = len(r.pts)
         self.riding = True
-        self.next_tick = now + HOLD_SECONDS
-        return [self.snapshot(now)]
+        self.next_tick = now
+        return [self.snapshot()]
 
-    def snapshot(self, now: float) -> dict:
+    def snapshot(self) -> dict:
         """The whole round, for its start and for someone who opens the page during it."""
-        hold = max(0.0, self.next_tick - now) if self.riding and not self.round.ticks else 0.0
-        return {"t": "round", "w": self.round.w, "h": self.round.h, "speed": self.rules.speed, "hold": round(hold, 2),
-                "riders": [r.public() for r in self.round.riders]}
+        rnd = self.round
+        return {"t": "round", "c": round(rnd.clock, 3), "bay": rnd.terrain.bay,
+                "riders": [{**r.public(r.sent), "s": r.state()} for r in rnd.riders]}
+
+    def _state(self) -> dict:
+        rnd, new = self.round, {}
+        for r in rnd.riders:
+            if r.sent < len(r.pts):
+                new[r.id] = [[round(v, 2) for v in p] for p in r.pts[r.sent:]]
+                r.sent = len(r.pts)
+        return {"t": "s", "c": round(rnd.clock, 3), "bay": round(rnd.terrain.bay, 3),
+                "r": [r.state() for r in rnd.alive], "p": new}
 
     def _ride(self, now: float) -> list[dict]:
         events = []
-        left = []
+        rnd = self.round
         for seat in self.seats.values():
             if seat.away_since is not None and self.grace_left(seat, now) == 0 and self.rides(seat.id):
-                self.round.remove(self.round.rider(seat.id))
-                left.append(seat.id)
-        if left:
-            events.append({"t": "tick", "m": [], "out": left, "why": "voice"})
+                rider = rnd.rider(seat.id)
+                rnd.remove(rider, "voice")
+                events.append(self._out(rider))
         # A busy moment in the bot shouldn't make the bikes jump ahead, so lost time is dropped, not caught up.
-        if now - self.next_tick > 0.5:
+        if now - self.next_tick > 0.25:
             self.next_tick = now
-        while not self.round.over and now >= self.next_tick:
-            crashed = self.round.step()
-            self.next_tick += 1 / self.rules.speed
-            events.append({"t": "tick", "m": [[r.id, r.x, r.y, r.d] for r in self.round.alive],
-                           "out": [r.id for r in crashed], "why": "crash"})
-        if self.round.over:
-            events.append(self._finish())
+        while not rnd.over and now >= self.next_tick:
+            crashed = rnd.step()
+            self.next_tick += STEP
+            events += [self._out(r) for r in crashed]
+            if rnd.steps % SNAPSHOT_STEPS == 0:
+                events.append(self._state())
+        if rnd.over:
+            events += [self._state(), self._finish()]
         return events
+
+    def _out(self, rider: Rider) -> dict:
+        return {"t": "out", "c": round(self.round.clock, 3), "id": rider.id, "cause": rider.cause,
+                "by": rider.by.id if rider.by is not None else None,
+                "at": [round(rider.x, 2), round(rider.y, 2), round(rider.z, 2)]}
 
     def _finish(self) -> dict:
         self.riding = False
@@ -343,4 +557,5 @@ class Arena:
                 self.seats[winner].wins += 1
         for seat in self.seats.values():
             seat.color, seat.away_since = None, None
-        return {"t": "end", "winner": winner, "text": text}
+        return {"t": "end", "c": round(self.round.clock, 3), "winner": winner,
+                "color": alive[0].color if len(alive) == 1 else None, "text": text}

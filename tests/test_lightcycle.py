@@ -1,5 +1,7 @@
-"""Light cycles: crashes, bots, readiness, the voice grace period, and the page's login, sockets and settings."""
+"""Light cycles: crashes, the terrain, the launch bay, bots, readiness, the voice grace period, and the page's login,
+sockets and settings."""
 import json
+import math
 import random
 import time
 from types import SimpleNamespace
@@ -11,13 +13,13 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from mcpbot import web as w
 from mcpbot import weblightcycle as wl
-from mcpbot.lightcycle import (DOWN, HOLD_SECONDS, LEFT, MAX_RIDERS, RIGHT, UP, Arena, Rider, Round, Rules,
-                               start_slots)
+from mcpbot.lightcycle import (BAY_AREA, BAY_SECONDS, COUNTDOWN, CRUISE, MAX_RIDERS, PIT, STEP, TOP, Arena, Rider,
+                               Round, Rules, Terrain)
 from tests.fakes import FakeChannel, make_bot, mapped_guild, run
 
 SECRET = "x" * 40
 NAMES = ("LIGHTCYCLE_ENABLED", "LIGHTCYCLE_TEST_MODE", "LIGHTCYCLE_MIN_RIDERS", "LIGHTCYCLE_GRACE_SECONDS",
-         "LIGHTCYCLE_SPEED", "LIGHTCYCLE_START_SECONDS")
+         "LIGHTCYCLE_START_SECONDS", "GEMINI_API_KEY")
 
 
 @pytest.fixture(autouse=True)
@@ -26,78 +28,167 @@ def clean_env(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
+# ---- the terrain ----
+def test_ramps_slope_and_tall_sides_block():
+    land = Terrain()
+    assert land.ground(100, 0, 0) == (0.0, False)                   # open floor
+    assert land.ground(-55, 0, 3.8)[0] == pytest.approx(4)          # halfway up the west ramp
+    assert land.ground(0, 0, 8) == (8.0, False)                     # on the plateau
+    assert land.ground(0, -24, 0)[1]                                # the plateau's side, from the floor
+    assert land.ground(250, 0, 0) == (-math.inf, True)              # past the edge
+
+
+def test_trench_floor_and_bridges_over_it():
+    land = Terrain()
+    assert land.ground(-121, 0, PIT) == (PIT, False)                # in the trench, between bridges
+    assert land.ground(-121, -40, 0) == (0.0, False)                # on a bridge
+    assert land.ground(-121, -40, PIT) == (PIT, False)              # under the same bridge
+    support, blocked = land.ground(-121, 0, 0)                      # riding off the edge into the trench
+    assert support == PIT and not blocked
+
+
+def test_the_bay_rises_to_flat_ground():
+    land = Terrain()
+    assert land.ground(0, 116, PIT)[0] == PIT
+    land.bay = 0
+    assert land.ground(0, 116, 0) == (0.0, False)
+
+
 # ---- the round ----
-def race(*places, width=20, height=20):
-    """A round with bikes put at (x, y, direction)."""
-    game = Round([Rider(str(i), f"R{i}", i) for i in range(len(places))], width, height, random.Random(1))
-    game.board = bytearray(width * height)
-    for i, (rider, (x, y, d)) in enumerate(zip(game.riders, places)):
-        rider.x, rider.y, rider.d, rider.path = x, y, d, [[x, y]]
-        game.board[y * width + x] = i + 1
+def put(game, rider, x, y, z, h):
+    rider.x, rider.y, rider.z, rider.h, rider.safe, rider.speed = x, y, z, h, False, CRUISE
+    rider.pts = [[x, y, z]]
+
+
+def go(game, seconds):
+    crashed = []
+    for _ in range(round(seconds / STEP)):
+        crashed += game.step()
+    return crashed
+
+
+def started(*names, bots=False):
+    game = Round([Rider(str(i), n, i, bot=bots) for i, n in enumerate(names)], rng=random.Random(1))
+    game.clock = 0
     return game
 
 
-def test_edge_and_trail_crash():
-    game = race((18, 5, RIGHT), (5, 10, RIGHT), (0, 0, DOWN))
-    assert game.step() == []
-    assert [r.id for r in game.step()] == ["0"]
-    game = race((5, 5, RIGHT), (7, 6, UP), (0, 0, DOWN))
-    assert game.step() == []                     # bike 1 enters (7, 5) as bike 0 enters (6, 5)
-    assert [r.id for r in game.step()] == ["0"]
+def test_riders_start_side_by_side_in_the_bay_and_wait_for_the_countdown():
+    game = Round([Rider(str(i), f"R{i}", i) for i in range(4)], rng=random.Random(1))
+    assert game.clock == -COUNTDOWN
+    assert len({r.x for r in game.riders}) == 4 and {(r.y, r.z) for r in game.riders} == {(PIT, 116)}
+    assert all(r.safe and BAY_AREA.inside(r.x, r.z) for r in game.riders)
+    before = [(r.x, r.z) for r in game.riders]
+    go(game, COUNTDOWN - 0.1)
+    assert [(r.x, r.z) for r in game.riders] == before
 
 
-def test_two_bikes_into_one_cell_both_crash():
-    game = race((5, 5, RIGHT), (7, 5, LEFT))
-    assert {r.id for r in game.step()} == {"0", "1"} and game.over and not game.alive
-    game = race((5, 5, RIGHT), (6, 5, LEFT))     # nose to nose, swapping cells
-    assert {r.id for r in game.step()} == {"0", "1"}
+def test_edge_crash():
+    game = started("A", "B")
+    put(game, game.riders[0], 195, 0, -100, 0)
+    put(game, game.riders[1], 0, 0, -100, math.pi)
+    crashed = go(game, 1)
+    assert [r.id for r in crashed] == ["0"] and crashed[0].cause == "edge"
+
+
+def test_terrain_crash_and_riding_up_a_ramp():
+    game = started("A", "B")
+    put(game, game.riders[0], 0, 0, -40, math.pi / 2)              # heading south into the plateau's north face
+    put(game, game.riders[1], -100, 0, 0, 0)                        # heading east, up the west ramp
+    crashed = go(game, 3.6)
+    assert [r.id for r in crashed] == ["0"] and crashed[0].cause == "terrain"
+    assert game.riders[1].alive and game.riders[1].y == pytest.approx(8)
+
+
+def test_falling_off_a_mesa_lands_on_the_floor():
+    game = started("A", "B")
+    put(game, game.riders[0], 30, 8, 20, math.pi / 2)               # south off the plateau's edge
+    put(game, game.riders[1], 100, 0, -100, 0)
+    go(game, 0.45)
+    assert game.riders[0].vy < 0 and game.riders[0].y < 8
+    go(game, 1)
+    assert game.riders[0].alive and game.riders[0].y == 0 and game.riders[0].vy == 0
+
+
+def test_own_wall_and_another_wall():
+    game = started("A", "B", "C")
+    put(game, game.riders[0], 100, 0, -60, 0)
+    game.riders[0].steer = 1                                        # circles back into its own wall
+    put(game, game.riders[1], -100, 0, -100, 0)
+    put(game, game.riders[2], -90, 0, -120, math.pi / 2)            # crosses B's path just after B
+    crashed = {r.id: r for r in go(game, 6)}
+    assert crashed["0"].cause == "self"
+    assert crashed["2"].cause == "other" and crashed["2"].by is game.riders[1]
+
+
+def test_a_wall_on_another_level_is_passed_by():
+    game = started("A", "B")
+    put(game, game.riders[0], -121, 0, -70, math.pi / 2)            # over a bridge, southward
+    put(game, game.riders[1], -121, PIT, -30, -math.pi / 2)         # under the same bridge, northward
+    crashed = go(game, 1.5)
+    assert crashed == [] and all(r.alive for r in game.riders)
 
 
 def test_a_crashed_bike_takes_its_wall_with_it():
-    game = race((18, 5, RIGHT), (5, 10, RIGHT), (0, 0, DOWN))
-    game.step()
-    assert not game.free(19, 5) and not game.free(18, 5)
-    game.step()
-    assert game.free(19, 5) and game.free(18, 5) and not game.free(5, 10)
+    game = started("A", "B")
+    put(game, game.riders[0], 100, 0, -100, math.pi)
+    put(game, game.riders[1], 60, 0, -120, math.pi / 2)
+    go(game, 1)
+    game.riders[0].alive = False
+    assert go(game, 2) == [] and game.riders[1].alive
 
 
-def test_turns_queue_and_reversing_is_ignored():
-    rider = Rider("a", "A", 0, d=RIGHT)
-    assert not rider.turn(LEFT) and not rider.turn(RIGHT) and not rider.turn(7)
-    assert rider.turn(UP) and not rider.turn(DOWN) and rider.turn(LEFT)
-    game = race((10, 10, RIGHT), (0, 0, RIGHT))
-    game.riders[0].turn(UP)
-    game.riders[0].turn(LEFT)
-    game.step()
-    game.step()
-    assert (game.riders[0].x, game.riders[0].y) == (9, 9)
-    assert game.riders[0].path == [[10, 10], [10, 10], [10, 9]]
+def test_throttle_speeds_up_and_letting_go_eases_back_to_cruise():
+    game = started("A", "B")
+    put(game, game.riders[0], 0, 0, -100, 0)
+    put(game, game.riders[1], 0, 0, -60, 0)
+    game.riders[0].gas = True
+    go(game, 1)
+    assert CRUISE < game.riders[0].speed <= TOP and game.riders[1].speed == CRUISE
+    game.riders[0].gas = False
+    go(game, 3)
+    assert game.riders[0].speed == CRUISE
 
 
-def test_start_places_are_apart_and_inside():
-    for count in range(2, MAX_RIDERS + 1):
-        slots = start_slots(count, 100, 64)
-        assert len({s[:2] for s in slots}) == count
-        assert all(5 < x < 95 and 5 < y < 59 for x, y, _ in slots)
+def test_shield_holds_in_the_bay_and_drops_outside_it():
+    game = started("A", "B")
+    a, b = game.riders
+    a.h = 0                                                         # straight into the bay's east wall
+    go(game, 3)
+    assert a.alive and a.safe and BAY_AREA.inside(a.x, a.z)
+    b.gas = True
+    go(game, 3)                                                     # B rides up the ramp and out
+    assert b.alive and not b.safe and not BAY_AREA.inside(b.x, b.z)
 
 
-def test_bots_survive_and_rounds_end():
+def test_the_bay_rises_once_it_is_empty_or_after_a_while():
+    game = started("A", "B")
+    for r in game.riders:
+        put(game, r, r.x, 0, -100 + r.x, 0)
+    go(game, 2)
+    assert game.terrain.bay == 0
+    game = started("A", "B")
+    go(game, BAY_SECONDS + 2)
+    assert game.terrain.bay == 0
+    assert all(r.y == pytest.approx(0) for r in game.riders if r.alive and BAY_AREA.inside(r.x, r.z))
+
+
+def test_bots_ride_out_of_the_bay_and_rounds_end():
     lengths = []
-    for seed in range(6):
-        riders = [Rider("me", "Me", 0)] + [Rider(f"bot:{i}", str(i), i, bot=True) for i in range(1, 4)]
-        riders[0].bot = True                    # drive every bike, so the round is only over at the last one
-        game = Round(riders, rng=random.Random(seed))
-        while len(game.alive) > 1:
+    for seed in range(4):
+        game = Round([Rider(f"bot:{i}", str(i), i, bot=True) for i in range(4)], rng=random.Random(seed))
+        game.riders[0].bot = False                  # one person, so the round isn't over at once
+        game.riders[0].gas = True
+        while len(game.alive) > 1 and game.clock < 120:
             game.step()
-            assert game.ticks < 6400
-        lengths.append(game.ticks)
-    assert min(lengths) > 60
+        lengths.append(game.clock)
+    assert min(lengths) > 3 and game.terrain.bay == 0
 
 
 def test_round_is_over_when_only_bots_are_left():
-    game = race((19, 5, RIGHT), (5, 10, RIGHT), (0, 0, DOWN))
+    game = started("A", "B", "C")
     game.riders[1].bot = game.riders[2].bot = True
-    game.step()
+    game.remove(game.riders[0], "voice")
     assert len(game.alive) == 2 and game.over
 
 
@@ -116,7 +207,7 @@ def start(arena, now=0.0):
     arena.update(now)
     events = arena.update(now + arena.rules.start_seconds)
     assert [e["t"] for e in events] == ["round"] and arena.riding
-    return now + arena.rules.start_seconds + HOLD_SECONDS
+    return now + arena.rules.start_seconds + COUNTDOWN
 
 
 def test_needs_two_in_voice_and_two_ready():
@@ -144,7 +235,7 @@ def test_leaving_voice_before_the_round_stands_you_down():
 
 
 def test_grace_period_then_out_and_the_other_wins():
-    arena = voice_arena(speed=5)
+    arena = voice_arena()
     now = start(arena)
     arena.set_present("0", False, now)
     assert arena.grace_left(arena.seats["0"], now + 5) == 10
@@ -155,15 +246,29 @@ def test_grace_period_then_out_and_the_other_wins():
     arena.next_tick = now + 100                  # hold the bikes, so nobody crashes first
     assert arena.update(now + 20.9) == []
     events = arena.update(now + 21)
-    assert events[0]["out"] == ["0"] and events[0]["why"] == "voice"
+    assert events[0]["t"] == "out" and events[0]["id"] == "0" and events[0]["cause"] == "voice"
     assert events[-1]["t"] == "end" and events[-1]["winner"] == "1" and arena.seats["1"].wins == 1
     assert not arena.riding and not arena.seats["1"].ready
 
 
-def test_a_late_tick_does_not_jump():
+def test_a_late_step_does_not_jump():
     arena = voice_arena()
     now = start(arena)
-    assert len([e for e in arena.update(now + 30) if e["t"] == "tick"]) == 1
+    assert len([e for e in arena.update(now + 30) if e["t"] == "s"]) <= 1
+
+
+def test_steering_and_snapshots():
+    arena = voice_arena()
+    now = start(arena)
+    arena.control("0", 5, True)
+    arena.control("nobody", 1, True)
+    rider = arena.round.rider("0")
+    assert (rider.steer, rider.gas) == (1.0, True)
+    events = [e for k in range(1, 31) for e in arena.update(now + k / 60)]
+    states = [e for e in events if e["t"] == "s"]
+    assert len(states) >= 8 and {r[0] for r in states[-1]["r"]} == {"0", "1"}
+    snap = arena.snapshot()
+    assert snap["t"] == "round" and all(len(r["pts"]) <= len(arena.round.rider(r["id"]).pts) for r in snap["riders"])
 
 
 def test_practice_starts_at_once_against_a_bot():
@@ -191,11 +296,11 @@ def test_off_by_default_and_test_mode_only_locally(monkeypatch):
 
 def test_numbers_are_kept_in_range(monkeypatch):
     monkeypatch.setenv("LIGHTCYCLE_ENABLED", "1")
-    monkeypatch.setenv("LIGHTCYCLE_SPEED", "900")
+    monkeypatch.setenv("LIGHTCYCLE_START_SECONDS", "900")
     monkeypatch.setenv("LIGHTCYCLE_MIN_RIDERS", "1")
     monkeypatch.setenv("LIGHTCYCLE_GRACE_SECONDS", "soon")
     rules = wl.LightcycleConfig.from_env("https://bot.example.com").rules
-    assert (rules.speed, rules.min_riders, rules.grace_seconds) == (30, 2, 15)
+    assert (rules.start_seconds, rules.min_riders, rules.grace_seconds) == (60, 2, 15)
 
 
 # ---- the page ----
@@ -319,23 +424,24 @@ def test_socket_needs_login_and_its_own_origin(monkeypatch):
 
 def test_test_mode_plays_a_round_in_one_tab(monkeypatch):
     monkeypatch.setenv("LIGHTCYCLE_TEST_MODE", "1")
-    monkeypatch.setenv("LIGHTCYCLE_SPEED", "30")
-    monkeypatch.setattr("mcpbot.lightcycle.HOLD_SECONDS", 0.05)
+    monkeypatch.setattr("mcpbot.lightcycle.COUNTDOWN", 0.05)
 
     async def go():
         bot, guild, app, client = await setup()
         page = await (await client.get("/lightcycle")).text()
         assert "app.js" in page and (await client.get("/lightcycle/app.js")).status == 200
         ws = await open_game(client)
-        assert (await until(ws, lambda m: m["t"] == "hello"))["test"]
+        hello = await until(ws, lambda m: m["t"] == "hello")
+        assert hello["test"] and hello["arena"]["zones"] and hello["lines"]["count.0"] == "Three!"
+        assert hello["voice"] == [] and (await client.get("/lightcycle/voice/count.0.wav")).status == 404
         await ws.send_json({"t": "second", "on": True})
         await until(ws, lobby_with(second=True))
         await ws.send_str("not json")
         await ws.send_json({"t": "ready", "on": True})
         riders = (await until(ws, lambda m: m["t"] == "round"))["riders"]
         assert [r["bot"] for r in riders] == [False, False, True]
-        for p in (0, 1):                            # steer both riders into a wall
-            await ws.send_json({"t": "turn", "d": UP, "p": p})
+        for p in (0, 1):                            # both riders circle until they hit something
+            await ws.send_json({"t": "in", "s": 1, "g": True, "p": p})
         assert (await until(ws, lambda m: m["t"] == "end"))["text"]
         await until(ws, lobby_with(riding=False, ready=False))
         await ws.close()
@@ -350,7 +456,7 @@ def test_voice_channels_are_arenas_and_others_watch(monkeypatch):
     monkeypatch.setenv("LIGHTCYCLE_ENABLED", "1")
     monkeypatch.setenv("LIGHTCYCLE_START_SECONDS", "0")
     monkeypatch.setenv("LIGHTCYCLE_GRACE_SECONDS", "0")
-    monkeypatch.setattr("mcpbot.lightcycle.HOLD_SECONDS", 5)
+    monkeypatch.setattr("mcpbot.lightcycle.COUNTDOWN", 5)
     monkeypatch.setattr(wl, "SYNC_SECONDS", 0.05)
 
     async def go():

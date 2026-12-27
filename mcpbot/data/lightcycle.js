@@ -1,306 +1,756 @@
-// The light cycle page. The bot decides everything: this draws what it says and sends turns and button presses.
-(function () {
-  'use strict';
-  var COLORS = ['#4DE3FF', '#FF8A1F', '#5BFF9C', '#FF5FD2', '#FFE14D', '#FF5548', '#A78BFF', '#F2F6FF'];
-  var STEPS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-  var ARROWS = {ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3};
-  var WASD = {KeyW: 0, KeyD: 1, KeyS: 2, KeyA: 3};
-  var calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+// The light cycle page. The bot moves the bikes and decides every crash: this page draws what it says, plays the
+// sounds and the announcer, and sends the rider's steering and throttle.
+import * as THREE from 'three';
+import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
+import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
+import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
+import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 
-  function el(id) { return document.getElementById(id); }
-  var canvas = el('grid'), ctx = canvas.getContext('2d');
-  var backdrop = document.createElement('canvas');
-  var socket = null, fails = 0, lobby = null, test = false;
-  var round = null;       // {w, h, speed, goAt, tickAt, bikes: {id: bike}}
-  var ended = '';         // the last result, shown until the next round
-  var sparks = [];
+const COLORS = [0x4DE3FF, 0xFF8A1F, 0x5BFF9C, 0xFF5FD2, 0xFFE14D, 0xFF5548, 0xA78BFF, 0xF2F6FF];
+const COLOR_NAMES = ['blue', 'orange', 'green', 'pink', 'yellow', 'red', 'purple', 'white'];
+const CRUISE = 18, TOP = 40, DELAY = 0.1, MAXPTS = 6000;
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const coarse = matchMedia('(pointer: coarse)').matches;     // phones: full throttle, steer with the pads
+const $ = id => document.getElementById(id);
+const hex = c => '#' + c.toString(16).padStart(6, '0');
 
-  // ---- connection ----
-  function connect() {
-    var scheme = location.protocol === 'https:' ? 'wss://' : 'ws://';
-    var voice = new URLSearchParams(location.search).has('voice');
-    socket = new WebSocket(scheme + location.host + '/lightcycle/ws' + (voice ? '?voice=1' : ''));
-    socket.onmessage = function (event) { receive(JSON.parse(event.data)); };
-    socket.onclose = function () {
-      fails += 1;
-      lobby = null;
-      round = null;
-      ended = '';
-      show();
-      setTimeout(connect, Math.min(10000, 500 * Math.pow(2, fails)));
-    };
+let socket = null, fails = 0, lobby = null, test = false, layout = null, lines = {}, clips = new Set();
+let round = null;       // {riders: {id: bike}, snaps: [], events: [], offset, bay, counted}
+let ended = '';
+
+// ---- scene ----
+const canvas = $('view');
+const renderer = new THREE.WebGLRenderer({canvas, antialias: true, powerPreference: 'high-performance'});
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x02040A);
+scene.fog = new THREE.FogExp2(0x02040A, 0.0035);
+const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 1400);
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.35, 0.3));
+composer.addPass(new OutputPass());
+scene.add(new THREE.HemisphereLight(0x6FB8FF, 0x020408, 0.8));
+
+const tile = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#03070D'; g.fillRect(0, 0, 256, 256);
+  g.strokeStyle = '#0E3A52'; g.lineWidth = 3; g.strokeRect(0, 0, 256, 256);
+  g.strokeStyle = '#08202E'; g.lineWidth = 1;
+  for (let i = 64; i < 256; i += 64) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 256); g.moveTo(0, i); g.lineTo(256, i); g.stroke(); }
+  return c;
+})();
+function gridMat(rx, ry) {
+  const t = new THREE.CanvasTexture(tile);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry);
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy(); t.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshBasicMaterial({map: t});
+}
+const side = new THREE.MeshStandardMaterial({color: 0x08111C, metalness: 0.6, roughness: 0.5});
+const none = new THREE.MeshBasicMaterial({visible: false});
+const edgeMat = new THREE.LineBasicMaterial({color: 0x4DE3FF});
+const warmEdge = new THREE.LineBasicMaterial({color: 0xFF8A1F});
+
+// The same surface heights as the bot's Terrain.top.
+let bayLevel = 1;
+function topAt(z, x, zz) {
+  let h = z.top;
+  if (z.ramp) {
+    const [axis, a, ha, b, hb] = z.ramp, v = axis === 'x' ? x : zz;
+    h = ha + (hb - ha) * Math.min(1, Math.max(0, (v - a) / (b - a)));
   }
+  return z.k === 'bay' || z.k === 'bayramp' ? h * bayLevel : h;
+}
 
-  function send(message) {
-    if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+let reshapeBay = [], bayWalls = null;
+function buildArena() {
+  const W = layout.w, H = layout.h, HW = W / 2, HH = H / 2, pit = layout.pit;
+  const zones = layout.zones.map(z => ({...z, x0: z.r[0], x1: z.r[1], z0: z.r[2], z1: z.r[3]}));
+  layout.list = zones;
+  const holes = zones.filter(z => ['mesa', 'ramp', 'trench', 'bay', 'bayramp'].includes(z.k));
+  const shape = new THREE.Shape();
+  shape.moveTo(-HW, -HH); shape.lineTo(HW, -HH); shape.lineTo(HW, HH); shape.lineTo(-HW, HH); shape.lineTo(-HW, -HH);
+  for (const z of holes) {
+    const h = new THREE.Path();
+    h.moveTo(z.x0, -z.z0); h.lineTo(z.x0, -z.z1); h.lineTo(z.x1, -z.z1); h.lineTo(z.x1, -z.z0); h.lineTo(z.x0, -z.z0);
+    shape.holes.push(h);
   }
-
-  function receive(m) {
-    if (m.t === 'hello') {
-      fails = 0;
-      test = m.test;
-      el('practice').hidden = !test;
-    } else if (m.t === 'lobby') {
-      lobby = m;
-      show();
-    } else if (m.t === 'round') {
-      startRound(m);
-    } else if (m.t === 'clear') {
-      round = null;
-      ended = '';
-    } else if (m.t === 'tick' && round) {
-      tick(m);
-    } else if (m.t === 'end') {
-      ended = m.text;
-      show();
+  const floor = new THREE.Mesh(new THREE.ShapeGeometry(shape), gridMat(1 / 16, 1 / 16));
+  floor.rotation.x = -Math.PI / 2; scene.add(floor);
+  const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(W, 8, H)), edgeMat);
+  edge.position.y = 4; scene.add(edge);
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(W, 8, H),
+    new THREE.MeshBasicMaterial({color: 0x0A3448, transparent: true, opacity: 0.16, side: THREE.BackSide, depthWrite: false}));
+  glass.position.y = 4; scene.add(glass);
+  for (const z of zones) {
+    if (z.k === 'mesa' || z.k === 'ramp') block(z, 0);
+    else if (z.k === 'tfloor' || z.k === 'tramp') block(z, pit - 0.5);
+    else if (z.k === 'bridge') block(z, z.bottom);
+    else if (z.k === 'bay' || z.k === 'bayramp') reshapeBay.push(block(z, pit - 0.5));
+    else if (z.k === 'trench') pitWalls(z, -pit + 0.5);
+  }
+  const [bx0, bx1, bz0, bz1] = layout.bay;
+  bayWalls = pitWalls({x0: bx0, x1: bx1, z0: bz0, z1: bz1}, -pit + 0.5);
+  // Orange marks the floor's edge wherever it drops away, so a drop reads from a distance.
+  const bridges = zones.filter(z => z.k === 'bridge');
+  for (const t of zones.filter(z => z.k === 'trench')) {
+    const spans = bridges.filter(b => b.x0 < t.x1 && b.x1 > t.x0).sort((a, b) => a.z0 - b.z0);
+    const pts = [];
+    for (const x of [t.x0, t.x1]) {
+      let from = t.z0;
+      for (const b of spans) { pts.push([x, from, x, b.z0]); from = b.z1; }
+      pts.push([x, from, x, t.z1]);
     }
+    rim(pts);
   }
+  bayWalls.add(rim([[bx0, bz0, bx0, bz1], [bx1, bz0, bx1, bz1], [bx0, bz1, bx1, bz1]], bayWalls.position));
+  for (let i = 0; i < 80; i++) {        // a far skyline for a horizon
+    const a = i / 80 * Math.PI * 2, r = 520 + Math.random() * 160, h = 30 + Math.random() * 120;
+    const t = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(18 + Math.random() * 26, h, 18 + Math.random() * 26)),
+      new THREE.LineBasicMaterial({color: i % 5 ? 0x123A55 : 0xFF8A1F, transparent: true, opacity: i % 5 ? 0.8 : 0.5}));
+    t.position.set(Math.cos(a) * r, h / 2, Math.sin(a) * r); scene.add(t);
+  }
+  setBay(1);
+}
 
-  // ---- the round ----
-  function startRound(m) {
-    var now = performance.now();
-    round = {w: m.w, h: m.h, speed: m.speed, goAt: now + m.hold * 1000, tickAt: now, bikes: {}};
-    ended = '';
-    sparks = [];
-    m.riders.forEach(function (r) {
-      round.bikes[r.id] = {name: r.name, color: COLORS[r.color], pts: r.path.slice(0, -1), from: [r.x, r.y],
-                           at: [r.x, r.y], d: r.d, alive: r.alive, outAt: r.alive ? 0 : -1e9};
-    });
-    resize();
-    if (document.activeElement) document.activeElement.blur();   // so arrow keys steer and don't change the Bots list
+// A box from `bottom` up to a zone's top, with a sloped top for ramps. Returns a function that reshapes it.
+function block(z, bottom, lines = edgeMat) {
+  const w = z.x1 - z.x0, d = z.z1 - z.z0, cx = (z.x0 + z.x1) / 2, cz = (z.z0 + z.z1) / 2;
+  const geo = new THREE.BoxGeometry(w, 1, d);
+  const mesh = new THREE.Mesh(geo, [side, side, gridMat(w / 16, d / 16), side, side, side]);
+  const line = new THREE.LineSegments(new THREE.BufferGeometry(), lines);
+  const raised = [];
+  for (let i = 0; i < geo.attributes.position.count; i++) raised.push(geo.attributes.position.getY(i) > 0);
+  const reshape = () => {
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setY(i, raised[i] ? topAt(z, cx + p.getX(i), cz + p.getZ(i)) - 0.001 : bottom);
+    p.needsUpdate = true; geo.computeBoundingSphere();
+    line.geometry.dispose(); line.geometry = new THREE.EdgesGeometry(geo, 1);
+  };
+  mesh.position.set(cx, 0, cz); line.position.copy(mesh.position);
+  scene.add(mesh, line);
+  reshape();
+  return reshape;
+}
+
+function pitWalls(z, depth) {
+  const m = new THREE.MeshStandardMaterial({color: 0x061019, metalness: 0.5, roughness: 0.6, side: THREE.BackSide});
+  const box = new THREE.Mesh(new THREE.BoxGeometry(z.x1 - z.x0, depth, z.z1 - z.z0), [m, m, none, m, m, m]);
+  box.position.set((z.x0 + z.x1) / 2, -depth / 2, (z.z0 + z.z1) / 2);
+  scene.add(box);
+  return box;
+}
+
+// Lines at floor height, [x0, z0, x1, z1] each. `offset` places them inside a parent mesh instead.
+function rim(segments, offset = null) {
+  const pos = [];
+  for (const [x0, z0, x1, z1] of segments) pos.push(x0, 0.15, z0, x1, 0.15, z1);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const line = new THREE.LineSegments(geo, warmEdge);
+  if (offset) line.position.set(-offset.x, -offset.y, -offset.z);
+  else scene.add(line);
+  return line;
+}
+
+function setBay(level) {
+  if (Math.abs(level - bayLevel) < 1e-4 && reshapeBay.length && bayWalls.visible === level > 0.02) return;
+  bayLevel = level;
+  reshapeBay.forEach(f => f());
+  bayWalls.visible = level > 0.02;
+}
+
+// Points on the ground or off it: (x, z) -> the height the bot's terrain would give, for the camera under bridges.
+function ceilingAt(x, zz, y) {
+  let c = Infinity;
+  for (const z of layout.list) if (z.k === 'bridge' && x >= z.x0 && x < z.x1 && zz >= z.z0 && zz < z.z1 && z.bottom > y + 1) c = Math.min(c, z.bottom);
+  return c;
+}
+
+// ---- bikes and walls ----
+function bikeModel(color) {
+  const g = new THREE.Group();
+  const shell = new THREE.MeshStandardMaterial({color: 0x0B0F16, metalness: 0.8, roughness: 0.35});
+  const neon = new THREE.MeshBasicMaterial({color});
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 2.0, 6, 14), shell);
+  body.rotation.z = Math.PI / 2; body.position.y = 0.7; g.add(body);
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.08, 0.9), neon);
+  stripe.position.y = 0.72; g.add(stripe);
+  for (const x of [-1.05, 1.05]) {
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.13, 10, 28), neon);
+    wheel.position.set(x, 0.62, 0); g.add(wheel);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.5, 20), shell);
+    hub.rotation.x = Math.PI / 2; hub.position.set(x, 0.62, 0); g.add(hub);
+  }
+  const light = new THREE.PointLight(color, 6, 14, 1.6);
+  light.position.y = 1; g.add(light);
+  scene.add(g);
+  return g;
+}
+
+function wallMesh(color) {
+  const pos = new Float32Array(MAXPTS * 6), idx = [];
+  for (let i = 0; i < MAXPTS - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setIndex(idx);
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color, transparent: true, opacity: 0.34, side: THREE.DoubleSide, depthWrite: false}));
+  const top = new Float32Array(MAXPTS * 3), tg = new THREE.BufferGeometry();
+  tg.setAttribute('position', new THREE.BufferAttribute(top, 3).setUsage(THREE.DynamicDrawUsage));
+  const line = new THREE.Line(tg, new THREE.LineBasicMaterial({color: 0xffffff}));
+  mesh.frustumCulled = line.frustumCulled = false;
+  scene.add(mesh, line);
+  return {mesh, line, pos, top};
+}
+
+function setPoint(b, i, x, y, z) {
+  const h = layout.wall;
+  b.wall.pos.set([x, y, z, x, y + h, z], i * 6); b.wall.top.set([x, y + h, z], i * 3);
+}
+
+function addPoint(b, p) {
+  if (b.n >= MAXPTS - 1) return;
+  setPoint(b, b.n, p[0], p[1], p[2]);
+  b.pts.push(p); b.n += 1;
+}
+
+function syncWall(b) {
+  setPoint(b, b.n, b.x, b.y, b.z);      // the live end, at the bike
+  b.wall.mesh.geometry.setDrawRange(0, b.n * 6);
+  b.wall.line.geometry.setDrawRange(0, b.n + 1);
+  b.wall.mesh.geometry.attributes.position.needsUpdate = true;
+  b.wall.line.geometry.attributes.position.needsUpdate = true;
+}
+
+function clearRound() {
+  if (round) for (const b of Object.values(round.riders)) { scene.remove(b.model, b.wall.mesh, b.wall.line); stopEngine(b); }
+  round = null;
+}
+
+// ---- connection ----
+function connect() {
+  const scheme = location.protocol === 'https:' ? 'wss://' : 'ws://';
+  const voice = new URLSearchParams(location.search).has('voice');
+  socket = new WebSocket(scheme + location.host + '/lightcycle/ws' + (voice ? '?voice=1' : ''));
+  socket.onmessage = event => receive(JSON.parse(event.data));
+  socket.onclose = () => {
+    fails += 1; lobby = null; clearRound(); ended = ''; show();
+    setTimeout(connect, Math.min(10000, 500 * 2 ** fails));
+  };
+}
+
+function send(message) {
+  if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+}
+
+function receive(m) {
+  const now = performance.now() / 1000;
+  if (m.t === 'hello') {
+    fails = 0; test = m.test; lines = m.lines; clips = new Set(m.voice);
+    $('practice').hidden = !test;
+    if (!layout) { layout = m.arena; buildArena(); }
+    findVoice();
+  } else if (m.t === 'lobby') {
+    lobby = m; show();
+  } else if (m.t === 'round') {
+    startRound(m, now);
+  } else if (m.t === 'clear') {
+    clearRound(); ended = ''; show();
+  } else if (m.t === 's' && round) {
+    round.offset = Math.max(round.offset - 0.002, m.c - now);     // follows the bot's clock, never ahead of it
+    round.snaps.push({c: m.c, bay: m.bay, r: new Map(m.r.map(s => [s[0], s]))});
+    if (round.snaps.length > 40) round.snaps.shift();
+    for (const [id, pts] of Object.entries(m.p)) if (round.riders[id]) round.riders[id].pending.push({c: m.c, pts});
+  } else if ((m.t === 'out' || m.t === 'end') && round) {
+    round.events.push(m);
+  } else if (m.t === 'end') {
+    ended = m.text; show();
+  }
+}
+
+function startRound(m, now) {
+  clearRound();
+  ended = '';
+  round = {riders: {}, snaps: [], events: [], offset: m.c - now, counted: Math.ceil(-m.c) + 1, started: m.c >= 0};
+  for (const r of m.riders) {
+    const b = {id: r.id, name: r.name, color: COLORS[r.color], ci: r.color, bot: r.bot, alive: r.alive,
+               model: bikeModel(COLORS[r.color]), wall: wallMesh(COLORS[r.color]), pts: [], n: 0, pending: [],
+               x: r.s[1], y: r.s[2], z: r.s[3], h: r.s[4], speed: r.s[5], safe: !!r.s[6], air: !!r.s[7], lean: 0, pitch: 0};
+    r.pts.forEach(p => addPoint(b, p));
+    if (!b.alive) { b.model.visible = false; b.wall.mesh.visible = b.wall.line.visible = false; }
+    round.riders[r.id] = b;
+    engine(b);
+  }
+  round.snaps.push({c: m.c, bay: m.bay, r: new Map(m.riders.filter(r => r.alive).map(r => [r.id, r.s]))});
+  setBay(m.bay);
+  view.pos = null;
+  if (document.activeElement) document.activeElement.blur();      // so the keys steer, and don't change a list
+  show();
+}
+
+// ---- moving the round on to what the bot said, a moment behind it so movement is smooth ----
+function advance(now) {
+  if (!round) return null;
+  const at = now + round.offset - DELAY;
+  while (round.events.length && round.events[0].c <= at) apply(round.events.shift());
+  const snaps = round.snaps;
+  let i = snaps.length - 1;
+  while (i > 0 && snaps[i].c > at) i--;
+  const a = snaps[i], b = snaps[i + 1] || a, k = b.c > a.c ? Math.min(1, Math.max(0, (at - a.c) / (b.c - a.c))) : 0;
+  setBay(a.bay + (b.bay - a.bay) * k);
+  for (const bike of Object.values(round.riders)) {
+    if (!bike.alive) continue;
+    const s0 = a.r.get(bike.id), s1 = b.r.get(bike.id) || s0;
+    if (!s0) continue;
+    let dh = s1[4] - s0[4]; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+    const ny = s0[2] + (s1[2] - s0[2]) * k;
+    const wasAir = bike.air;
+    bike.x = s0[1] + (s1[1] - s0[1]) * k; bike.z = s0[3] + (s1[3] - s0[3]) * k;
+    bike.lean += ((dh / Math.max(0.001, b.c - a.c)) / 2 - bike.lean) * 0.15;
+    bike.pitch += (Math.atan2((s1[2] - s0[2]) / Math.max(0.001, b.c - a.c), Math.max(1, s0[5])) - bike.pitch) * 0.2;
+    bike.y = ny; bike.h = s0[4] + dh * k; bike.speed = s0[5]; bike.safe = !!s0[6]; bike.air = !!s0[7];
+    if (wasAir && !bike.air) sounds.push({kind: 'land', x: bike.x, z: bike.z});
+    while (bike.pending.length && bike.pending[0].c <= at) bike.pending.shift().pts.forEach(p => addPoint(bike, p));
+  }
+  countdown(at);
+  return at;
+}
+
+function apply(ev) {
+  if (ev.t === 'out') {
+    const b = round.riders[ev.id];
+    if (!b || !b.alive) return;
+    b.pending.forEach(p => p.pts.forEach(q => addPoint(b, q))); b.pending = [];
+    [b.x, b.y, b.z] = ev.at;
+    b.alive = false;
+    stopEngine(b);
+    scene.remove(b.model, b.wall.mesh, b.wall.line);
+    burst(b);
+    sounds.push({kind: 'crash', x: b.x, z: b.z});
+    announce(`${ev.cause === 'voice' ? 'voice' : ev.cause}.${COLOR_NAMES[b.ci]}`);
+  } else if (ev.t === 'end') {
+    ended = ev.text;
+    if (ev.color !== null && ev.color !== undefined) announce(`win.${COLOR_NAMES[ev.color]}`, 1.2);
+    else if (!Object.values(round.riders).some(b => b.alive)) announce('draw', 1.2);
+    setTimeout(() => Object.values(round ? round.riders : {}).forEach(stopEngine), 600);
     show();
   }
+}
 
-  function tick(m) {
-    var now = performance.now();
-    if (m.m.length) round.tickAt = now;
-    m.m.forEach(function (move) {
-      var bike = round.bikes[move[0]];
-      if (!bike) return;
-      if (move[3] !== bike.d) bike.pts.push(bike.at);
-      bike.from = bike.at;
-      bike.at = [move[1], move[2]];
-      bike.d = move[3];
-    });
-    m.out.forEach(function (id) {
-      var bike = round.bikes[id];
-      if (!bike) return;
-      bike.alive = false;
-      bike.from = bike.at;
-      bike.outAt = now;
-      if (!calm) burst(bike, now);
-    });
+function countdown(at) {
+  if (round.started) return;
+  const n = Math.ceil(-at);
+  if (n < round.counted && n >= 0) {
+    round.counted = n;
+    sounds.push({kind: 'beep', go: n === 0});
+    if (n > 0 && n <= 3) announce(`count.${3 - n}`, 0, true);
+    if (n === 0) { announce('start'); round.started = true; }
   }
+}
 
-  function burst(bike, now) {
-    for (var i = 0; i < 36; i++) {
-      var angle = Math.random() * Math.PI * 2, speed = 4 + Math.random() * 18;
-      sparks.push({x: bike.at[0] + 0.5, y: bike.at[1] + 0.5, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
-                   color: bike.color, born: now, life: 350 + Math.random() * 500});
-    }
+// ---- sparks ----
+let sparks = [];
+function burst(b) {
+  if (calm) return;
+  const n = 220, pos = new Float32Array(n * 3), vel = [];
+  for (let k = 0; k < n; k++) {
+    pos.set([b.x, b.y + 1, b.z], k * 3);
+    vel.push(new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9, Math.random() - 0.5).multiplyScalar(26));
   }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({color: b.color, size: 0.18, transparent: true}));
+  scene.add(pts); sparks.push({pts, vel, born: performance.now(), floor: b.y});
+}
 
-  // ---- drawing ----
-  function resize() {
-    var box = canvas.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = backdrop.width = Math.max(1, Math.round(box.width * dpr));
-    canvas.height = backdrop.height = Math.max(1, Math.round(box.height * dpr));
-    var b = backdrop.getContext('2d'), w = round ? round.w : 100, h = round ? round.h : 64;
-    var cx = canvas.width / w, cy = canvas.height / h;
-    b.fillStyle = '#060A10';
-    b.fillRect(0, 0, canvas.width, canvas.height);
-    [[4, '#0D1822'], [20, '#173042']].forEach(function (rule) {
-      b.strokeStyle = rule[1];
-      b.lineWidth = Math.max(1, dpr);
-      b.beginPath();
-      for (var x = rule[0]; x < w; x += rule[0]) { b.moveTo(x * cx, 0); b.lineTo(x * cx, canvas.height); }
-      for (var y = rule[0]; y < h; y += rule[0]) { b.moveTo(0, y * cy); b.lineTo(canvas.width, y * cy); }
-      b.stroke();
-    });
+// ---- sound, made in the browser with Web Audio ----
+let audio = null, muted = false;
+try { muted = localStorage.getItem('lc-muted') === '1'; } catch (e) { /* sound stays on */ }
+const sounds = [];
+
+function initAudio() {
+  if (audio) { if (audio.ctx.state === 'suspended') audio.ctx.resume(); return; }
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  const ctx = new Ctx(), master = ctx.createGain(), comp = ctx.createDynamicsCompressor();
+  master.gain.value = muted ? 0 : 0.6;
+  master.connect(comp); comp.connect(ctx.destination);
+  const noise = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate), data = noise.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  audio = {ctx, master, noise, clips: new Map()};
+  if (round) Object.values(round.riders).forEach(b => b.alive && engine(b));
+}
+// Browsers only start sound after a click or key press on the page.
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, initAudio);
+
+function setMuted(m) {
+  muted = m;
+  try { localStorage.setItem('lc-muted', m ? '1' : '0'); } catch (e) { /* not kept */ }
+  $('mute').textContent = m ? 'Sound off' : 'Sound on';
+  $('mute').setAttribute('aria-pressed', String(m));
+  if (audio) audio.master.gain.setTargetAtTime(m ? 0 : 0.6, audio.ctx.currentTime, 0.05);
+  if (m && window.speechSynthesis) speechSynthesis.cancel();
+}
+
+function engine(b) {
+  if (!audio || b.sound || !b.alive) return;
+  const {ctx, master} = audio, t = ctx.currentTime;
+  const a = ctx.createOscillator(), o2 = ctx.createOscillator(), wob = ctx.createOscillator(), wobGain = ctx.createGain();
+  const filter = ctx.createBiquadFilter(), gain = ctx.createGain(), pan = ctx.createStereoPanner();
+  a.type = 'sawtooth'; o2.type = 'square'; o2.detune.value = 9;
+  wob.frequency.value = 7 + b.ci * 1.3; wobGain.gain.value = 4;
+  wob.connect(wobGain); wobGain.connect(a.frequency); wobGain.connect(o2.frequency);
+  filter.type = 'lowpass'; filter.Q.value = 6;
+  gain.gain.value = 0;
+  a.connect(filter); o2.connect(filter); filter.connect(gain); gain.connect(pan); pan.connect(master);
+  for (const o of [a, o2, wob]) o.start(t);
+  b.sound = {a, o2, wob, filter, gain, pan};
+}
+
+function stopEngine(b) {
+  if (!audio || !b.sound) return;
+  const t = audio.ctx.currentTime, s = b.sound;
+  s.gain.gain.cancelScheduledValues(t); s.gain.gain.setTargetAtTime(0, t, 0.03);
+  for (const o of [s.a, s.o2, s.wob]) o.stop(t + 0.3);
+  b.sound = null;
+}
+
+function placeSound(x, z) {
+  const me = followed();
+  if (!me) return [0.6, 0];
+  const dx = x - me.x, dz = z - me.z, d = Math.hypot(dx, dz);
+  if (d < 0.5) return [1, 0];
+  return [Math.max(0, 1 - d / 160) ** 1.5, (dx * -Math.sin(view.yaw) + dz * Math.cos(view.yaw)) / d];
+}
+
+function updateAudio() {
+  if (!audio) return;
+  const t = audio.ctx.currentTime, me = followed();
+  for (const b of Object.values(round ? round.riders : {})) {
+    if (!b.sound) continue;
+    const pitch = 42 + b.speed * 2.1 + (b === me ? 0 : 4 * b.ci);
+    const [vol, pan] = placeSound(b.x, b.z);
+    b.sound.a.frequency.setTargetAtTime(pitch, t, 0.08);
+    b.sound.o2.frequency.setTargetAtTime(pitch * 0.5, t, 0.08);
+    b.sound.filter.frequency.setTargetAtTime(300 + b.speed * 45 + (b.air ? 600 : 0), t, 0.1);
+    b.sound.gain.gain.setTargetAtTime(b === me ? 0.11 : 0.09 * vol, t, 0.1);
+    b.sound.pan.pan.setTargetAtTime(b === me ? 0 : Math.max(-1, Math.min(1, pan)) * 0.8, t, 0.1);
   }
+  while (sounds.length) play(sounds.shift(), t);
+}
 
-  function draw() {
-    requestAnimationFrame(draw);
-    ctx.drawImage(backdrop, 0, 0);
-    if (!round) return;
-    var now = performance.now(), cell = canvas.width / round.w;
-    var part = Math.min(1, (now - round.tickAt) * round.speed / 1000);
-    ctx.lineJoin = 'miter';
-    ctx.lineCap = 'butt';
-    Object.keys(round.bikes).forEach(function (id) {
-      var bike = round.bikes[id];
-      var fade = bike.alive ? 1 : 1 - (now - bike.outAt) / 600;
-      if (fade <= 0) return;
-      var hx = bike.from[0] + (bike.at[0] - bike.from[0]) * part, hy = bike.from[1] + (bike.at[1] - bike.from[1]) * part;
-      ctx.beginPath();
-      bike.pts.concat([bike.from, [hx, hy]]).forEach(function (p, i) {
-        ctx[i ? 'lineTo' : 'moveTo']((p[0] + 0.5) * cell, (p[1] + 0.5) * cell);
-      });
-      // A wide faint line under a narrow bright one glows like a blur but costs far less.
-      [[2.2, 0.12], [1.3, 0.25], [0.6, 1]].forEach(function (pass) {
-        ctx.globalAlpha = pass[1] * fade;
-        ctx.lineWidth = pass[0] * cell;
-        ctx.strokeStyle = bike.color;
-        ctx.stroke();
-      });
-      if (bike.alive) drawBike(bike, hx, hy, cell, mine(id), now);
-    });
-    sparks = sparks.filter(function (s) { return now - s.born < s.life; });
-    sparks.forEach(function (s) {
-      var age = (now - s.born) / 1000;
-      ctx.globalAlpha = 1 - (now - s.born) / s.life;
-      ctx.fillStyle = s.color;
-      ctx.fillRect((s.x + s.vx * age) * cell, (s.y + s.vy * age) * cell, cell * 0.5, cell * 0.5);
-    });
-    ctx.globalAlpha = 1;
+function tone(type, f0, f1, t, len, vol, pan = 0) {
+  const {ctx, master} = audio, o = ctx.createOscillator(), g = ctx.createGain(), p = ctx.createStereoPanner();
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  p.pan.value = pan;
+  o.connect(g); g.connect(p); p.connect(master);
+  o.start(t); o.stop(t + len + 0.05);
+}
+
+function play(ev, t) {
+  const {ctx, master, noise} = audio;
+  if (ev.kind === 'beep') { tone('sine', ev.go ? 880 : 440, ev.go ? 880 : 440, t, ev.go ? 0.6 : 0.18, 0.25); return; }
+  const [vol, pan] = placeSound(ev.x, ev.z), p = Math.max(-1, Math.min(1, pan)) * 0.8;
+  if (vol < 0.02) return;
+  if (ev.kind === 'land') { tone('sine', 110, 38, t, 0.22, 0.4 * vol, p); return; }
+  // A crash: a burst of noise closing down like an explosion, a low boom, and the bright falling "derez" shimmer.
+  const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), pn = ctx.createStereoPanner();
+  src.buffer = noise; f.type = 'lowpass'; f.Q.value = 1;
+  f.frequency.setValueAtTime(5000, t); f.frequency.exponentialRampToValueAtTime(150, t + 1.2);
+  g.gain.setValueAtTime(0.9 * vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.3);
+  pn.pan.value = p;
+  src.connect(f); f.connect(g); g.connect(pn); pn.connect(master);
+  src.start(t); src.stop(t + 1.4);
+  tone('sine', 140, 32, t, 0.9, 0.9 * vol, p);
+  tone('triangle', 1800, 90, t + 0.05, 0.9, 0.22 * vol, p);
+  tone('square', 2400, 600, t + 0.05, 0.35, 0.05 * vol, p);
+}
+
+// ---- the announcer: the bot's recorded clips, or the browser's own voice for a line without one ----
+let voice = null, voices = [], voiceBusyUntil = 0;
+function rank(v) {
+  const n = v.name;
+  return (/Natural/.test(n) ? 8 : 0) + (/Online|Neural|Enhanced|Premium/.test(n) ? 3 : 0) + (/Google/.test(n) ? 1 : 0)
+    + (/Guy|Andrew|Christopher|Eric|Roger|Steffan|Brian|Davis|Ryan|Thomas|Daniel|Male|Arthur|Oliver/.test(n) ? 2 : 0)
+    + (/en-(US|GB)/.test(v.lang) ? 1 : 0);
+}
+function findVoice() {
+  if (!window.speechSynthesis) return;
+  voices = speechSynthesis.getVoices().filter(v => v.lang.startsWith('en')).sort((a, b) => rank(b) - rank(a));
+  let saved = '';
+  try { saved = localStorage.getItem('lc-voice') || ''; } catch (e) { /* not kept */ }
+  voice = voices.find(v => v.name === saved) || voices[0] || null;
+  $('voice').replaceChildren(...voices.map(v => new Option(v.name.replace(/^Microsoft /, '').replace(/ - .*/, ''), v.name, false, v === voice)));
+  // The picker only matters while some lines have no recorded clip yet.
+  $('voicebox').hidden = !voices.length || Object.keys(lines).every(k => clips.has(k));
+}
+if (window.speechSynthesis) speechSynthesis.onvoiceschanged = findVoice;
+
+function announce(prefix, delay = 0, cut = false) {
+  if (muted) return;
+  const keys = Object.keys(lines).filter(k => k === prefix || k.startsWith(prefix + '.') && /\.\d+$/.test(k) && k.split('.').length === prefix.split('.').length + 1);
+  if (!keys.length) return;
+  const key = keys[Math.floor(Math.random() * keys.length)];
+  if (clips.has(key) && audio) return playClip(key, delay, cut);
+  if (!window.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(lines[key]);
+  if (voice) u.voice = voice;
+  u.rate = 1.05;
+  try {
+    if (cut) speechSynthesis.cancel();
+    setTimeout(() => speechSynthesis.speak(u), delay * 1000);
+  } catch (e) { /* no voice here: the game goes on without it */ }
+}
+
+async function playClip(key, delay, cut) {
+  let buffer;
+  try { buffer = await fetchClip(key); } catch (e) { return; }
+  const {ctx, master} = audio, src = ctx.createBufferSource(), g = ctx.createGain();
+  // Lines queue up rather than talk over each other, except the countdown, which keeps time.
+  const t = Math.max(ctx.currentTime + delay, cut ? 0 : voiceBusyUntil);
+  src.buffer = buffer; g.gain.value = 1.4;
+  src.connect(g); g.connect(master); src.start(t);
+  voiceBusyUntil = t + buffer.duration + 0.1;
+}
+
+// The countdown and start clips are fetched ahead of time so they keep time.
+async function fetchClip(key) {
+  if (audio.clips.has(key)) return audio.clips.get(key);
+  const resp = await fetch(`/lightcycle/voice/${encodeURIComponent(key)}.wav`);
+  if (!resp.ok) throw new Error('no clip');
+  const buffer = await audio.ctx.decodeAudioData(await resp.arrayBuffer());
+  audio.clips.set(key, buffer);
+  return buffer;
+}
+function preload() {
+  if (audio) for (const key of clips) if (/^(count|start)\./.test(key)) fetchClip(key).catch(() => {});
+}
+addEventListener('pointerdown', preload, {once: true});
+addEventListener('keydown', preload, {once: true});
+
+// ---- the panel ----
+function text(node, value) { if (node.textContent !== value) node.textContent = value; }
+const isMine = id => !!lobby && (id === lobby.me || (test && id === lobby.me + 'b'));
+function myBike() { return round && lobby ? round.riders[lobby.me] : null; }
+function followed() {
+  const mine = myBike();
+  if (mine && mine.alive) return mine;
+  const alive = round ? Object.values(round.riders).filter(b => b.alive) : [];
+  return alive.find(b => test && isMine(b.id)) || alive.find(b => !b.bot) || alive[0] || mine || null;
+}
+
+function show() {
+  const ready = $('ready'), on = !!lobby && !!lobby.arena, riding = on && lobby.riding;
+  const grace = on && lobby.grace !== null && lobby.grace !== undefined;
+  const mine = myBike();
+  document.body.classList.toggle('riding', !!(riding && mine && mine.alive));
+  ready.disabled = !on || riding || !!lobby.blocked;
+  ready.classList.toggle('on', on && lobby.ready && !riding);
+  text(ready, riding ? 'Round running' : on && lobby.ready ? 'Cancel' : ended ? 'Ride again' : 'Ready');
+  text($('where'), on ? (lobby.server ? lobby.server + ', ' : '') + lobby.name : '');
+  text($('note'), note(on, riding));
+  text($('banner'), !lobby ? (fails > 4 ? 'Can\'t reach the bot.\nReload the page to log in again.' : fails ? 'Reconnecting…' : 'Connecting…')
+    : grace && riding ? 'Rejoin the voice channel: ' + lobby.grace
+    : riding ? banner() : on && lobby.starts !== null ? 'Starting in ' + lobby.starts : ended);
+  $('bots').disabled = $('second').disabled = !on || riding;
+  if (on && test) { $('bots').value = String(lobby.bots); $('second').checked = lobby.second; }
+  text($('keys'), test && lobby && lobby.second ? 'You: W to speed up, A and D to steer. Player 2: up, left and right arrows. Space: ready.'
+    : 'Hold W to speed up, A and D to steer (or the arrow keys). Space: ready. On a phone, use the buttons at the bottom.');
+  people(on);
+  arenas();
+}
+
+let bannerText = '';
+function banner() { return bannerText; }
+
+function note(on, riding) {
+  if (!lobby) return '';
+  if (!on) return 'Join a voice channel to ride. Rounds you can watch show up here.';
+  if (lobby.notice) return lobby.notice;
+  if (riding) {
+    const own = myBike();
+    return own && !own.alive ? 'You\'re out. The round goes on until one bike is left.' : '';
   }
+  if (lobby.blocked) return lobby.blocked;
+  if (!lobby.ready) return '';
+  const riders = lobby.people.filter(p => p.color !== null).length + lobby.bots;
+  if (riders >= lobby.min) return '';
+  return test ? 'Add a bot, a second player or another tab.' : 'Waiting for another rider to get ready.';
+}
 
-  function drawBike(bike, x, y, cell, own, now) {
-    var step = STEPS[bike.d], px = (x + 0.5) * cell, py = (y + 0.5) * cell;
-    ctx.globalAlpha = 1;
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(Math.atan2(step[1], step[0]));
-    ctx.fillStyle = '#fff';
-    ctx.beginPath();
-    ctx.roundRect(-0.9 * cell, -0.5 * cell, 2 * cell, cell, 0.5 * cell);
-    ctx.fill();
-    ctx.fillStyle = bike.color;
-    ctx.fillRect(-0.3 * cell, -0.5 * cell, 0.7 * cell, cell);
-    ctx.restore();
-    if (now < round.goAt + 1200) {
-      if (own) {
-        ctx.strokeStyle = bike.color;
-        ctx.lineWidth = Math.max(2, cell * 0.25);
-        ctx.beginPath();
-        ctx.arc(px, py, cell * (3 + (calm ? 0 : Math.sin(now / 130) * 0.4)), 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.fillStyle = bike.color;
-      ctx.font = '600 ' + Math.max(13 * canvas.width / canvas.clientWidth, cell * 1.6) + 'px Sora, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(own ? bike.name + ' (you)' : bike.name, px, py + (y < 8 ? 5.6 : -4) * cell);
-    }
-  }
+function people(on) {
+  $('people').replaceChildren(...(on ? lobby.people : []).map(p => {
+    const row = document.createElement('li'), mark = document.createElement('i');
+    const name = document.createElement('span'), state = document.createElement('span');
+    if (p.color !== null) mark.style.background = hex(COLORS[p.color]);
+    name.className = 'name';
+    name.textContent = p.name + (isMine(p.id) ? ' (you)' : '');
+    state.className = 'state';
+    state.textContent = p.grace !== null ? 'left voice, ' + p.grace + ' s' : p.riding ? 'riding'
+      : lobby.riding ? (p.color !== null ? 'out' : 'watching') : p.color !== null ? 'ready'
+      : p.wins ? p.wins + (p.wins === 1 ? ' win' : ' wins') : '';
+    row.append(mark, name, state);
+    return row;
+  }));
+}
 
-  function mine(id) { return !!lobby && (id === lobby.me || (test && id === lobby.me + 'b')); }
+function arenas() {
+  const list = lobby && !lobby.seat && lobby.arenas ? lobby.arenas : [];
+  $('watching').hidden = !list.length;
+  const key = JSON.stringify([list, lobby && lobby.arena]);
+  if ($('arenas').dataset.key === key) return;        // rebuilding would take the focus off a button
+  $('arenas').dataset.key = key;
+  $('arenas').replaceChildren(...list.map(a => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = a.name + (a.riding ? ', riding now' : '');
+    button.setAttribute('aria-pressed', String(a.id === lobby.arena));
+    button.onclick = () => send({t: 'watch', id: a.id});
+    return button;
+  }));
+}
 
-  // ---- the panel ----
-  function text(node, value) { if (node.textContent !== value) node.textContent = value; }
-
-  function show() {
-    var ready = el('ready'), on = !!lobby && !!lobby.arena, riding = on && lobby.riding;
-    var grace = on && lobby.grace !== null && lobby.grace !== undefined;
-    ready.disabled = !on || riding || !!lobby.blocked;
-    ready.classList.toggle('on', on && lobby.ready && !riding);
-    text(ready, riding ? 'Round running' : on && lobby.ready ? 'Cancel' : ended ? 'Ride again' : 'Ready');
-    text(el('where'), on ? (lobby.server ? lobby.server + ', ' : '') + lobby.name : '');
-    text(el('note'), note(on, riding));
-    text(el('banner'), !lobby ? (fails > 4 ? 'Can\'t reach the bot.\nReload the page to log in again.' : fails ? 'Reconnecting…' : 'Connecting…')
-      : grace && riding ? 'Rejoin the voice channel: ' + lobby.grace
-      : riding ? '' : on && lobby.starts !== null ? 'Starting in ' + lobby.starts : ended);
-    el('bots').disabled = el('second').disabled = !on || riding;
-    if (on && test) {
-      el('bots').value = String(lobby.bots);
-      el('second').checked = lobby.second;
-    }
-    text(el('keys'), test && lobby && lobby.second ? 'You: W A S D. Player 2: arrow keys. Space: ready.'
-      : 'Arrow keys or W A S D to turn. Space: ready. On a phone, swipe on the grid.');
-    people(on);
-    arenas();
-  }
-
-  function note(on, riding) {
-    if (!lobby) return '';
-    if (!on) return 'Join a voice channel to ride. Rounds you can watch show up here.';
-    if (lobby.notice) return lobby.notice;
-    if (riding) {
-      var own = round && round.bikes[lobby.me];
-      return own && !own.alive ? 'You\'re out. The round goes on until one bike is left.' : '';
-    }
-    if (lobby.blocked) return lobby.blocked;
-    if (!lobby.ready) return '';
-    var riders = lobby.people.filter(function (p) { return p.color !== null; }).length + lobby.bots;
-    if (riders >= lobby.min) return '';
-    return test ? 'Add a bot, a second player or another tab.' : 'Waiting for another rider to get ready.';
-  }
-
-  function people(on) {
-    el('people').replaceChildren.apply(el('people'), (on ? lobby.people : []).map(function (p) {
-      var row = document.createElement('li'), mark = document.createElement('i');
-      var name = document.createElement('span'), state = document.createElement('span');
-      if (p.color !== null) mark.style.background = COLORS[p.color];
-      name.className = 'name';
-      name.textContent = p.name + (mine(p.id) ? ' (you)' : '');
-      state.className = 'state';
-      state.textContent = p.grace !== null ? 'left voice, ' + p.grace + ' s' : p.riding ? 'riding'
-        : lobby.riding ? (p.color !== null ? 'out' : 'watching') : p.color !== null ? 'ready'
-        : p.wins ? p.wins + (p.wins === 1 ? ' win' : ' wins') : '';
-      row.append(mark, name, state);
-      return row;
-    }));
-  }
-
-  function arenas() {
-    var list = lobby && !lobby.seat && lobby.arenas ? lobby.arenas : [];
-    el('watching').hidden = !list.length;
-    var key = JSON.stringify([list, lobby && lobby.arena]);
-    if (el('arenas').dataset.key === key) return;       // rebuilding would take the focus off a button
-    el('arenas').dataset.key = key;
-    el('arenas').replaceChildren.apply(el('arenas'), list.map(function (a) {
-      var button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = a.name + (a.riding ? ', riding now' : '');
-      button.setAttribute('aria-pressed', String(a.id === lobby.arena));
-      button.onclick = function () { send({t: 'watch', id: a.id}); };
-      return button;
-    }));
-  }
-
-  // ---- input ----
-  function toggleReady() {
-    if (!el('ready').disabled) send({t: 'ready', on: !lobby.ready});
-  }
-
-  for (var i = 0; i < 8; i++) el('bots').add(new Option(String(i), String(i)));
-  el('ready').onclick = toggleReady;
-  el('bots').onchange = function () { send({t: 'bots', n: Number(this.value)}); };
-  el('second').onchange = function () { send({t: 'second', on: this.checked}); };
-
-  document.addEventListener('keydown', function (event) {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    var riding = lobby && lobby.riding, control = event.target.closest('button,select,input,a');
-    if (event.code === 'Space' && !control) {
-      event.preventDefault();
-      if (!event.repeat) toggleReady();
-      return;
-    }
-    if (control && !riding) return;
-    var arrow = ARROWS[event.code], letter = WASD[event.code];
-    if (arrow === undefined && letter === undefined) return;
-    event.preventDefault();
-    if (event.repeat || !riding) return;
-    send({t: 'turn', d: arrow === undefined ? letter : arrow, p: lobby.second && arrow !== undefined ? 1 : 0});
+// ---- input ----
+const keys = {};
+let sent = ['', ''];
+function sendControls() {
+  const second = test && lobby && lobby.second;
+  const left = second ? keys.KeyA : keys.KeyA || keys.ArrowLeft, right = second ? keys.KeyD : keys.KeyD || keys.ArrowRight;
+  const players = [[(right || keys.padR ? 1 : 0) - (left || keys.padL ? 1 : 0), second ? keys.KeyW : keys.KeyW || keys.ArrowUp || coarse]];
+  if (second) players.push([(keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0), !!keys.ArrowUp]);
+  players.forEach(([s, g], p) => {
+    const msg = JSON.stringify({t: 'in', s, g: g ? 1 : 0, p});
+    if (msg !== sent[p]) { sent[p] = msg; if (socket && socket.readyState === WebSocket.OPEN) socket.send(msg); }
   });
+}
+function toggleReady() { if (!$('ready').disabled) send({t: 'ready', on: !lobby.ready}); }
 
-  var touch = null;
-  canvas.addEventListener('pointerdown', function (event) {
-    touch = [event.clientX, event.clientY];
-    canvas.setPointerCapture(event.pointerId);
-  });
-  canvas.addEventListener('pointermove', function (event) {
-    if (!touch) return;
-    var dx = event.clientX - touch[0], dy = event.clientY - touch[1];
-    if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
-    touch = [event.clientX, event.clientY];         // a long swipe can hold several turns
-    send({t: 'turn', d: Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0), p: 0});
-  });
-  canvas.addEventListener('pointerup', function () { touch = null; });
-  canvas.addEventListener('pointercancel', function () { touch = null; });
+for (let i = 0; i < 8; i++) $('bots').add(new Option(String(i), String(i)));
+$('ready').onclick = toggleReady;
+$('bots').onchange = function () { send({t: 'bots', n: Number(this.value)}); };
+$('second').onchange = function () { send({t: 'second', on: this.checked}); };
+$('mute').onclick = () => { initAudio(); setMuted(!muted); $('mute').blur(); };
+$('voice').onchange = () => {
+  voice = voices.find(v => v.name === $('voice').value) || voice;
+  try { localStorage.setItem('lc-voice', voice.name); } catch (e) { /* not kept */ }
+  $('voice').blur();
+};
+setMuted(muted);
 
-  window.addEventListener('resize', resize);
-  resize();
-  show();
-  connect();
-  requestAnimationFrame(draw);
-})();
+const STEER_KEYS = ['KeyW', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowRight'];
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const control = e.target.closest && e.target.closest('button,select,input,a');
+  const riding = lobby && lobby.riding;
+  if (e.code === 'Space' && !control) { e.preventDefault(); if (!e.repeat) toggleReady(); return; }
+  if (e.code === 'KeyM' && !e.repeat && !control) { setMuted(!muted); return; }
+  if (!STEER_KEYS.includes(e.code) || (control && !riding)) return;
+  e.preventDefault();
+  keys[e.code] = true; sendControls();
+});
+addEventListener('keyup', e => { if (keys[e.code]) { keys[e.code] = false; sendControls(); } });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; sendControls(); });
+for (const [sel, k] of [['#pads .l', 'padL'], ['#pads .r', 'padR']]) {
+  const b = document.querySelector(sel);
+  b.addEventListener('pointerdown', e => { keys[k] = true; b.setPointerCapture(e.pointerId); sendControls(); });
+  for (const ev of ['pointerup', 'pointercancel']) b.addEventListener(ev, () => { keys[k] = false; sendControls(); });
+}
+
+// ---- drawing ----
+const view = {yaw: -Math.PI / 2, pos: null};
+const map = $('map'), mg = map.getContext('2d');
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  composer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  map.width = map.clientWidth * 2; map.height = map.clientHeight * 2;
+}
+addEventListener('resize', resize); resize();
+const angleTo = (a, b, k) => { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos(d)); return a + d * k; };
+
+let last = performance.now();
+function frame(nowMs) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.25, (nowMs - last) / 1000); last = nowMs;      // a slow frame still catches the camera up
+  const at = advance(nowMs / 1000);
+  for (const b of Object.values(round ? round.riders : {})) {
+    if (!b.alive) continue;
+    b.model.position.set(b.x, b.y, b.z);
+    b.model.rotation.set(0, -b.h, 0);
+    b.model.rotateZ(b.pitch);
+    if (!calm) b.model.rotateX(Math.max(-1, Math.min(1, b.lean)) * 0.35);
+    b.model.visible = !(b.safe && !calm && Math.floor(nowMs / 110) % 2 === 0);      // shielded bikes flash
+    b.wall.mesh.material.opacity = b.safe ? 0.12 + 0.1 * Math.sin(nowMs / 90) : 0.34;
+    syncWall(b);
+  }
+  for (const s of sparks) {
+    const age = (nowMs - s.born) / 1000, p = s.pts.geometry.attributes.position;
+    for (let k = 0; k < s.vel.length; k++) { s.vel[k].y -= 30 * dt; p.setXYZ(k, p.getX(k) + s.vel[k].x * dt, Math.max(s.floor, p.getY(k) + s.vel[k].y * dt), p.getZ(k) + s.vel[k].z * dt); }
+    p.needsUpdate = true; s.pts.material.opacity = Math.max(0, 1 - age / 1.4);
+    if (age > 1.4) scene.remove(s.pts);
+  }
+  sparks = sparks.filter(s => nowMs - s.born < 1400);
+  const next = at === null ? '' : at < 0 ? String(Math.ceil(-at)) : at < 0.7 ? 'Go!' : '';
+  if (next !== bannerText) { bannerText = next; show(); }
+  placeCamera(dt, nowMs);
+  updateAudio();
+  composer.render();
+  drawMap();
+  hudStats();
+}
+
+function placeCamera(dt, nowMs) {
+  const me = layout && followed();
+  if (!me) {        // no round: a slow pass over the arena
+    const a = nowMs / 12000;
+    camera.position.set(Math.cos(a) * 190, 60, Math.sin(a) * 130); camera.lookAt(0, 0, 0); return;
+  }
+  view.yaw = angleTo(view.yaw, me.h, 1 - Math.exp(-dt * 7));
+  const fx = Math.cos(view.yaw), fz = Math.sin(view.yaw);
+  const want = new THREE.Vector3(me.x - fx * 10, me.y + 4.4, me.z - fz * 10);
+  want.y = Math.min(want.y, ceilingAt(want.x, want.z, me.y) - 0.6, ceilingAt(me.x, me.z, me.y) - 0.6);   // under bridges
+  if (!view.pos) view.pos = want.clone();
+  view.pos.lerp(want, 1 - Math.exp(-dt * 10));
+  camera.position.copy(view.pos);
+  camera.lookAt(me.x + fx * 8, me.y + 1, me.z + fz * 8);
+  const fov = 70 + (me.speed - CRUISE) / (TOP - CRUISE) * (calm ? 0 : 12);
+  if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
+}
+
+function drawMap() {
+  const w = map.width, h = map.height;
+  mg.clearRect(0, 0, w, h);
+  if (!layout) return;
+  const sx = w / layout.w, sz = h / layout.h, X = x => (x + layout.w / 2) * sx, Z = z => (z + layout.h / 2) * sz;
+  const fills = {mesa: '#1D4B6B', ramp: '#123248', trench: '#000000', bridge: '#4A3416',
+                 bay: bayLevel > 0 ? '#000000' : '', bayramp: bayLevel > 0 ? '#08141E' : ''};
+  for (const z of layout.list) {
+    if (!fills[z.k]) continue;
+    mg.fillStyle = fills[z.k]; mg.fillRect(X(z.x0), Z(z.z0), (z.x1 - z.x0) * sx, (z.z1 - z.z0) * sz);
+  }
+  if (!round) return;
+  mg.lineWidth = 3; mg.lineJoin = 'round';
+  const me = followed();
+  for (const b of Object.values(round.riders)) if (b.alive) {
+    mg.strokeStyle = hex(b.color);
+    mg.beginPath();
+    for (const p of b.pts) mg.lineTo(X(p[0]), Z(p[2]));
+    mg.lineTo(X(b.x), Z(b.z));
+    mg.stroke();
+    mg.fillStyle = '#fff'; mg.beginPath(); mg.arc(X(b.x), Z(b.z), b === me ? 6 : 4, 0, 7); mg.fill();
+  }
+}
+
+function hudStats() {
+  const bikes = round ? Object.values(round.riders) : [];
+  text($('left'), round ? bikes.filter(b => b.alive).length + ' riders left' : '');
+  const me = followed();
+  $('speed').hidden = !me;
+  if (me) document.querySelector('#speed i').style.width = (me.speed / TOP * 100).toFixed(1) + '%';
+}
+
+show();
+connect();
+requestAnimationFrame(frame);
