@@ -11,8 +11,8 @@ from typing import Optional
 
 # tag: (label, days kept, what it covers). Order is the order of the filter chips on the Logs page.
 TAGS: dict[str, tuple[str, int, str]] = {
-    "security": ("Security", 180, "Web log ins (and refused ones), the MCP admin role, the audit channel and the "
-                                  "General settings"),
+    "security": ("Security", 180, "Web log ins (and refused ones), the MCP admin role, the audit channel, the "
+                                  "General settings and deleted member data"),
     "ranks": ("Ranks", 180, "Rank changes, rank setup, upkeep holds and settings, syncs and promotion posts"),
     "energy": ("Energy", 180, "Energy and Cipher Shard adjustments, Energy weights and Energy exclusions"),
     "settings": ("Settings", 90, "Game, Telemetry, Welcome, Bot status and Rewards settings, post texts, word "
@@ -28,7 +28,7 @@ AI_USAGE_DAYS = 365
 
 # First match wins, so the specific rules come before the broad ones.
 _RULES: tuple[tuple[str, str], ...] = (
-    (r"^web log ?in", "security"),
+    (r"^web log ?in|^member data deleted", "security"),
     (r"^(mcp )?admin role|^audit channel|^settings changed: settings$", "security"),
     (r"^settings changed: (ranks|upkeep)$", "ranks"),
     (r"^settings changed: activity$", "energy"),

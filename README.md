@@ -28,6 +28,7 @@ admin web page so most settings can be changed without typing commands.
   management, game settings with live previews of each post, and a tagged, searchable audit log and Gemini AI token usage.
 - **Privacy by design.** Ordinary messages are only counted, never stored. The optional Gemini
   integration never receives usernames or messages; puzzle guesses go to it as single words, with no name attached.
+  Admins can delete a member's data from the Members tab, and a server's data is deleted 30 days after MCP leaves it.
 - **Terms of Service and Privacy Policy** pages, public at `/terms` and `/privacy` on the admin page's address.
   They are a template: review them before you rely on them.
 

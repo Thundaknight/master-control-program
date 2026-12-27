@@ -42,7 +42,7 @@ from . import heist as heist_rules
 from . import surge as surge_rules
 from . import trivia as trivia_rules
 from . import diskcheck as disk_rules
-from . import auditlog, grid, home, legal, namefilter, posttext, rankbonus, slash, thoughts, webai, webbarcodes, webbell, webevents, webraid, webstats
+from . import auditlog, forget, grid, home, legal, namefilter, posttext, rankbonus, slash, thoughts, webai, webbarcodes, webbell, webevents, webraid, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
                      rank_role_name, rank_roles, render_welcome, request_channel)
 from .cogs.decrypt import results_embed, round_embed
@@ -1740,6 +1740,7 @@ class WebApp:
             web.post("/s/{sid}/ranks/add", self.add_rank),
             web.post("/s/{sid}/ranks/remove", self.remove_rank),
             web.post("/s/{sid}/member", self.member_action),
+            web.post("/s/{sid}/member/forget", self.forget_member),
             web.post("/s/{sid}/weights", self.save_weights),
             web.post("/s/{sid}/flag", self.channel_flag),
             web.post("/s/{sid}/watch", self.watch_action),
@@ -2382,6 +2383,18 @@ class WebApp:
                          select("action", [("hold", "Upkeep hold (days)"), ("shards", "Cipher Shards (+/-)")], "hold"))
                  + field("Amount", "", '<input type="number" name="value" value="0" min="-10000" max="10000">')
                  + "<button>Apply</button></form>")
+        people = sorted(((x.id, x.display_name) for x in server.members if not x.bot), key=lambda p: p[1].lower())
+        tools += (f'<h2>Delete a member\'s data</h2><p class="sub">For a deletion request. This removes everything MCP '
+                  "stores about them in this server: Energy, rank, Cipher Shards, activity and voice counts, game "
+                  "history, rewards, renames and event signups. If they're still here, they go back to Rank 1. Audit "
+                  "log entries stay until they expire, and a Recognizer Patrol opt-out stays so their messages aren't "
+                  "quoted. It can't be undone.</p>"
+                  f'<form class="settings" method="post" action="/s/{server.id}/member/forget">{self.hidden(csrf)}'
+                  + field("Member", "", select("user_id", people, None, "pick a member"))
+                  + field("Or a user ID", "For someone who has left the server.",
+                          '<input class="text" type="text" name="user_id_text" inputmode="numeric" maxlength="20">')
+                  + field("Confirm", "", checkbox("confirm", False, "Delete their data for good"))
+                  + '<button>Delete data</button></form>')
         return (table("members", [("Member", "text"), ("Rank", "num"), ("Energy", "num"),
                                   ("Energy, 7 days", "num"), ("Messages", "num"), ("Voice hours", "num"),
                                   ("Wins", "num"), ("Ciphers", "num"), ("Hold until", "text")], rows,
@@ -3590,6 +3603,28 @@ class WebApp:
             await self.log(server, member, "Cipher Shards adjusted", target.mention, f"{value:+}, balance {balance}")
             raise self._back(server, "members", f"{target.display_name} now has {balance} Cipher Shards.")
         raise web.HTTPBadRequest()
+
+    async def forget_member(self, request: web.Request) -> web.StreamResponse:
+        """Delete one member's data in this server (forget.py), for a deletion request."""
+        server, member, form = await self._post(request)
+        raw = str(form.get("user_id_text", "")).strip() or str(form.get("user_id", ""))
+        if not raw.isascii() or not raw.isdigit() or not 15 <= len(raw) <= 20:
+            raise self._back(server, "members", "Pick a member or enter a user ID (15 to 20 digits).", bad=True)
+        if not form.get("confirm"):
+            raise self._back(server, "members", "Tick Confirm to delete their data.", bad=True)
+        uid = int(raw)
+        db = self.bot.db
+        busy = await db.member_busy(server.id, uid)
+        if busy:
+            raise self._back(server, "members", f"Nothing was deleted: {busy} Try again once it's over.", bad=True)
+        rows = await db.delete_member(server.id, uid)
+        target = server.get_member(uid)
+        note = ""
+        if target is not None and not target.bot:
+            warnings = await self.bot.engine.set_rank(target, 1, "data deleted", announce=False)
+            note = (" They're back to Rank 1." + (" " + " ".join(warnings) if warnings else ""))
+        await self.log(server, member, "Member data deleted", f"<@{uid}>", f"{rows} records")
+        raise self._back(server, "members", f"Deleted {rows} records for {uid}.{note}")
 
     async def save_weights(self, request: web.Request) -> web.StreamResponse:
         server, member, form = await self._post(request)

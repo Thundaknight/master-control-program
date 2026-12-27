@@ -8,6 +8,17 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-27, deleting a member's data, and a server's after MCP leaves it:** Members has a new **Delete a member's
+  data** form for deletion requests. Pick a member, or type the user ID of someone who has left, tick Confirm and press
+  Delete data. It removes everything MCP stores about them in that server (Energy, rank, Cipher Shards, activity and
+  voice counts, game history, rewards, renames and event signups), clears their ID from other members' records (a
+  gift they sent shows as "a deleted member") and, if they're still in the server, puts them back to Rank 1. Audit log
+  entries and a `/recognizer optout` are kept. It refuses while something they're part of is still running, such as an
+  open game round, a rename, a mute or a request waiting for an admin, and says what to wait for. It's logged as
+  "Member data deleted" under the Security tag. When MCP is removed from a server, everything stored for that
+  server, settings included, is deleted 30 days later in the nightly job, unless MCP is added back first. Servers
+  that went while MCP was offline are noticed at startup. Schema v50 adds `departed_servers`. The privacy policy says
+  all of this.
 - **2026-12-27, Gemini, bot status and shared pages only for your own servers:** new variable `HOME_SERVER_IDS`, a list of server
   IDs. **Set it when you update:** without it no server can use Gemini, the
   bot shows no status, and AI Usage and Barcodes are hidden. Servers
@@ -1040,7 +1051,7 @@ seen it, so it doesn't heal.
 At your `WEB_BASE_URL` (for example `https://bot.example.com`), log in with Discord. Members with **Administrator** get in, and so does
 the MCP admin role (picked under Settings, General by an Administrator). Top tabs: Dashboard, Stats
 (sub tabs: Overview, Messages, Voice, Media, Emoji, Channels, Members, Games; see below), Members
-(set rank, upkeep hold, shards), Games (sub tabs: Decrypt the Grid, Glitch Hunt, Energy Surge, Data Heist,
+(set rank, upkeep hold, shards, delete a member's data), Games (sub tabs: Decrypt the Grid, Glitch Hunt, Energy Surge, Data Heist,
 Recognizer Patrol, Grid Trivia, Disc Check, Firewall Breach with its own Schedule, Setup, Fight, Breakout, Rewards and
 Post text tabs), Events (sub tabs: Calendar, Events, Games, Settings; see Event planner below), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Bot status (the daily thought under MCP's name), Rewards with its own
 Shop, Rename, Mute, Shield, Decrypt hint and Gift tabs (Rename has the filter tester, terms and active renames),
@@ -1077,8 +1088,11 @@ click a name) also shows their game rounds, guesses, wins and most played game.
 template, so review it before you rely on it. The audit log's retention is filled in from the code; everything else has to be updated by hand when
 the bot starts storing or sharing something new (change `UPDATED` too).
 
-MCP has no command that deletes a member's data. A deletion request means removing that user ID's rows from the
-database by hand. Voice stays and stream starts are only cleared (after 30 days) when the daily Telemetry Report posts.
+A deletion request is handled under Members, **Delete a member's data**, which works for people who have left too
+(type their user ID). Every table is listed in `mcpbot/forget.py`, and a test fails when a new table or member column
+isn't, so new data can't be missed. When MCP is removed from a server, that server's data is deleted 30 days later
+unless MCP is added back. Voice stays and stream starts are only cleared (after 30 days) when the daily Telemetry
+Report posts.
 
 ## Setup
 
@@ -1157,6 +1171,7 @@ doesn't pick up changes).
 | --- | --- |
 | Reward requests don't show in the approval channel | MCP needs View Channel, Send Messages and Embed Links there. If that channel was deleted, requests go to the audit channel instead. The admin page bell still counts them. |
 | A game's temporary channel stays after the round | MCP retries each minute; if it stays, the log says `couldn't delete the round channel`. Give the MCP role **Manage Channels** in the category. |
+| Delete a member's data says "Nothing was deleted" | Something they're part of is still running (the message says what). Wait for it to end, or end it (a rename under Settings, Rewards, Rename; a request from the bell), then try again. |
 | Bot won't start: `PrivilegedIntentsRequired` | Turn on both privileged intents in the developer portal. |
 | Ranks don't change | `/mcp rank list`: is the next rank's role mapped? Is the MCP role above the rank roles? The audit channel shows a warning when Discord refuses a role change. |
 | Images don't earn the image Energy | Message Content Intent is off. |
