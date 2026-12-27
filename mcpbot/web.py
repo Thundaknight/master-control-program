@@ -42,7 +42,7 @@ from . import heist as heist_rules
 from . import surge as surge_rules
 from . import trivia as trivia_rules
 from . import diskcheck as disk_rules
-from . import auditlog, grid, namefilter, posttext, rankbonus, slash, thoughts, webai, webbarcodes, webbell, webevents, webraid, webstats
+from . import auditlog, grid, legal, namefilter, posttext, rankbonus, slash, thoughts, webai, webbarcodes, webbell, webevents, webraid, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
                      rank_role_name, rank_roles, render_welcome, request_channel)
 from .cogs.decrypt import results_embed, round_embed
@@ -1730,6 +1730,7 @@ class WebApp:
             web.get("/callback", self.callback),
             web.post("/logout", self.logout),
             web.get("/healthz", self.health),
+            web.get("/terms", self.terms), web.get("/privacy", self.privacy),
             web.get("/logo.png", self.asset), web.get("/favicon.png", self.asset), web.get("/favicon.ico", self.asset),
             web.get("/s/{sid}/pending.json", self.pending),      # before /s/{sid}/{tab}, which would catch it
             web.get("/s/{sid}", self.tab),
@@ -1802,7 +1803,7 @@ class WebApp:
         return page("Log in", '<h1 style="margin-top:48px">Master Control Program</h1>'
                               f'<p class="sub">Ranks, Energy, Telemetry, games and rewards {where}. '
                               'Log in with Discord to continue.</p>'
-                              '<p><a class="btn" href="/login">Log in with Discord</a></p>', server_name=name)
+                              '<p><a class="btn" href="/login">Log in with Discord</a></p>' + legal.footer(), server_name=name)
 
     async def require_server(self, request: web.Request, session: dict):
         """(server, member) for /s/{sid}, if this person may manage it. Checked on every request."""
@@ -1906,6 +1907,13 @@ class WebApp:
 
     async def health(self, request: web.Request) -> web.StreamResponse:
         return web.Response(text="ok")
+
+    # Public, and without the server's name: both pages are the same for every server the bot is in.
+    async def terms(self, request: web.Request) -> web.StreamResponse:
+        return page("Terms of Service", legal.terms())
+
+    async def privacy(self, request: web.Request) -> web.StreamResponse:
+        return page("Privacy Policy", legal.privacy())
 
     async def asset(self, request: web.Request) -> web.StreamResponse:
         """The logo and the browser tab icon. No login needed: the login page shows them too."""
