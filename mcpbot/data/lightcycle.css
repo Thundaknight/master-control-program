@@ -2,14 +2,16 @@
 --hfont:'Sora',system-ui,sans-serif;--bfont:'Manrope',system-ui,sans-serif}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
-html,body{margin:0;height:100%;background:#02040A;color:var(--ink);font:16px/1.5 var(--bfont);overflow:hidden}
+html,body{margin:0;height:100%;background:#02040A;color:var(--ink);font:16px/1.5 var(--bfont);overflow:hidden;overscroll-behavior:none}
+body{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+body.touch #hud{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 a{color:var(--glow)}
 :focus-visible{outline:2px solid #fff;outline-offset:2px}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 #view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 #hud{position:fixed;inset:0;pointer-events:none}
 #hud button,#hud select,#hud input,#hud a,#panel{pointer-events:auto}
-header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:12px 16px;background:linear-gradient(#02040Ad8,transparent)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 12px max(16px,env(safe-area-inset-left));background:linear-gradient(#02040Ad8,transparent)}
 header img{border-radius:50%}
 h1{font:600 20px var(--hfont);margin:0;letter-spacing:-.01em}
 #where{margin:0 auto 0 4px;color:var(--sub);overflow-wrap:anywhere}
@@ -61,20 +63,35 @@ border:1px solid var(--edge);border-radius:6px;font:inherit;cursor:pointer}
 #arenas button[aria-pressed=true]{border-color:var(--glow)}
 #banner{position:absolute;left:0;right:0;top:38%;padding:0 20px;text-align:center;font:700 clamp(26px,5vw,56px)/1.15 var(--hfont);
 text-shadow:0 0 24px #4DE3FF88,0 2px 12px #000;white-space:pre-line}
-#stats{position:absolute;left:16px;bottom:16px;font:600 15px var(--hfont);text-shadow:0 1px 8px #000}
+#stats{position:absolute;left:max(16px,env(safe-area-inset-left));bottom:max(16px,env(safe-area-inset-bottom));font:600 15px var(--hfont);text-shadow:0 1px 8px #000}
 #speed{display:block;width:180px;height:6px;margin-top:6px;background:#ffffff18;border-radius:3px;overflow:hidden}
 #speed i{display:block;height:100%;width:0;background:var(--glow)}
 #map{position:absolute;right:16px;bottom:16px;width:min(26vw,240px);aspect-ratio:400/260;border:1px solid #2B3A4A;background:#02040Ad0;border-radius:4px}
 #pads{position:absolute;left:0;right:0;bottom:0;height:40%;display:none}
-#pads button{position:absolute;bottom:18px;width:36%;height:calc(100% - 36px);border:1px solid #ffffff22;background:#ffffff08;color:#ffffffaa;border-radius:12px;font:600 28px var(--hfont);touch-action:none}
-#pads .l{left:12px}#pads .r{right:12px}
+#pads button{position:absolute;bottom:max(18px,env(safe-area-inset-bottom));width:36%;height:calc(100% - 36px);border:1px solid #ffffff22;background:#ffffff08;color:#ffffffaa;border-radius:12px;font:600 28px var(--hfont);touch-action:none}
+#pads .l{left:max(12px,env(safe-area-inset-left))}#pads .r{right:max(12px,env(safe-area-inset-right))}
+#pads button:active{background:#4DE3FF26;border-color:#4DE3FF88}
+body.touch #stats{bottom:calc(40% + 8px)}
 body.riding #panel{display:none}
 @media (min-width:761px){body:not(.riding) #map{right:332px}}
-@media (pointer:coarse){body.riding #pads{display:block}}
+body.touch.riding #pads{display:block}
 @media (max-width:760px){
   #lesson{top:118px}
   #panel{top:auto;bottom:12px;left:12px;right:12px;width:auto;max-height:52%}
   #map{bottom:auto;top:70px;width:38vw}
   #where{width:100%;order:9;margin:0}
   h1{font-size:17px}
+}
+@media (max-height:500px) and (orientation:landscape){       /* a phone on its side */
+  header{padding-top:max(6px,env(safe-area-inset-top));padding-bottom:6px}
+  header img{width:26px;height:26px}
+  h1{font-size:16px}
+  .chip{min-height:38px;padding:0 12px}
+  #menu{max-height:calc(100% - 64px);top:calc(50% + 22px)}
+  #modes{grid-template-columns:1fr 1fr}
+  #lesson{top:56px;padding:8px 14px}
+  #panel{top:56px;bottom:auto;left:auto;right:max(12px,env(safe-area-inset-right));width:280px;max-height:calc(100% - 68px)}
+  #map{top:56px;bottom:auto;width:24vw}
+  #pads{height:55%}
+  body.touch #stats{bottom:calc(55% + 8px)}
 }

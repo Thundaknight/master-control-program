@@ -10,7 +10,17 @@ const COLORS = [0x4DE3FF, 0xFF8A1F, 0x5BFF9C, 0xFF5FD2, 0xFFE14D, 0xFF5548, 0xA7
 const COLOR_NAMES = ['blue', 'orange', 'green', 'pink', 'yellow', 'red', 'purple', 'white'];
 const CRUISE = 18, TOP = 40, DELAY = 0.1, MAXPTS = 6000;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const coarse = matchMedia('(pointer: coarse)').matches;     // phones: full throttle, steer with the pads
+// Touch play: full throttle, steer with the pads. On from the start on phones, or from the first touch on a
+// touchscreen laptop, whose main pointer is still the mouse.
+let touch = matchMedia('(pointer: coarse)').matches;
+function useTouch() {
+  document.body.classList.toggle('touch', touch);
+  $('full').hidden = !touch || !document.fullscreenEnabled;
+}
+addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch' && !touch) { touch = true; useTouch(); resize(); lesson.show(); }
+}, {capture: true});
+const buzz = ms => { if (touch && navigator.vibrate) try { navigator.vibrate(ms); } catch (e) { /* no haptics */ } };
 const $ = id => document.getElementById(id);
 const hex = c => '#' + c.toString(16).padStart(6, '0');
 
@@ -22,7 +32,6 @@ let ended = '';
 // ---- scene ----
 const canvas = $('view');
 const renderer = new THREE.WebGLRenderer({canvas, antialias: true, powerPreference: 'high-performance'});
-renderer.setPixelRatio(Math.min(2, devicePixelRatio));
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x02040A);
 scene.fog = new THREE.FogExp2(0x02040A, 0.0035);
@@ -353,6 +362,7 @@ function apply(ev) {
     scene.remove(b.model, b.wall.mesh, b.wall.line);
     burst(b);
     sounds.push({kind: 'crash', x: b.x, z: b.z});
+    if (b === myBike()) buzz([60, 40, 160]);
     announce(`${ev.cause === 'voice' ? 'voice' : ev.cause}.${COLOR_NAMES[b.ci]}`);
   } else if (ev.t === 'end') {
     ended = ev.text;
@@ -571,6 +581,7 @@ function show() {
   const grace = on && lobby.grace !== null && lobby.grace !== undefined;
   const mine = myBike(), menu = !!lobby && !on && lobby.mode === 'menu';
   document.body.classList.toggle('riding', !!(riding && mine && mine.alive));
+  stayAwake(!!riding);
   $('menu').hidden = !menu;
   $('map').hidden = menu;
   $('panel').hidden = !lobby || menu;
@@ -588,7 +599,7 @@ function show() {
   const bots = on && lobby.practice && !lobby.solo && lobby.arena !== 'practice';
   $('practice').hidden = !(bots || (on && test && lobby.practice && !lobby.solo));
   $('bots').closest('label').hidden = !bots;
-  $('secondrow').hidden = !test;
+  $('secondrow').hidden = !test || touch;
   $('bots').disabled = $('second').disabled = !on || riding;
   if (on) { $('bots').value = String(lobby.bots); $('second').checked = lobby.second; }
   showMenu();
@@ -717,9 +728,9 @@ function entered() {
 const lesson = {
   step: 0, held: 0, left: 0, right: 0, timer: 0, steps: [
     ['The countdown runs, then your bike rolls out on its own.', () => false],
-    [coarse ? 'Your bike always speeds up on a phone. Hold the left and right buttons at the bottom to steer.'
-            : 'Hold W (or the up arrow) to speed up. Let go and the bike eases back to cruising speed.', l => l.held > 1],
-    [coarse ? 'Steer left and right with the buttons.' : 'Steer with A and D (or the left and right arrows).',
+    [() => touch ? 'On a touchscreen your bike always rides at full speed. Hold the left and right buttons at the bottom to steer.'
+                 : 'Hold W (or the up arrow) to speed up. Let go and the bike eases back to cruising speed.', l => l.held > 1],
+    [() => touch ? 'Steer left and right with the buttons.' : 'Steer with A and D (or the left and right arrows).',
      l => l.left > 0.3 && l.right > 0.3],
     ['Ride up the ramp out of the launch bay. While you\'re in it your bike flashes and nothing can hurt it.',
      () => { const b = myBike(); return b && !b.safe; }],
@@ -734,7 +745,7 @@ const lesson = {
     if (!lobby || !lobby.solo || !round || !lobby.riding) return;
     if (this.step === 0 && at !== null && at >= 0) this.step = 1;
     if (this.step === 0) return;
-    if (keys.KeyW || keys.ArrowUp || coarse) this.held += dt;
+    if (keys.KeyW || keys.ArrowUp || touch) this.held += dt;
     if (keys.KeyA || keys.ArrowLeft || keys.padL) this.left += dt;
     if (keys.KeyD || keys.ArrowRight || keys.padR) this.right += dt;
     if (this.step >= 4) this.timer += dt;
@@ -746,7 +757,8 @@ const lesson = {
     if ($('lesson').hidden) return;
     const done = !lobby.riding && ended;
     text($('stepcount'), done ? 'Tutorial done' : `Step ${Math.max(1, this.step)} of ${this.steps.length - 1}`);
-    text($('steptext'), done ? 'Next, try a bot game from the menu, or press Ride again.' : this.steps[this.step][0]);
+    const say = this.steps[this.step][0];
+    text($('steptext'), done ? 'Next, try a bot game from the menu, or press Ride again.' : typeof say === 'function' ? say() : say);
   },
 };
 
@@ -756,7 +768,7 @@ let sent = ['', ''];
 function sendControls() {
   const second = test && lobby && lobby.second;
   const left = second ? keys.KeyA : keys.KeyA || keys.ArrowLeft, right = second ? keys.KeyD : keys.KeyD || keys.ArrowRight;
-  const players = [[(right || keys.padR ? 1 : 0) - (left || keys.padL ? 1 : 0), second ? keys.KeyW : keys.KeyW || keys.ArrowUp || coarse]];
+  const players = [[(right || keys.padR ? 1 : 0) - (left || keys.padL ? 1 : 0), second ? keys.KeyW : keys.KeyW || keys.ArrowUp || touch]];
   if (second) players.push([(keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0), !!keys.ArrowUp]);
   players.forEach(([s, g], p) => {
     const msg = JSON.stringify({t: 'in', s, g: g ? 1 : 0, p});
@@ -802,6 +814,7 @@ addEventListener('keyup', e => { if (keys[e.code]) { keys[e.code] = false; sendC
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; sendControls(); });
 for (const [sel, k] of [['#pads .l', 'padL'], ['#pads .r', 'padR']]) {
   const b = document.querySelector(sel);
+  b.addEventListener('contextmenu', e => e.preventDefault());      // a long press would open the copy menu
   b.addEventListener('pointerdown', e => { keys[k] = true; b.setPointerCapture(e.pointerId); sendControls(); });
   for (const ev of ['pointerup', 'pointercancel']) b.addEventListener(ev, () => { keys[k] = false; sendControls(); });
 }
@@ -810,12 +823,33 @@ for (const [sel, k] of [['#pads .l', 'padL'], ['#pads .r', 'padR']]) {
 const view = {yaw: -Math.PI / 2, pos: null};
 const map = $('map'), mg = map.getContext('2d');
 function resize() {
+  renderer.setPixelRatio(Math.min(touch ? 1.5 : 2, devicePixelRatio));     // phones keep their frame rate
   renderer.setSize(innerWidth, innerHeight, false);
   composer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   map.width = map.clientWidth * 2; map.height = map.clientHeight * 2;
 }
-addEventListener('resize', resize); resize();
+addEventListener('resize', resize); resize(); useTouch();
+// A portrait phone gets a taller view, so the arena ahead is as wide as it is on a landscape screen.
+const fit = fov => {
+  const a = camera.aspect, wide = 1.25;
+  if (a >= wide) return fov;
+  const half = Math.atan(Math.tan(fov * Math.PI / 360) * wide);
+  return Math.min(110, Math.atan(Math.tan(half) / a) * 360 / Math.PI);
+};
+$('full').onclick = () => {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else document.documentElement.requestFullscreen({navigationUI: 'hide'}).catch(() => {});
+  $('full').blur();
+};
+document.addEventListener('fullscreenchange', () => { text($('full'), document.fullscreenElement ? 'Exit full screen' : 'Full screen'); });
+// Keep a phone's screen awake while a round runs: steering by the pads alone doesn't count as activity.
+let wake = null;
+async function stayAwake(on) {
+  if (on && !wake && navigator.wakeLock) {
+    try { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } catch (e) { /* not allowed now */ }
+  } else if (!on && wake) { wake.release().catch(() => {}); wake = null; }
+}
 const angleTo = (a, b, k) => { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos(d)); return a + d * k; };
 
 let last = performance.now();
@@ -853,7 +887,8 @@ function frame(nowMs) {
 function placeCamera(dt, nowMs) {
   const me = layout && followed();
   if (!me) {        // no round: a slow pass over the arena
-    const a = nowMs / 12000;
+    const a = nowMs / 12000, still = fit(72);
+    if (Math.abs(camera.fov - still) > 0.05) { camera.fov = still; camera.updateProjectionMatrix(); }
     camera.position.set(Math.cos(a) * 190, 60, Math.sin(a) * 130); camera.lookAt(0, 0, 0); return;
   }
   view.yaw = angleTo(view.yaw, me.h, 1 - Math.exp(-dt * 7));
@@ -864,7 +899,7 @@ function placeCamera(dt, nowMs) {
   view.pos.lerp(want, 1 - Math.exp(-dt * 10));
   camera.position.copy(view.pos);
   camera.lookAt(me.x + fx * 8, me.y + 1, me.z + fz * 8);
-  const fov = 70 + (me.speed - CRUISE) / (TOP - CRUISE) * (calm ? 0 : 12);
+  const fov = fit(70 + (me.speed - CRUISE) / (TOP - CRUISE) * (calm ? 0 : 12));
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
 }
 

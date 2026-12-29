@@ -8,6 +8,11 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-28, light cycles on phones:** the game is laid out for phones in portrait and landscape, with room for
+  the notch and home bar. Touch controls turn on at the first touch, so touchscreen laptops get them too. A portrait
+  screen gets a wider view, so it sees as much of the arena as a landscape one. Phones render at a lower resolution to
+  keep the frame rate up. On a touchscreen there's a **Full screen** button, the screen stays awake during a round, and
+  a crash buzzes the phone. Long presses on the steering buttons no longer open the copy menu.
 - **2026-12-27, light cycles (first playable version):** a 3D browser game at `/lightcycle` on the admin page's
   address, off unless `LIGHTCYCLE_ENABLED` is set. Bikes steer freely in third person over an arena with raised mesas,
   ramps, sunken trenches with bridges, and a launch bay where everyone starts side by side, shielded, until they ride
@@ -980,8 +985,11 @@ send steering and throttle.
 - **Leaving voice** mid-round gives `LIGHTCYCLE_GRACE_SECONDS` (15) to come back, then the bike is out.
 - **Watching:** members can watch a voice channel's round from the menu if they can see the channel in Discord.
 - **Controls** (taught by the tutorial): hold W (or up) to speed up, A and D (or left and right) to steer; letting go
-  eases back to cruising speed. On a phone the bike always speeds up and the buttons at the bottom steer. Space is
-  **Ready**, M is sound, Esc is the menu.
+  eases back to cruising speed. Space is **Ready**, M is sound, Esc is the menu.
+- **Phones and tablets:** the game works on touchscreens in portrait or landscape. The bike always rides at full speed
+  and the two buttons at the bottom steer. A touchscreen laptop switches to these buttons at the first touch. On a
+  touchscreen there's a **Full screen** button (Android; iPhones don't allow it for web pages), the screen stays awake
+  during a round, and the phone buzzes when your bike crashes, where the phone supports it.
 - **Announcer:** counts down, calls the start, every crash (by bike colour, never a member's name) and the winner. With
   `GEMINI_API_KEY` set, the bot records the lines with Gemini's text-to-speech in the background, a whole colour's
   lines per request, at most `LIGHTCYCLE_TTS_PER_DAY` (8) requests a day. All the lines take 8 requests. The clips are
