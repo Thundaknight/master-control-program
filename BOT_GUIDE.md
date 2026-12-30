@@ -8,6 +8,10 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-29, light cycles over Wi-Fi:** the game was choppy on other devices, such as phones on Wi-Fi, because
+  the bot's updates arrive unevenly there. The page now measures how unevenly they arrive and waits a little longer
+  behind the bot to match (up to 0.4 seconds, 0.1 on a steady connection). If an update is late anyway, the bikes
+  carry on moving instead of stopping.
 - **2026-12-29, light cycles announcer pacing:** the announcer's recordings are now sent 25 seconds apart
   instead of all at once, because Gemini's free speech tier allows only 3 requests a minute and the rest were
   refused. If Gemini still says too many requests, it stops and tries again an hour later.
@@ -1309,6 +1313,7 @@ replace the live container with the test one.
 | `/lightcycle` says 404 | `LIGHTCYCLE_ENABLED` (or `LIGHTCYCLE_TEST_MODE` on a test bot) isn't set, or the container wasn't recreated after the change: `docker compose up -d`. |
 | `/lightcycle` asks for a login in test mode | The log says `LIGHTCYCLE_TEST_MODE ignored` when `WEB_BASE_URL` isn't `localhost` or a private address. |
 | Light cycles has no announcer clips (a robotic voice) | Needs `GEMINI_API_KEY`. Search the log for `Announcer:`: at start it says whether the key is missing, or how many recordings are left and how many requests today allows. Then it says `Announcer: recorded the ... lines` for each batch, or why one failed (`Gemini answered HTTP 429` means a speech rate limit was hit, 3 a minute or about 10 a day on the free tier; it tries again in an hour). Clips show up on the next page load. |
+| Light cycles is choppy on a phone or another computer, smooth on the bot's own machine | The page adapts to uneven Wi-Fi by itself within a few seconds. If it stays choppy, try a wired connection or move nearer the router. If it's slow even in the menu, the device's graphics are the limit. |
 | Light cycles shows only the panel, no arena | The browser couldn't load the 3D library from cdn.jsdelivr.net, or has WebGL turned off. |
 | Light cycles says it can't reach the bot | Open it at the same address as `WEB_BASE_URL`, and turn on WebSocket support in the reverse proxy. A login lasts 7 days; reload to log in again. |
 | A temporary game channel is left behind | MCP deletes it when the round closes. If it was offline at that moment, it closes the round and deletes the channel when it's back. A channel MCP couldn't delete (missing Manage Channels) has to be deleted by hand. |
