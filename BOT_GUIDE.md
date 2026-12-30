@@ -8,6 +8,11 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-30, light cycles bot games with friends:** **Bot game** on the menu is now shared by everyone in the same
+  voice channel, so you can ride against the bots alone or together. Alone, a round starts as soon as you press Ready;
+  with two or more people there, it counts down for the usual start time so the others can get ready. Anyone in it can
+  change the number of bots, and riders plus bots still top out at 8. Someone who isn't in a voice channel gets a
+  private bot game as before.
 - **2026-12-29, light cycles connection readout:** the change that drew your own bike ahead of the bot is undone:
   it made bikes jump before the start and felt laggier. Instead, press **N** (or add `?net` to the address on a phone)
   to show a readout of frames per second, ping, how many messages are queued for you on the bot, and how late updates
@@ -1013,6 +1018,9 @@ send steering and throttle.
   clip, the browser's own voice reads it (a **Backup voice** list picks which). To hear Gemini's voices before
   picking one, try them free in Google AI Studio's speech page; its **Get code** button shows the exact voice name and
   model to put in `.env`.
+
+**Bot game** is shared by everyone in the same voice channel (alone, it starts at once; with others, it counts down
+`LIGHTCYCLE_START_SECONDS`). Without voice it's a private game.
 
 It runs inside the bot, so a restart ends any round. Wins are kept only while the page is open. The page loads its 3D
 library from cdn.jsdelivr.net. Behind a reverse proxy, turn on WebSocket support for this address.

@@ -482,6 +482,16 @@ class Lightcycle:
                                                   bots=3)
         return arena
 
+    def shared_bots(self, place: Place) -> Arena:
+        """The bot game everyone in this voice channel shares, so friends can ride against the bots together."""
+        arena_id = f"bots:{place.arena_id}"
+        arena = self.arenas.get(arena_id)
+        if arena is None:
+            arena = self.arenas[arena_id] = Arena(arena_id, f"{place.name} bot game", self.config.rules, place.server,
+                                                  practice=True, bots=3, shared=True)
+        arena.people = place.people
+        return arena
+
     def place(self, client: Client, now: float) -> None:
         """Put a client in the arena their menu choice and voice channel give them, or none for the menu."""
         here = client.arena
@@ -489,6 +499,9 @@ class Lightcycle:
             return                          # keep the round on screen, through the grace period too
         place = find_place(self.bot, client.uid) if client.uid is not None else None
         client.voice = "Test channel" if client.uid is None else place.name if place else ""
+        if client.mode == "bots" and place is not None:
+            self.move(client, self.shared_bots(place), seat=True)
+            return
         if client.mode in ("tutorial", "bots"):
             self.move(client, self.private(client, client.mode), seat=True)
             return

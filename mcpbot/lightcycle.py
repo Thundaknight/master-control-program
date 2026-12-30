@@ -420,9 +420,11 @@ class Duel:
 
 class Arena:
     def __init__(self, arena_id: str, name: str, rules: Rules, server: str = "", practice: bool = False,
-                 rng: Optional[random.Random] = None, solo: bool = False, bots: Optional[int] = None):
+                 rng: Optional[random.Random] = None, solo: bool = False, bots: Optional[int] = None,
+                 shared: bool = False):
         self.id, self.name, self.server, self.rules, self.practice = arena_id, name, server, rules, practice
         self.solo = solo                # the tutorial
+        self.shared = shared            # a voice channel's bot game: more than one person may ride
         self.rng = rng or random.Random()
         self.seats: dict[str, Seat] = {}
         self.people = 0                 # humans in the voice channel, playing or not
@@ -560,7 +562,9 @@ class Arena:
             self.start_at = None
             return events
         if self.start_at is None:
-            self.start_at = now + (0 if self.practice else self.rules.start_seconds)
+            # A shared bot game waits like a voice round once a second person is there, so they can get ready too.
+            wait = not self.practice or (self.shared and len(self.seats) > 1)
+            self.start_at = now + (self.rules.start_seconds if wait else 0)
         if now < self.start_at:
             return events
         self.start_at = None
