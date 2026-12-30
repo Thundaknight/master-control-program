@@ -516,6 +516,46 @@ def test_tutorial_and_bot_games_are_private_and_need_no_voice(monkeypatch):
     run(go())
 
 
+def test_a_voice_channel_shares_one_bot_game(monkeypatch):
+    monkeypatch.setenv("LIGHTCYCLE_ENABLED", "1")
+    monkeypatch.setenv("LIGHTCYCLE_START_SECONDS", "1")
+    monkeypatch.setattr("mcpbot.lightcycle.COUNTDOWN", 0.05)
+    monkeypatch.setattr(wl, "SYNC_SECONDS", 0.05)
+
+    async def go():
+        bot, guild, app, client = await setup()
+        lounge = guild.add_channel(Voice(70, "Lounge"))
+        lounge.guild = guild
+        one, two, three = (guild.get_member(i) for i in (1, 2, 3))
+        sit(one, lounge)
+        sit(two, lounge)
+        a, b = await open_game(client, 1, mode="bots"), await open_game(client, 2, mode="bots")
+        c = await open_game(client, 3, mode="bots")          # not in voice: a bot game of their own
+        await until(a, lobby_with(name="Lounge bot game"))
+        await until(b, lobby_with(name="Lounge bot game"))
+        await until(c, lobby_with(name="Bot game"))
+        await a.send_json({"t": "ready", "on": True})
+        assert (await until(a, lambda m: m["t"] == "lobby" and m.get("starts") is not None))["blocked"] == ""
+        await b.send_json({"t": "ready", "on": True})
+        riders = (await until(a, lambda m: m["t"] == "round"))["riders"]
+        assert sorted(r["id"] for r in riders if not r["bot"]) == ["1", "2"] and sum(r["bot"] for r in riders) == 3
+        await client.close()
+        await bot.db.close()
+    run(go())
+
+
+def test_a_lone_rider_in_a_bot_game_starts_at_once():
+    arena = Arena("bots:1", "Bot game", Rules(start_seconds=5), practice=True, bots=2, shared=True)
+    arena.join("1", "A")
+    arena.set_ready("1", True)
+    assert arena.update(0)[-1]["t"] == "round"
+    two = Arena("bots:2", "Bot game", Rules(start_seconds=5), practice=True, bots=2, shared=True)
+    for i in ("1", "2"):
+        two.join(i, i)
+    two.set_ready("1", True)
+    assert two.update(0) == [] and two.start_at == 5
+
+
 def test_tutorial_rides_alone_until_it_crashes():
     arena = Arena("tutorial:1", "Tutorial", Rules(), practice=True, solo=True)
     arena.join("1", "A")
