@@ -535,6 +535,16 @@ function tidy(z) {
   }
 }
 
+// ---- background music: the server's own file, looping while a race runs ----
+const music = {el: null, volume: 0.35};
+function playMusic(on) {
+  const el = music.el;
+  if (!el) return;
+  el.volume = muted ? 0 : music.volume;
+  if (on && el.paused) el.play().catch(() => { /* the browser wants a click first: Ready gives it one */ });
+  else if (!on && !el.paused) el.pause();
+}
+
 // ---- connection ----
 function connect() {
   const scheme = location.protocol === 'https:' ? 'wss://' : 'ws://';
@@ -552,6 +562,7 @@ function receive(m) {
   const now = performance.now() / 1000;
   if (m.t === 'hello') {
     fails = 0; test = m.test;
+    if (m.music && !music.el) { music.el = new Audio('/lightcycle/music/race.mp3'); music.el.loop = true; music.el.preload = 'auto'; }
     send({t: 'mode', m: 'race'});
   } else if (m.t === 'lobby') {
     lobby = m;
@@ -841,6 +852,7 @@ function frame(nowMs) {
   if (race && listener) tidy(Math.min(...[...race.riders.values()].filter(r => r.alive).map(r => r.z), camera.position.z));
   keepCity(camera.position.z);
   skyline.position.set(camera.position.x, 0, camera.position.z);
+  playMusic(!!(race && !race.done && race.clock > -3.5));
   updateAudio();
   composer.render();
   hud(nowMs);

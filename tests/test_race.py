@@ -225,3 +225,21 @@ def test_a_voice_channel_shares_one_race(monkeypatch):
         await client.close()
         await bot.db.close()
     run(go())
+
+
+def test_race_music_is_served_only_when_the_server_has_a_file(monkeypatch, tmp_path):
+    monkeypatch.setenv("LIGHTCYCLE_ENABLED", "1")
+
+    async def go():
+        bot, guild, app, client = await setup()
+        monkeypatch.setenv("DB_PATH", str(tmp_path / "mcp.db"))
+        assert (await client.get("/lightcycle/music/race.mp3")).status == 404
+        (tmp_path / "music").mkdir()
+        (tmp_path / "music" / "race.mp3").write_bytes(b"ID3 song")
+        resp = await client.get("/lightcycle/music/race.mp3")
+        assert resp.status == 200 and await resp.read() == b"ID3 song"
+        ws = await open_game(client, 1, mode=None)
+        assert (await until(ws, lambda m: m["t"] == "hello"))["music"] is True
+        await client.close()
+        await bot.db.close()
+    run(go())

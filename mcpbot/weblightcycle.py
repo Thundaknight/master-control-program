@@ -40,6 +40,7 @@ RACE_PATH = PATH + "/race"
 # /login?next=, the only places it may return to
 LOGIN_TARGETS = {"lightcycle": PATH, "lightcycle-voice": VOICE_PATH, "lightcycle-race": RACE_PATH}
 FILES = Path(__file__).parent / "data"
+MUSIC_PATH = PATH + "/music/race.mp3"
 PRACTICE = "practice"                   # test mode's shared arena, standing in for a voice channel
 MODES = ("menu", "tutorial", "bots", "voice", "watch", "race")
 OFFER_SECONDS = 60
@@ -101,6 +102,12 @@ class LightcycleConfig:
             grace_seconds=_number("LIGHTCYCLE_GRACE_SECONDS", base.grace_seconds, 0, 120),
             start_seconds=_number("LIGHTCYCLE_START_SECONDS", base.start_seconds, 0, 60),
         ), test)
+
+
+def music_file() -> Optional[Path]:
+    """`music/race.mp3` in the folder that holds the database."""
+    path = announcer.folder().parent / "music" / "race.mp3"
+    return path if path.is_file() else None
 
 
 # ---- Discord --------------------------------------------------------------------------------
@@ -222,6 +229,7 @@ class Lightcycle:
             web.get(PATH + "/app.js", self.file), web.get(PATH + "/app.css", self.file),
             web.get(PATH + "/voice/{key}.wav", self.voice),
             web.get(RACE_PATH, self.page), web.get(RACE_PATH + ".js", self.file),
+            web.get(MUSIC_PATH, self.music),
         ])
         app.on_startup.append(self.startup)
         app.on_shutdown.append(self.shutdown)
@@ -266,6 +274,14 @@ class Lightcycle:
             raise web.HTTPNotFound()
         return web.FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})
 
+    async def music(self, request: web.Request) -> web.StreamResponse:
+        """The race's background music, if the server's admin put one beside the database. It's their own file, so
+        it isn't part of the bot."""
+        path = music_file()
+        if path is None:
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={"Cache-Control": "public, max-age=3600"})
+
     async def socket(self, request: web.Request) -> web.StreamResponse:
         # Browsers send cookies with a socket opened by any site, so another site's page must be turned away here.
         origin = urlsplit(request.headers.get("Origin", ""))
@@ -290,7 +306,8 @@ class Lightcycle:
         sender = asyncio.create_task(self._send(client))
         try:
             client.send({"t": "hello", "test": client.uid is None, "can_test": self.config.test_mode,
-                         "arena": Terrain().layout(), "lines": announcer.all_lines(), "voice": self.clips.ready()})
+                         "arena": Terrain().layout(), "lines": announcer.all_lines(), "voice": self.clips.ready(),
+                         "music": music_file() is not None})
             self.place(client, time.monotonic())
             self.push(time.monotonic())
             if self.loop_task is None or self.loop_task.done():
