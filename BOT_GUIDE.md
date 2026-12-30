@@ -8,6 +8,9 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-29, light cycles steering over Wi-Fi:** your own bike now turns the moment you press a key, even
+  on another device or a phone. It's drawn where the bot last had it, carried forward with the keys you're holding,
+  instead of waiting behind like the other bikes. Your own crash also shows at once.
 - **2026-12-29, light cycles over Wi-Fi:** the game was choppy on other devices, such as phones on Wi-Fi, because
   the bot's updates arrive unevenly there. The page now measures how unevenly they arrive and waits a little longer
   behind the bot to match (up to 0.4 seconds, 0.1 on a steady connection). If an update is late anyway, the bikes
