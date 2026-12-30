@@ -95,10 +95,11 @@ def test_a_new_voice_makes_the_clips_again(tmp_path, monkeypatch):
     assert clips.ready() == [] and len(clips.missing()) == 8 and clips.file("count.0") is None
 
 
-def test_no_key_no_requests(tmp_path):
+def test_no_key_no_requests(tmp_path, caplog):
     clips = an.Clips(tmp_path)
-    run(an.keep_recording(clips))                                 # returns at once without a key
-    assert clips.missing()
+    with caplog.at_level("INFO"):
+        run(an.keep_recording(clips))                             # returns at once without a key
+    assert clips.missing() and "no GEMINI_API_KEY" in caplog.text
     assert run(an.record(None, ["Three!"])) is None
 
 

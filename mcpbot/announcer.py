@@ -264,10 +264,18 @@ class Clips:
 async def keep_recording(clips: Clips, on_change=None) -> None:
     """Runs while the bot does: makes missing clips now, and again each hour until every line has one
     (the allowance resets each day, Pacific time)."""
+    # Say what it's doing at start: otherwise a missing key or a spent allowance looks like nothing happening.
     if not os.environ.get("GEMINI_API_KEY", "").strip():
+        log.info("Announcer: no GEMINI_API_KEY, so the page uses the browser's voice")
+        return
+    if not clips.missing():
+        log.info("Announcer: every line is recorded with the %s voice", voice())
         return
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120)) as http:
         while clips.missing():
+            left = clips.left_today(datetime.now(ZONE).date())
+            log.info("Announcer: %d recordings to make with the %s voice, %d requests left today",
+                     len(clips.missing()), voice(), left)
             try:
                 if await clips.make_missing(http) and on_change:
                     on_change()
