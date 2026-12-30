@@ -137,7 +137,22 @@ def test_the_request_reads_only_the_lines_and_keeps_the_key_in_a_header(monkeypa
     assert run(an.record(http, ["Three!", "Two!"])) == audio
     url, body, headers = http.calls[0]
     part = body["contents"][0]["parts"][0]
-    assert part["text"] == "Three!" + an.GAP + "Two!" and part["speech_metadata"]["style"] == an.STYLE
+    assert part["text"] == "Three!" + an.GAP + "Two!" and part["speech_metadata"]["style"] == an.DEFAULT_STYLE
     assert body["generationConfig"]["speechConfig"]["voiceConfig"]["voice"] == "Alnilam"
     assert headers["x-goog-api-key"] == "k" * 20 and "k" * 20 not in url
     assert run(an.record(FakeHttp(FakeResponse(429, {"error": "busy"})), ["Three!"])) is None
+
+
+def test_a_chosen_voice_and_style_go_in_the_request_and_remake_the_clips(monkeypatch):
+    import base64
+    monkeypatch.setenv("GEMINI_API_KEY", "k" * 20)
+    before = an.fingerprint("Go!")
+    monkeypatch.setenv("LIGHTCYCLE_VOICE", "Mako")
+    monkeypatch.setenv("LIGHTCYCLE_TTS_STYLE", "High-energy, booming, theatrical game show host hyping up the studio")
+    assert an.fingerprint("Go!") != before
+    http = FakeHttp(FakeResponse(200, {"candidates": [{"content": {"parts": [
+        {"inlineData": {"mimeType": "audio/L16;rate=24000", "data": base64.b64encode(b"\1\0").decode()}}]}}]}))
+    run(an.record(http, ["Go!"]))
+    body = http.calls[0][1]
+    assert body["contents"][0]["parts"][0]["speech_metadata"]["style"].startswith("High-energy, booming")
+    assert body["generationConfig"]["speechConfig"]["voiceConfig"]["voice"] == "Mako"
