@@ -50,7 +50,7 @@ PER_COLOR = {
 }
 # Gemini's speech models read `text` word for word, so delivery goes in the style and the gaps between lines are pause
 # tags, long enough for `split_pcm` to find.
-STYLE = "Booming, heroic stadium announcer at a championship light cycle race, thrilled and dramatic"
+DEFAULT_STYLE = "Booming, heroic stadium announcer at a championship light cycle race, thrilled and dramatic"
 GAP = " <long pause> <long pause> "
 DEFAULT_MODEL = "gemini-3.8-flash-tts"
 DEFAULT_VOICE = "Alnilam"
@@ -87,6 +87,10 @@ def voice() -> str:
     return os.environ.get("LIGHTCYCLE_VOICE", "").strip() or DEFAULT_VOICE
 
 
+def style() -> str:
+    return os.environ.get("LIGHTCYCLE_TTS_STYLE", "").strip()[:300] or DEFAULT_STYLE
+
+
 def daily_limit() -> int:
     try:
         return max(0, min(50, int(os.environ.get("LIGHTCYCLE_TTS_PER_DAY", "") or DEFAULT_PER_DAY)))
@@ -101,7 +105,7 @@ def folder() -> Path:
 
 def fingerprint(text: str) -> str:
     """What a clip was made from. A changed line, voice or style means the clip is made again."""
-    return hashlib.sha256(f"{voice()}|{model()}|{STYLE}|{GAP}|{text}".encode()).hexdigest()[:16]
+    return hashlib.sha256(f"{voice()}|{model()}|{style()}|{GAP}|{text}".encode()).hexdigest()[:16]
 
 
 # ---- cutting a recording into lines ---------------------------------------------------------------
@@ -165,7 +169,7 @@ async def record(http: aiohttp.ClientSession, lines: list[str]) -> Optional[byte
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         return None
-    body = {"contents": [{"role": "user", "parts": [{"text": GAP.join(lines), "speech_metadata": {"style": STYLE}}]}],
+    body = {"contents": [{"role": "user", "parts": [{"text": GAP.join(lines), "speech_metadata": {"style": style()}}]}],
             "generationConfig": {"responseModalities": ["AUDIO"],
                                  "speechConfig": {"voiceConfig": {"voice": voice()}}}}
     data: Any = None

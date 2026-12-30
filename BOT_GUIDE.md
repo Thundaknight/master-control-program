@@ -8,6 +8,8 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-29, light cycles announcer style:** the way the announcer speaks can now be changed with
+  `LIGHTCYCLE_TTS_STYLE` in `.env`, alongside `LIGHTCYCLE_VOICE`. Changing either records the lines again.
 - **2026-12-28, light cycles on phones:** the game is laid out for phones in portrait and landscape, with room for
   the notch and home bar. Touch controls turn on at the first touch, so touchscreen laptops get them too. A portrait
   screen gets a wider view, so it sees as much of the arena as a landscape one. Phones render at a lower resolution to
@@ -993,10 +995,11 @@ send steering and throttle.
 - **Announcer:** counts down, calls the start, every crash (by bike colour, never a member's name) and the winner. With
   `GEMINI_API_KEY` set, the bot records the lines with Gemini's text-to-speech in the background, a whole colour's
   lines per request, at most `LIGHTCYCLE_TTS_PER_DAY` (8) requests a day. All the lines take 8 requests. The clips are
-  kept in `announcer/` beside the database and made only once; changing `LIGHTCYCLE_VOICE` or `LIGHTCYCLE_TTS_MODEL`
-  makes them again. A recording that doesn't cut cleanly into its lines is tried again the next day. Until a line has a
-  clip, the browser's own voice reads it (a **Backup voice** list picks which). To hear Gemini's 30 voices before
-  picking one, try them free in Google AI Studio's speech page.
+  kept in `announcer/` beside the database and made only once; changing `LIGHTCYCLE_VOICE`, `LIGHTCYCLE_TTS_STYLE` or
+  `LIGHTCYCLE_TTS_MODEL` makes them again. A recording that doesn't cut cleanly into its lines is tried again the next day. Until a line has a
+  clip, the browser's own voice reads it (a **Backup voice** list picks which). To hear Gemini's voices before
+  picking one, try them free in Google AI Studio's speech page; its **Get code** button shows the exact voice name and
+  model to put in `.env`.
 
 It runs inside the bot, so a restart ends any round. Wins are kept only while the page is open. The page loads its 3D
 library from cdn.jsdelivr.net. Behind a reverse proxy, turn on WebSocket support for this address.
@@ -1264,7 +1267,8 @@ replace the live container with the test one.
 | `LIGHTCYCLE_MIN_RIDERS` | `2` | People needed in the voice channel, and ready, for a round (2 to 8). |
 | `LIGHTCYCLE_GRACE_SECONDS` | `15` | Time to come back after leaving voice in a round (0 to 120). |
 | `LIGHTCYCLE_START_SECONDS` | `5` | Countdown once enough riders are ready (0 to 60). Test mode skips it. |
-| `LIGHTCYCLE_VOICE` | `Alnilam` | One of Gemini's 30 voices (hear them in Google AI Studio) for the announcer's recorded lines. Changing it records them again. |
+| `LIGHTCYCLE_VOICE` | `Alnilam` | A Gemini voice (hear them in Google AI Studio) for the announcer's recorded lines. Changing it records them again. |
+| `LIGHTCYCLE_TTS_STYLE` | a booming stadium announcer | How the announcer delivers its lines, in plain words (up to 300 characters). Changing it records them again. |
 | `LIGHTCYCLE_TTS_MODEL` | `gemini-3.8-flash-tts` | Gemini text-to-speech model for the announcer. |
 | `LIGHTCYCLE_TTS_PER_DAY` | `8` | Most announcer recording requests a day (0 to 50); 8 records every line. `0` keeps the browser's voice. |
 
