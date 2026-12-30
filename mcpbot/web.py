@@ -42,7 +42,7 @@ from . import heist as heist_rules
 from . import surge as surge_rules
 from . import trivia as trivia_rules
 from . import diskcheck as disk_rules
-from . import auditlog, grid, namefilter, posttext, rankbonus, slash, thoughts, webai, webbarcodes, webbell, webevents, webraid, webstats
+from . import auditlog, grid, namefilter, posttext, rankbonus, slash, thoughts, webai, webbarcodes, webbell, webevents, weblightcycle, webraid, webstats
 from .common import (DEFAULT_WELCOME, SERVER_PAGE_HELP, WELCOME_PLACEHOLDERS, BotError, audit, hierarchy_warnings, is_admin,
                      rank_role_name, rank_roles, render_welcome, request_channel)
 from .cogs.decrypt import results_embed, round_embed
@@ -93,7 +93,7 @@ TABS = (("dashboard", "Dashboard"), ("stats", "Overview"), ("stats_messages", "M
         ("stats_media", "Media"), ("stats_emoji", "Emoji"), ("stats_channels", "Channels"), ("stats_members", "Members"),
         ("stats_games", "Games"), ("ranks", "Ranks"), ("members", "Members"), ("activity", "Energy"),
         ("telemetry", "Telemetry"), ("game", "Decrypt the Grid"), ("glitch", "Glitch Hunt"), ("surge", "Energy Surge"),
-        ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("diskcheck", "Disc Check"), ("raid", "Firewall Breach"), ("welcome", "Welcome"), ("status", "Bot status"), ("rewards", "Rewards"),
+        ("heist", "Data Heist"), ("recognizer", "Recognizer Patrol"), ("trivia", "Grid Trivia"), ("diskcheck", "Disc Check"), ("raid", "Firewall Breach"), ("lightcycle", "Light cycles"), ("welcome", "Welcome"), ("status", "Bot status"), ("rewards", "Rewards"),
         ("commands", "Commands"), ("settings", "General"), ("audit", "Logs"), ("audit_ai", "AI Usage"), ("audit_barcodes", "Barcodes"),
         ("events_calendar", "Calendar"), ("events", "Events"), ("events_games", "Games"),
         ("events_settings", "Settings"))
@@ -102,7 +102,7 @@ NAV = (("dashboard", "Dashboard", ()),
        ("stats", "Stats", ("stats", "stats_messages", "stats_voice", "stats_media", "stats_emoji", "stats_channels",
                            "stats_members", "stats_games")),
        ("members", "Members", ()), ("games", "Games", ("game", "glitch", "surge", "heist", "recognizer", "trivia",
-                                                                     "diskcheck", "raid")),
+                                                                     "diskcheck", "raid", "lightcycle")),
        ("events", "Events", ("events_calendar", "events", "events_games", "events_settings")),
        ("config", "Settings", ("ranks", "activity", "telemetry", "welcome", "status", "rewards", "commands", "settings")),
        ("audit", "Audit", ("audit", "audit_ai", "audit_barcodes")))
@@ -1398,6 +1398,12 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("hint_ranks", "Who can buy", "Ranks that can buy hints. None ticked means every rank.", "ranks"),
         ("hint_cost", "Hint cost", "Cipher Shards each hint costs.", "int:0:10000"),
     ],
+    "lightcycle": [
+        ("lightcycle_challenge_enabled", "Challenges", "Let members in a voice channel challenge each other to a light "
+         "cycle round for Cipher Shards. The winner takes the stake from the loser; a draw changes nothing.", "bool"),
+        ("lightcycle_challenge_daily_max", "Daily challenge limit", "Most Cipher Shards one member can win or lose in "
+         "challenges in 24 hours. 0 means the same as the daily gift limit.", "int:0:100000"),
+    ],
     "reward_gift": [
         ("gift_enabled", "Gifts", "Let members send their Cipher Shards to each other from the shop.", "bool"),
         ("gift_ranks", "Who can gift", "Ranks that can gift Ciphers. None ticked means every rank. Anyone can "
@@ -1769,6 +1775,12 @@ class WebApp:
             web.post("/s/{sid}/raid/action", self.raid_action),
             web.post("/s/{sid}/barcodes/scan", self.barcode_scan),
         ])
+        # The light cycle game shares this address and login. Without its setting its pages don't exist.
+        self.lightcycle: Optional[weblightcycle.Lightcycle] = None
+        game = weblightcycle.LightcycleConfig.from_env(config.base_url)
+        if game is not None:
+            self.lightcycle = weblightcycle.Lightcycle(bot, game, self)
+            self.lightcycle.attach(self.app)
         self.runner: Optional[web.AppRunner] = None
 
     async def start(self) -> None:
@@ -1840,13 +1852,15 @@ class WebApp:
     # ---- login ----
     async def login(self, request: web.Request) -> web.StreamResponse:
         state = secrets.token_urlsafe(24)
+        saved = {"state": state, "exp": time.time() + STATE_SECONDS}
+        if self.lightcycle is not None and request.query.get("next") in weblightcycle.LOGIN_TARGETS:
+            saved["next"] = request.query["next"]
         query = urlencode({
             "client_id": self.config.client_id, "redirect_uri": self.config.redirect_uri, "response_type": "code",
             "scope": "identify", "state": state,
         })
         response = web.HTTPFound(f"{AUTHORIZE_URL}?{query}")
-        self._cookie(response, STATE_COOKIE, sign(self.config.secret, {"state": state, "exp": time.time() + STATE_SECONDS}),
-                     STATE_SECONDS)
+        self._cookie(response, STATE_COOKIE, sign(self.config.secret, saved), STATE_SECONDS)
         raise response
 
     async def exchange_code(self, code: str) -> Optional[dict]:
@@ -1872,34 +1886,39 @@ class WebApp:
     async def callback(self, request: web.Request) -> web.StreamResponse:
         saved = unsign(self.config.secret, request.cookies.get(STATE_COOKIE))
         state, code = request.query.get("state", ""), request.query.get("code", "")
+        target = (saved or {}).get("next")
+        again = f"/login?next={target}" if target else "/login"
         if saved is None or not code or not hmac.compare_digest(str(saved.get("state", "")), state):
             return page("Login failed", '<h1>Login failed</h1><p>The login link expired or didn\'t match. '
-                                        '<a href="/login">Try again</a>.</p>')
+                                        f'<a href="{again}">Try again</a>.</p>')
         try:
             user = await self.exchange_code(code)
         except (aiohttp.ClientError, TimeoutError):
             user = None
         if not user or not str(user.get("id", "")).isdigit():
             return page("Login failed", '<h1>Login failed</h1><p>Discord didn\'t confirm the login. '
-                                        '<a href="/login">Try again</a>.</p>')
+                                        f'<a href="{again}">Try again</a>.</p>')
         name = user.get("global_name") or user.get("username") or "?"
         session = {"uid": int(user["id"]), "name": str(name)[:64], "exp": int(time.time()) + SESSION_SECONDS}
-        response = web.HTTPFound("/")
+        response = web.HTTPFound(weblightcycle.LOGIN_TARGETS.get(target, "/"))
         self._cookie(response, SESSION_COOKIE, sign(self.config.secret, session), SESSION_SECONDS)
         response.del_cookie(STATE_COOKIE, path="/")
         log.info("Web login: %s (%s)", name, user["id"])
-        await self.log_login(int(user["id"]), str(name)[:64])
+        await self.log_login(int(user["id"]), str(name)[:64], game=target is not None)
         raise response
 
-    async def log_login(self, uid: int, name: str) -> None:
+    async def log_login(self, uid: int, name: str, game: bool = False) -> None:
         """A Security entry in each server's audit log: a log in where they're an admin, a refused one where
-        they're only a member. Not posted to the audit channel (it would be noise)."""
+        they're only a member. Not posted to the audit channel (it would be noise). `game`: they were opening the game,
+        which any member may do, so only an admin's log in is worth an entry (it opens the admin pages too)."""
         for guild in list(getattr(self.bot, "guilds", [])):
             member = guild.get_member(uid)
             if member is None:
                 continue
             try:
                 ok = await is_admin(self.bot, member)
+                if game and not ok:
+                    continue
                 await self.bot.db.add_audit(guild.id, uid, "Web log in" if ok else "Web log in refused (not an admin)",
                                             name, "")
             except Exception:                           # noqa: BLE001 - a failed log mustn't block the login
@@ -2958,6 +2977,26 @@ class WebApp:
                 + "<h2>Recent hints bought</h2>" + table("hints", [("Member", None), ("Round", None), ("Hint", None),
                                                                    ("Ciphers", None), ("When (Pacific)", None)], rows,
                                                          "No hints bought yet.", search=False))
+
+    async def tab_lightcycle(self, server, member, csrf, request) -> tuple[str, str]:
+        settings = await self.bot.db.get_settings(server.id)
+        limit = settings["lightcycle_challenge_daily_max"] or settings["gift_daily_max"]
+        rows = [[(member_name(server, c["user_id"]), c["user_id"]),
+                 (member_name(server, int(c["reason"].split()[-1])), 0), (str(c["amount"]), c["amount"]),
+                 (pacific(c["created_at"]), c["created_at"])]
+                for c in await self.bot.db.recent_challenges(server.id, 20)]
+        state = ("The game is on: members play it at <code>/lightcycle</code> on this page's address."
+                 if self.lightcycle is not None else
+                 "The game is off on this bot (<code>LIGHTCYCLE_ENABLED</code> in <code>.env</code>). These settings "
+                 "apply once it's on.")
+        return (f"A 3D light cycle game in the browser. {state} Members can play the tutorial and bot games any time; "
+                "riding against others and challenges need a shared voice channel.",
+                self.settings_form(server, "lightcycle", settings, csrf)
+                + f"<p class='muted'>Right now a member can stake up to {limit} Cipher Shards a day. Stakes only move "
+                  "when a challenge ends; a member who left can lose only what they still have.</p>"
+                + "<h2>Recent challenges</h2>" + table("challenges", [("Winner", None), ("Loser", None),
+                                                                       ("Ciphers", None), ("When (Pacific)", None)],
+                                                        rows, "No challenges yet.", search=False))
 
     async def rewards_gift(self, server, settings, csrf, request) -> str:
         rows = [[(member_name(server, g["user_id"]), g["user_id"]),

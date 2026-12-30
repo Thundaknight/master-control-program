@@ -609,3 +609,18 @@ def test_instance_label_marks_a_second_copy(monkeypatch):
     monkeypatch.setenv("INSTANCE_LABEL", "<TEST>")
     text = w.page("Hi", "").text
     assert '<i class="inst">&lt;TEST&gt;</i>' in text and "<title>[&lt;TEST&gt;] Hi" in text
+
+
+def test_light_cycle_challenge_settings():
+    async def go():
+        bot, guild, client, csrf = await client_for()
+        page = await (await client.get(f"/s/{guild.id}/lightcycle")).text()
+        assert "The game is off on this bot" in page and "up to 50 Cipher Shards a day" in page
+        resp = await client.post(f"/s/{guild.id}/save/lightcycle",
+                                 data={"csrf": csrf, "lightcycle_challenge_daily_max": "25"}, allow_redirects=False)
+        assert resp.headers["Location"].startswith(f"/s/{guild.id}/lightcycle?msg=")
+        settings = await bot.db.get_settings(guild.id)
+        assert settings["lightcycle_challenge_daily_max"] == 25 and settings["lightcycle_challenge_enabled"] == 0
+        await client.close()
+        await bot.db.close()
+    run(go())

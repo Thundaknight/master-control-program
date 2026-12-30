@@ -8,6 +8,26 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-28, light cycles on phones:** the game is laid out for phones in portrait and landscape, with room for
+  the notch and home bar. Touch controls turn on at the first touch, so touchscreen laptops get them too. A portrait
+  screen gets a wider view, so it sees as much of the arena as a landscape one. Phones render at a lower resolution to
+  keep the frame rate up. On a touchscreen there's a **Full screen** button, the screen stays awake during a round, and
+  a crash buzzes the phone. Long presses on the steering buttons no longer open the copy menu.
+- **2026-12-27, light cycles (first playable version):** a 3D browser game at `/lightcycle` on the admin page's
+  address, off unless `LIGHTCYCLE_ENABLED` is set. Bikes steer freely in third person over an arena with raised mesas,
+  ramps, sunken trenches with bridges, and a launch bay where everyone starts side by side, shielded, until they ride
+  out and the bay rises to flat ground. It has engine and crash sounds and an announcer. Members in the same voice
+  channel share an arena; others can watch. On a test bot, `LIGHTCYCLE_TEST_MODE` plays it without login or voice,
+  against bots or a second player on the same keyboard. Riders needed, the grace period after leaving voice and the
+  countdown are settings in `.env`. With a Gemini key, the bot records the announcer's lines once with Gemini's
+  text-to-speech (at most `LIGHTCYCLE_TTS_PER_DAY` requests a day, 8 by default, which is enough for every line) and
+  keeps them in an `announcer` folder beside the database; until then the browser's own voice reads them. Shows as
+  **Light cycles announcer** on Audit, AI Usage. A member who logs in to play is returned to the game and isn't logged
+  as a refused admin log in. The page opens on a menu: a step-by-step tutorial, private bot games, voice channel
+  rounds, and challenges where two members in a voice channel ride for Cipher Shards, with an on/off switch and a
+  daily limit (0 = the gift limit) under the new **Games, Light cycles** tab. The arena grows 20% for each rider past
+  two. It posts nothing in Discord yet. See [Light cycles](#light-cycles). Schema v50 adds
+  `settings.lightcycle_challenge_enabled` and `lightcycle_challenge_daily_max`.
 - **2026-12-24, test bot:** a second copy of the bot can now run for trying changes on a test server first, on
   another computer or beside the live one. In `.env`, `MCP_NAME` names the container and its data folder,
   `HOST_PORT` is its port on the host, `DATA_DIR` moves the data folder, and `INSTANCE_LABEL` shows a badge on the
@@ -936,6 +956,57 @@ Gemini writes the questions, ciphers and phrases ahead of time, and gets only re
 about members. The built-in lists fill in without it. If MCP is offline when a breakout alert is due, nobody could have
 seen it, so it doesn't heal.
 
+### Light cycles
+
+A 3D browser game at `WEB_BASE_URL/lightcycle`, off by default. Bikes ride freely and leave a light wall behind them.
+Hit a wall, the arena's edge or the side of a mesa and you're out, and your wall goes with you. The last bike riding
+wins; if the last ones crash together it's a draw. The bot moves the bikes and decides every crash: browsers only
+send steering and throttle.
+
+- **Turn it on:** `LIGHTCYCLE_ENABLED=1` in `.env`, then `docker compose up -d`. Members of a server the bot is in log
+  in with Discord.
+- **Start menu:** **Tutorial** (a solo ride that teaches the controls step by step and ends when you crash), **Bot
+  game** (1 to 7 bots, private), **Ride with your voice channel** and **Challenge**. The last two need a voice channel.
+- **Voice channel rounds:** everyone in one voice channel shares one arena, up to 8 riders, once enough people are in
+  it (`LIGHTCYCLE_MIN_RIDERS`, 2). Bots don't count, and neither do stages or the AFK channel.
+- **Challenge:** in a voice channel, pick someone else there who has the game open and a number of Cipher Shards. If
+  they accept, the two ride alone; the winner takes the stake from the loser, a draw changes nothing. Shards move only
+  when the round ends, and a loser who spent theirs meanwhile pays what they have. Both need the shards when it's sent
+  and accepted. Turned on or off, with a daily limit (what one member can win or lose in 24 hours; 0 = the gift limit),
+  under **Games, Light cycles**, which also lists recent challenges. Leaving voice before the start calls it off.
+- **Starting:** when enough riders press **Ready**, a countdown runs (`LIGHTCYCLE_START_SECONDS`, 5) so others can join,
+  then a 3 second count on the grid. Everyone starts side by side in the sunken launch bay. Bikes flash and can't crash
+  until they ride up its ramp; once the bay is empty, or after 10 seconds, it rises to flat ground and any bike still
+  in it loses its shield.
+- **The arena:** a plateau in the middle and two corner mesas, each with ramps (their sides are walls), and two
+  trenches with ramps at the ends and bridges you can ride over or under. Walls on another level don't count. Orange
+  lines mark the floor's edge where it drops. It is 400 by 260 for two riders and 20% wider and longer for each rider
+  after that.
+- **Leaving voice** mid-round gives `LIGHTCYCLE_GRACE_SECONDS` (15) to come back, then the bike is out.
+- **Watching:** members can watch a voice channel's round from the menu if they can see the channel in Discord.
+- **Controls** (taught by the tutorial): hold W (or up) to speed up, A and D (or left and right) to steer; letting go
+  eases back to cruising speed. Space is **Ready**, M is sound, Esc is the menu.
+- **Phones and tablets:** the game works on touchscreens in portrait or landscape. The bike always rides at full speed
+  and the two buttons at the bottom steer. A touchscreen laptop switches to these buttons at the first touch. On a
+  touchscreen there's a **Full screen** button (Android; iPhones don't allow it for web pages), the screen stays awake
+  during a round, and the phone buzzes when your bike crashes, where the phone supports it.
+- **Announcer:** counts down, calls the start, every crash (by bike colour, never a member's name) and the winner. With
+  `GEMINI_API_KEY` set, the bot records the lines with Gemini's text-to-speech in the background, a whole colour's
+  lines per request, at most `LIGHTCYCLE_TTS_PER_DAY` (8) requests a day. All the lines take 8 requests. The clips are
+  kept in `announcer/` beside the database and made only once; changing `LIGHTCYCLE_VOICE` or `LIGHTCYCLE_TTS_MODEL`
+  makes them again. A recording that doesn't cut cleanly into its lines is tried again the next day. Until a line has a
+  clip, the browser's own voice reads it (a **Backup voice** list picks which). To hear Gemini's 30 voices before
+  picking one, try them free in Google AI Studio's speech page.
+
+It runs inside the bot, so a restart ends any round. Wins are kept only while the page is open. The page loads its 3D
+library from cdn.jsdelivr.net. Behind a reverse proxy, turn on WebSocket support for this address.
+
+**Test mode:** `LIGHTCYCLE_TEST_MODE=1` also turns the game on and lets anyone who can open the page ride with no login
+or voice. **Ride with your voice channel** becomes a shared test arena for every tab on the computer, and a bot game or
+the test arena can add a second player on the same keyboard (W A D and the arrow keys). Challenges need a real login. The
+bot ignores it unless `WEB_BASE_URL` is `localhost` or a private network address. `/lightcycle?voice=1` plays by the
+real rules on the same bot.
+
 ## Renames
 
 - `/rename @member name` costs 25 Cipher Shards and lasts 7 days, or until someone else renames that
@@ -1037,7 +1108,7 @@ the MCP admin role (picked under Settings, General by an Administrator). Top tab
 (sub tabs: Overview, Messages, Voice, Media, Emoji, Channels, Members, Games; see below), Members
 (set rank, upkeep hold, shards), Games (sub tabs: Decrypt the Grid, Glitch Hunt, Energy Surge, Data Heist,
 Recognizer Patrol, Grid Trivia, Disc Check, Firewall Breach with its own Schedule, Setup, Fight, Breakout, Rewards and
-Post text tabs), Events (sub tabs: Calendar, Events, Games, Settings; see Event planner below), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Bot status (the daily thought under MCP's name), Rewards with its own
+Post text tabs, Light cycles for its challenge settings), Events (sub tabs: Calendar, Events, Games, Settings; see Event planner below), Settings (sub tabs: Ranks, Energy, Telemetry, Welcome, Bot status (the daily thought under MCP's name), Rewards with its own
 Shop, Rename, Mute, Shield, Decrypt hint and Gift tabs (Rename has the filter tester, terms and active renames),
 Commands (every slash command with an on/off switch, on Everyone and Admin sub tabs) and General) and Audit (sub tabs: Logs, the audit log with tags, search and 90/180 day retention; AI Usage, Gemini
 tokens by day, hour and feature; Barcodes, Disc Check library progress and the new film scan).
@@ -1159,6 +1230,9 @@ reverse proxy.
 | Turn it off | `docker compose down` (it stays off until the next `up`, and keeps its database) |
 | Start again with an empty database | `docker compose down`, then delete the `data` folder (Docker creates it, so on Linux this needs `sudo`) |
 
+To try [Light cycles](#light-cycles) there, add `LIGHTCYCLE_TEST_MODE=1` to `.env`, run `docker compose up -d --build` and
+open `http://localhost:8095/lightcycle`.
+
 The admin page's login only works at the address in `WEB_BASE_URL`. To open it from another device, use the
 computer's own address there and in the redirect, such as `http://192.168.1.50:8095`.
 
@@ -1185,6 +1259,14 @@ replace the live container with the test one.
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | (empty) | The application's OAuth2 client. |
 | `WEB_SESSION_SECRET` | (empty) | 32+ random characters that sign login cookies. |
 | `WEB_PORT` | `8095` | Port inside the container (the compose file maps it). |
+| `LIGHTCYCLE_ENABLED` | (empty) | `1` turns on the light cycle game at `/lightcycle`. It needs the admin web page. |
+| `LIGHTCYCLE_TEST_MODE` | (empty) | `1` lets anyone who can open the page play without login or voice. Test bots only; ignored unless `WEB_BASE_URL` is a local address. |
+| `LIGHTCYCLE_MIN_RIDERS` | `2` | People needed in the voice channel, and ready, for a round (2 to 8). |
+| `LIGHTCYCLE_GRACE_SECONDS` | `15` | Time to come back after leaving voice in a round (0 to 120). |
+| `LIGHTCYCLE_START_SECONDS` | `5` | Countdown once enough riders are ready (0 to 60). Test mode skips it. |
+| `LIGHTCYCLE_VOICE` | `Alnilam` | One of Gemini's 30 voices (hear them in Google AI Studio) for the announcer's recorded lines. Changing it records them again. |
+| `LIGHTCYCLE_TTS_MODEL` | `gemini-3.8-flash-tts` | Gemini text-to-speech model for the announcer. |
+| `LIGHTCYCLE_TTS_PER_DAY` | `8` | Most announcer recording requests a day (0 to 50); 8 records every line. `0` keeps the browser's voice. |
 
 ## Troubleshooting
 
@@ -1215,6 +1297,11 @@ replace the live container with the test one.
 | Recognizer Patrol says no message was found | It needs channels the member role can see with messages at least 30 days old, and MCP needs Read Message History there. Lower the age on its page if the server is new. |
 | A Data Heist vault didn't open | A vault opens only on its opening day, from the opening hour to the end of that day (Monday from 9 AM by default). If you turn it on later in the week, the first vault opens on the next opening day, or press **Open this week's vault now** on the Data Heist page to open one now. Only one vault is open at a time. |
 | A temporary game channel isn't made, and the round posts in the usual channel | MCP needs View Channel and Manage Channels on the category. Check the log for `couldn't make a channel`. |
+| `/lightcycle` says 404 | `LIGHTCYCLE_ENABLED` (or `LIGHTCYCLE_TEST_MODE` on a test bot) isn't set, or the container wasn't recreated after the change: `docker compose up -d`. |
+| `/lightcycle` asks for a login in test mode | The log says `LIGHTCYCLE_TEST_MODE ignored` when `WEB_BASE_URL` isn't `localhost` or a private address. |
+| Light cycles has no announcer clips (a robotic voice) | Needs `GEMINI_API_KEY`. The log says `Announcer: recorded the ... lines` for each batch, or why one failed (`Gemini answered HTTP 429` means the day's speech allowance is used up; it tries again in an hour, and the next day). Clips show up on the next page load. |
+| Light cycles shows only the panel, no arena | The browser couldn't load the 3D library from cdn.jsdelivr.net, or has WebGL turned off. |
+| Light cycles says it can't reach the bot | Open it at the same address as `WEB_BASE_URL`, and turn on WebSocket support in the reverse proxy. A login lasts 7 days; reload to log in again. |
 | A temporary game channel is left behind | MCP deletes it when the round closes. If it was offline at that moment, it closes the round and deletes the channel when it's back. A channel MCP couldn't delete (missing Manage Channels) has to be deleted by hand. |
 | Disc Check says the barcode library is empty | Its page shows how many films MCP found. Each film needs both its `.png` and its `.json` in the folder (`/data/barcodes`, or `BARCODE_DIR`), and the `.json` needs `title` and `tmdbId`. |
 | Audit, Barcodes shows no total or Still to make | Those come from the last scan's `.library-status.json`. Press **Scan for new movies** (or run your scan once). Without `BARCODE_SCAN_URL` the page counts only the barcodes made. |

@@ -20,7 +20,7 @@ from . import auditlog
 from .events import join_tags, parse_tags
 from .grid import ZONE
 
-SCHEMA_VERSION = 49
+SCHEMA_VERSION = 50
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1366,6 +1366,14 @@ CREATE TABLE raid_alerts (
 );
 """
 
+# v50: light cycle challenges for Cipher Shards. Stakes move only when a challenge ends, through shard_ledger
+# ("light cycles challenge won from <id>" / "lost to <id>"), so the daily limit is counted from there. A daily max of 0
+# means the same as gift_daily_max.
+_SCHEMA_V50 = """
+ALTER TABLE settings ADD COLUMN lightcycle_challenge_enabled INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE settings ADD COLUMN lightcycle_challenge_daily_max INTEGER NOT NULL DEFAULT 0;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
@@ -1376,7 +1384,7 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36, 37: _SCHEMA_V37,
               38: _SCHEMA_V38, 39: _SCHEMA_V39, 40: _SCHEMA_V40, 41: _SCHEMA_V41, 42: _SCHEMA_V42,
               43: _SCHEMA_V43, 44: _SCHEMA_V44, 45: _SCHEMA_V45, 46: _SCHEMA_V46,
-              47: _SCHEMA_V47, 48: _SCHEMA_V48, 49: _SCHEMA_V49}
+              47: _SCHEMA_V47, 48: _SCHEMA_V48, 49: _SCHEMA_V49, 50: _SCHEMA_V50}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1503,6 +1511,8 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "shield_days": 3,
     "gift_enabled": 0,
     "gift_daily_max": 50,
+    "lightcycle_challenge_enabled": 1,
+    "lightcycle_challenge_daily_max": 0,
     "rename_ranks": "",
     "mute_ranks": "",
     "shield_ranks": "",
@@ -2455,6 +2465,29 @@ class Database:
         if left >= 0:
             await self.change_shards(server_id, receiver_id, amount, f"gift from {giver_id}")
         return left
+
+    async def challenged_since(self, server_id: int, user_id: int, since: str) -> int:
+        """Cipher Shards won or lost in light cycle challenges since `since`."""
+        row = await self._one(
+            "SELECT COALESCE(SUM(ABS(amount)), 0) AS n FROM shard_ledger WHERE server_id = ? AND user_id = ? "
+            "AND reason LIKE 'light cycles challenge %' AND created_at >= ?", (server_id, user_id, since),
+        )
+        return int(row["n"])
+
+    async def settle_challenge(self, server_id: int, winner_id: int, loser_id: int, amount: int) -> int:
+        """Move a challenge's stake, or as much of it as the loser still has. Returns what moved."""
+        row = await self.get_member(server_id, loser_id)
+        amount = min(amount, row["cipher_shards"] if row else 0)
+        if amount <= 0 or await self.change_shards(server_id, loser_id, -amount,
+                                                   f"light cycles challenge lost to {winner_id}") < 0:
+            return 0
+        await self.change_shards(server_id, winner_id, amount, f"light cycles challenge won from {loser_id}")
+        return amount
+
+    async def recent_challenges(self, server_id: int, limit: int = 20) -> list[aiosqlite.Row]:
+        return await self._all(
+            "SELECT * FROM shard_ledger WHERE server_id = ? AND reason LIKE 'light cycles challenge won %' "
+            "ORDER BY id DESC LIMIT ?", (server_id, limit))
 
     async def recent_gifts(self, server_id: int, limit: int = 20) -> list[aiosqlite.Row]:
         return await self._all(
