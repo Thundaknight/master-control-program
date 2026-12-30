@@ -20,7 +20,7 @@ from . import auditlog, forget
 from .events import join_tags, parse_tags
 from .grid import ZONE
 
-SCHEMA_VERSION = 50
+SCHEMA_VERSION = 51
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1374,6 +1374,22 @@ CREATE TABLE departed_servers (
 );
 """
 
+# v51: what each member guessed in Decrypt the Grid and Disc Check, in order (id), for Stats > Games. The games kept
+# only counts before, so rounds from before this have none. Recognizer Patrol and Grid Trivia already keep each answer.
+_SCHEMA_V51 = """
+CREATE TABLE guess_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id  INTEGER NOT NULL,
+    game       TEXT    NOT NULL,
+    round_id   INTEGER NOT NULL,
+    user_id    INTEGER NOT NULL,
+    guess      TEXT    NOT NULL,
+    correct    INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT    NOT NULL
+);
+CREATE INDEX idx_guess_log_member ON guess_log (server_id, user_id);
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
@@ -1384,7 +1400,7 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36, 37: _SCHEMA_V37,
               38: _SCHEMA_V38, 39: _SCHEMA_V39, 40: _SCHEMA_V40, 41: _SCHEMA_V41, 42: _SCHEMA_V42,
               43: _SCHEMA_V43, 44: _SCHEMA_V44, 45: _SCHEMA_V45, 46: _SCHEMA_V46,
-              47: _SCHEMA_V47, 48: _SCHEMA_V48, 49: _SCHEMA_V49, 50: _SCHEMA_V50}
+              47: _SCHEMA_V47, 48: _SCHEMA_V48, 49: _SCHEMA_V49, 50: _SCHEMA_V50, 51: _SCHEMA_V51}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -2229,8 +2245,17 @@ class Database:
         )
         return row["n"]
 
-    async def count_guess(self, round_id: int, user_id: Optional[int] = None) -> int:
-        """Count one guess on the round, and on the member's own tally if given. Returns the member's count."""
+    async def _log_guess(self, game: str, rounds: str, round_id: int, user_id: int, guess: str, correct: bool) -> None:
+        """Keep one guess's text. Doesn't commit: it goes in with the count it belongs to."""
+        await self.conn.execute(
+            "INSERT INTO guess_log (server_id, game, round_id, user_id, guess, correct, created_at) "
+            f"SELECT server_id, ?, id, ?, ?, ?, ? FROM {rounds} WHERE id = ?",
+            (game, user_id, guess, int(correct), now(), round_id))
+
+    async def count_guess(self, round_id: int, user_id: Optional[int] = None, guess: Optional[str] = None,
+                          correct: bool = False) -> int:
+        """Count one guess on the round, and on the member's own tally if given, keeping its text if given. Returns
+        the member's count."""
         await self.conn.execute("UPDATE word_rounds SET guesses = guesses + 1 WHERE id = ?", (round_id,))
         if user_id is None:
             await self.conn.commit()
@@ -2240,6 +2265,8 @@ class Database:
             "ON CONFLICT (round_id, user_id) DO UPDATE SET guesses = guesses + 1",
             (round_id, user_id),
         )
+        if guess is not None:
+            await self._log_guess("decrypt", "word_rounds", round_id, user_id, guess, correct)
         await self.conn.commit()
         return await self.member_guesses(round_id, user_id)
 
@@ -2781,11 +2808,11 @@ class Database:
             "g.solved_at, g.place FROM diskcheck_guesses g JOIN diskcheck_rounds r ON r.id = g.round_id "
             "WHERE r.server_id = ? AND r.day >= ? AND r.day <= ?", span)
         recognizer = await self._all(
-            "SELECT r.id AS round_id, r.day, r.started_at, r.first_id, g.user_id, g.correct, g.created_at "
+            "SELECT r.id AS round_id, r.day, r.started_at, r.closed, r.first_id, r.author_id, g.user_id, g.correct, g.created_at "
             "FROM recognizer_guesses g JOIN recognizer_rounds r ON r.id = g.round_id "
             "WHERE r.server_id = ? AND r.day >= ? AND r.day <= ?", span)
         trivia = await self._all(
-            "SELECT r.id AS round_id, r.day, a.user_id, json_array_length(r.questions) AS questions, "
+            "SELECT r.id AS round_id, r.day, r.started_at, r.closed, a.user_id, json_array_length(r.questions) AS questions, "
             "  SUM(a.choice IS NOT NULL AND a.choice >= 0) AS answered, SUM(a.correct) AS right, "
             "  AVG(CASE WHEN a.choice >= 0 THEN (julianday(a.answered_at) - julianday(a.shown_at)) * 86400 END) "
             "    AS answer_seconds "
@@ -2800,6 +2827,22 @@ class Database:
             span)
         return {"decrypt": decrypt, "diskcheck": diskcheck, "recognizer": recognizer, "trivia": trivia,
                 "glitch": glitch, "heist": heist}
+
+    async def member_guess_rows(self, server_id: int, user_id: int, first_day: str,
+                                last_day: str) -> dict[str, list[aiosqlite.Row]]:
+        """What one member guessed, in order, for gamestats.guess_history: "log" (Decrypt and Disc Check guesses, any
+        day), and the Recognizer picks and Trivia answers of rounds on Pacific days first_day to last_day."""
+        span = (user_id, server_id, first_day, last_day)
+        return {
+            "log": await self._all("SELECT game, round_id, guess, correct FROM guess_log "
+                                   "WHERE server_id = ? AND user_id = ? ORDER BY id", (server_id, user_id)),
+            "recognizer": await self._all(
+                "SELECT g.round_id, g.choice, g.correct FROM recognizer_guesses g JOIN recognizer_rounds r "
+                "ON r.id = g.round_id WHERE g.user_id = ? AND r.server_id = ? AND r.day >= ? AND r.day <= ?", span),
+            "trivia": await self._all(
+                "SELECT a.round_id, a.question, a.choice, a.correct, r.questions FROM trivia_answers a "
+                "JOIN trivia_rounds r ON r.id = a.round_id WHERE a.user_id = ? AND r.server_id = ? AND r.day >= ? "
+                "AND r.day <= ? ORDER BY a.round_id, a.question", span)}
 
     async def game_rounds_held(self, server_id: int, first_day: str, last_day: str) -> dict[str, int]:
         """How many rounds each game ran in the range, played or not (glitches: posted ones)."""
@@ -3184,8 +3227,9 @@ class Database:
         return cur.rowcount == 1
 
     async def disk_guess(self, round_id: int, user_id: int, solved: bool,
-                         at: Optional[str] = None, weight: int = 1) -> tuple[int, int, Optional[str]]:
-        """Count one guess, adding `weight` to the score (the hint multiplier). Returns (guesses so far, score,
+                         at: Optional[str] = None, weight: int = 1,
+                         guess: Optional[str] = None) -> tuple[int, int, Optional[str]]:
+        """Count one guess, adding `weight` to the score (the hint multiplier) and keeping its text if given. Returns (guesses so far, score,
         solved at). Once solved, nothing more is counted. `at` is when (UTC ISO, to the microsecond, since it
         breaks ties)."""
         query = "SELECT guesses, score, solved_at FROM diskcheck_guesses WHERE round_id = ? AND user_id = ?"
@@ -3193,6 +3237,8 @@ class Database:
         if row and row["solved_at"]:
             return row["guesses"], row["score"], row["solved_at"]
         stamp = (at or datetime.now(timezone.utc).isoformat(timespec="microseconds")) if solved else None
+        if guess is not None:
+            await self._log_guess("diskcheck", "diskcheck_rounds", round_id, user_id, guess, solved)
         await self._run(
             "INSERT INTO diskcheck_guesses (round_id, user_id, guesses, score, solved_at) VALUES (?, ?, 1, ?, ?) "
             "ON CONFLICT(round_id, user_id) DO UPDATE SET guesses = guesses + 1, score = score + excluded.score, "

@@ -1,7 +1,6 @@
 """Game numbers for the Stats > Games page. Pure logic, no Discord calls.
 
-Everything here works from rows the games already keep (rounds, guesses, answers, catches, stakes and the Cipher Shard
-ledger), so this page adds no new tracking. A "play" is one member taking part in one round of one game:
+Everything here works from rows the games keep (rounds, guesses, answers, catches, stakes and the Cipher Shard ledger). A "play" is one member taking part in one round of one game:
 
     {"game", "round", "day", "user_id", "guesses", "right", "won", "seconds"}
 
@@ -14,7 +13,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import date, datetime, timedelta
-from typing import Iterable, Optional
+from typing import Callable, Iterable, Optional
+
+from . import trivia
 
 # (key, label) in the order the page shows them.
 GAMES = (("decrypt", "Decrypt the Grid"), ("diskcheck", "Disc Check"), ("recognizer", "Recognizer Patrol"),
@@ -118,6 +119,48 @@ def plays_from(raw: dict) -> list[dict]:
         out.append(play("heist", r["heist_id"], r["week"], r["user_id"], None, 1 if (r["payout"] or 0) > 0 else 0,
                         (r["payout"] or 0) > 0))
     return out
+
+
+def guess_history(raw: dict, mine: dict, user_id: int, name: Callable[[int], str]) -> list[dict]:
+    """One member's guesses round by round, newest round first. `raw` is Database.game_rows, `mine`
+    Database.member_guess_rows and `name` gives a member's name (Recognizer picks are members). Each entry:
+
+        {"game", "round", "day", "slot", "closed", "answer", "guesses", "count", "right", "won"}
+
+    `guesses` are in the order made: {"text", "right"}, plus "question" and "key" (the right choice) in Trivia.
+    `count` is how many guesses the game counted, more than len(guesses) when some were made before their text was
+    kept, and None when unknown."""
+    log: dict[tuple, list] = defaultdict(list)
+    for r in mine["log"]:
+        log[(r["game"], r["round_id"])].append({"text": r["guess"], "right": bool(r["correct"])})
+    for r in mine["recognizer"]:
+        log[("recognizer", r["round_id"])].append({"text": name(r["choice"]), "right": bool(r["correct"])})
+    sets: dict[int, list] = {}
+    for r in mine["trivia"]:
+        if r["round_id"] not in sets:
+            sets[r["round_id"]] = trivia.load(r["questions"])
+        q, choice = sets[r["round_id"]][r["question"]], r["choice"]
+        text = "no answer" if choice is None else "ran out of time" if choice < 0 else q.choices[choice]
+        log[("trivia", r["round_id"])].append({"text": text, "right": bool(r["correct"]), "question": q.text,
+                                               "key": q.choices[q.answer]})
+    out = []
+    for game in ("decrypt", "diskcheck", "recognizer", "trivia"):
+        for r in raw[game]:
+            if r["user_id"] != user_id:
+                continue
+            p = plays_from({game: [r]})[0]
+            answer = {"decrypt": lambda: r["word"], "diskcheck": lambda: film_label(r["title"], r["year"]),
+                      "recognizer": lambda: name(r["author_id"]), "trivia": lambda: ""}[game]()
+            out.append({"game": game, "round": r["round_id"], "day": r["day"], "started_at": r["started_at"],
+                        "slot": r["slot"] if game in ("decrypt", "diskcheck") else "", "closed": bool(r["closed"]),
+                        "answer": answer, "guesses": log[(game, r["round_id"])], "count": p["guesses"],
+                        "right": p["right"], "won": p["won"]})
+    out.sort(key=lambda x: (x["day"], x["started_at"]), reverse=True)
+    return out
+
+
+def film_label(title: str, year: Optional[int]) -> str:
+    return f"{title} ({year})" if year else title
 
 
 def ratio(a: float, b: float) -> Optional[float]:

@@ -2,7 +2,11 @@
 from datetime import date, datetime, timedelta, timezone
 
 from mcpbot import gamestats as gs
+from mcpbot.trivia import Question, dump
 from tests.fakes import run
+
+QUESTIONS = dump([Question("What colour is a light cycle?", ["Red", "Blue", "Gold", "Green"], 1),
+                  Question("Who made the Grid?", ["Clu", "Sam", "Flynn", "Quorra"], 2)])
 
 
 def test_ledger_sources_and_refunds():
@@ -65,7 +69,8 @@ async def seed(db, server, day):
                     (server, day, at(0), at(360)))
     await c.execute("INSERT INTO recognizer_guesses VALUES (1, 2, 3, 1, 5, ?), (1, 1, 2, 0, 0, ?)", (at(2), at(3)))
     await c.execute("INSERT INTO trivia_rounds (id, server_id, day, questions, source, seconds, reward, perfect_bonus, "
-                    "started_at, closes_at) VALUES (1, ?, ?, '[{}, {}]', 'list', 20, 2, 5, ?, ?)", (server, day, at(0), at(60)))
+                    "started_at, closes_at) VALUES (1, ?, ?, ?, 'list', 20, 2, 5, ?, ?)",
+                    (server, day, QUESTIONS, at(0), at(60)))
     await c.execute("INSERT INTO trivia_answers VALUES (1, 1, 0, ?, 1, 1, ?), (1, 1, 1, ?, 2, 1, ?)",
                     (at(1), at(1.1), at(2), at(2.1)))
     await c.execute("INSERT INTO glitches (server_id, day, spawn_at, reward, posted_at, winner_id, caught_at, ended) "
@@ -118,6 +123,75 @@ def test_games_page_renders():
             assert resp.status == 200, (g, await resp.text())
         text = await (await client.get(f"/s/{guild.id}/stats_members?member=1&r=7")).text()
         assert "Most played game" in text and "Game wins" in text
+        await client.close()
+        await bot.db.close()
+    run(go())
+
+
+async def play_rounds(db, server, day):
+    """Two more rounds with their guesses kept: Decrypt 2 (closed) and Disc Check 1 (still open)."""
+    await db.conn.execute("INSERT INTO word_rounds (id, server_id, day, slot, word, started_at, closed) "
+                          "VALUES (2, ?, ?, '18:00', 'CIPHER', ?, 0)", (server, day, datetime.now(timezone.utc).isoformat()))
+    for uid, guess in ((1, "CANDLE"), (2, "SILVER"), (1, "CIRCLE"), (1, "CIPHER")):
+        await db.count_guess(2, uid, guess, guess == "CIPHER")
+    await db.claim_win(2, 1, 5, 3)
+    await db.disk_guess(1, 2, False, guess="<b>Blade</b>")
+    await db._run("UPDATE word_rounds SET closed = 1 WHERE id = 2")
+    await db._run("UPDATE trivia_rounds SET closed = 1")
+    await db._run("UPDATE recognizer_rounds SET closed = 1")
+
+
+def test_guess_history_keeps_the_order():
+    from tests.test_web import client_for
+
+    async def go():
+        bot, guild, client, _ = await client_for()
+        day = "2026-12-20"
+        await seed(bot.db, guild.id, day)
+        await play_rounds(bot.db, guild.id, day)
+        raw = await bot.db.game_rows(guild.id, day, day)
+
+        async def history(uid):
+            mine = await bot.db.member_guess_rows(guild.id, uid, day, day)
+            return {(h["game"], h["round"]): h for h in gs.guess_history(raw, mine, uid, lambda i: f"user {i}")}
+        mine = await history(1)
+        got = mine[("decrypt", 2)]
+        assert got["answer"] == "CIPHER" and got["won"] and got["count"] == 3
+        assert [(g["text"], g["right"]) for g in got["guesses"]] == [("CANDLE", False), ("CIRCLE", False), ("CIPHER", True)]
+        old = mine[("decrypt", 1)]                 # from before the text was kept
+        assert old["guesses"] == [] and old["count"] == 3
+        pick = mine[("recognizer", 1)]
+        assert pick["answer"] == "user 3" and pick["guesses"] == [{"text": "user 2", "right": False}]
+        assert [(g["question"], g["text"], g["key"]) for g in mine[("trivia", 1)]["guesses"]] == [
+            ("What colour is a light cycle?", "Blue", "Blue"), ("Who made the Grid?", "Flynn", "Flynn")]
+        assert [g["text"] for g in (await history(2))[("decrypt", 2)]["guesses"]] == ["SILVER"]
+        await client.close()
+        await bot.db.close()
+    run(go())
+
+
+def test_player_guesses_page():
+    from mcpbot import grid
+    from tests.test_web import client_for, patch_roles
+
+    async def go():
+        bot, guild, client, _ = await client_for()
+        patch_roles(guild)
+        guild.get_role = guild.roles.get
+        await seed(bot.db, guild.id, grid.local_day().isoformat())
+        await play_rounds(bot.db, guild.id, grid.local_day().isoformat())
+        base = f"/s/{guild.id}/stats_games"
+        text = await (await client.get(base)).text()
+        assert "player=1#guesses" in text and 'id="guesses"' not in text
+        text = await (await client.get(f"{base}?player=1")).text()
+        assert text.index("CANDLE") < text.index("CIRCLE") < text.index("CIPHER ✓")
+        assert "3 guesses made before MCP kept" in text and "Who made the Grid?" in text
+        text = await (await client.get(f"{base}?player=2&g=diskcheck")).text()
+        assert "Blade" not in text and "6 guesses, hidden until it closes" in text      # the round is still open
+        await bot.db.close_disk_round(1)
+        text = await (await client.get(f"{base}?player=2&g=diskcheck")).text()
+        assert "&lt;b&gt;Blade&lt;/b&gt;" in text and "<b>Blade" not in text and "Tron (1982)" in text
+        assert (await client.get(f"{base}?player=nope")).status == 200
         await client.close()
         await bot.db.close()
     run(go())

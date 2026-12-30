@@ -1,8 +1,8 @@
 """The Stats tab of the admin page: messages, voice, media, emoji, channels and members, with charts.
 
 The numbers come from `stats_hourly` and `stats_emoji` (see stats.py and cogs/stats.py) and, for voice sessions,
-from `voice_sessions`. The Games view reads the games' own tables and the shard ledger (gamestats.py). Charts are drawn in the browser from JSON in data attributes, by the small script below
-(plain SVG, no chart library). Tables use the page's own sortable, searchable table.
+from `voice_sessions`. The Games view reads the games' own tables and the shard ledger (gamestats.py). Charts are drawn
+in the browser from JSON in data attributes, by the small script below (plain SVG, no chart library). Tables use the page's own sortable, searchable table.
 """
 from __future__ import annotations
 
@@ -87,6 +87,11 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .kpis .uem{font-size:34px;width:auto} .kpis .cem{width:40px;height:40px}
 .phead{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between}
 .phead .av{width:56px;height:56px;font-size:20px} .phead h2{margin:0}
+#guesses{margin:20px 0;scroll-margin-top:84px} @media (min-width:701px){#guesses td.opt{white-space:nowrap}} #guesses td{vertical-align:top} #guesses td small{display:block;color:var(--muted);font-size:13px}
+.glist{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.glist li{display:inline-flex;gap:7px;align-items:baseline;padding:3px 9px;border:1px solid var(--line);border-radius:7px;background:var(--field);overflow-wrap:anywhere}
+.glist li i{font-style:normal;font-size:12px;color:var(--muted)} .glist li.ok{border-color:#9FD8B5;color:#9FD8B5}
+.glist.qs{display:grid;gap:8px} .glist.qs li{border:0;background:none;padding:0;color:inherit} .glist.qs .ok b{color:#9FD8B5}
 .empty{padding:28px 0;color:var(--sub)}
 @media (max-width:1100px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:700px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))} .kpis strong{font-size:26px}
@@ -280,12 +285,13 @@ class Page:
             return f'<img class="av" src="{e(url)}" alt="" loading="lazy" width="{size}" height="{size}">'
         return f'<span class="av">{e(self.member_name(uid)[:2].upper())}</span>'
 
-    def member_cell(self, uid: int, link: bool = True, rank: bool = True) -> tuple[str, str]:
+    def member_cell(self, uid: int, link: bool = True, rank: bool = True, href: str = "") -> tuple[str, str]:
+        """(picture and name, name). Links to `href`, or to their profile on the Members view."""
         name = self.member_name(uid)
         pic = self.avatar(uid)
         sub = f"<small>Rank {self.ranks[uid]}</small>" if rank and uid in self.ranks else ""
         inner = f"{pic}<span>{e(name)}{sub}</span>"
-        cell = (f'<a class="who2" href="{e(self.url("members", member=uid))}">{inner}</a>' if link
+        cell = (f'<a class="who2" href="{e(href or self.url("members", member=uid))}">{inner}</a>' if link
                 else f'<span class="who2">{inner}</span>')
         return cell, name
 
@@ -750,6 +756,8 @@ async def member_profile(p: Page, uid: int) -> str:
                            (num(gt["guesses_per_solve"])[0], "Guesses per solve", ""),
                            (e(gs.LABELS[fav]), "Most played game", "", True)])
     close = f'<a class="btn plain" href="{e(p.url("members"))}">Close</a>'
+    if mine:
+        close = f'<div class="row"><a class="btn plain" href="{e(p.url("games", player=uid))}#guesses">Guesses</a>{close}</div>'
     return (f'<div class="card" style="margin:20px 0"><div class="phead"><div class="who2">{p.avatar(uid, 56)}<div><h2>{e(name)}</h2>'
             f'<span class="muted">{rank}{p.range_text}</span></div></div>{close}</div>{tiles}{game_tiles}'
             '<div class="legend"><span><i style="background:var(--bar)"></i>Messages</span>'
@@ -770,10 +778,74 @@ def num(x: Optional[float], digits: int = 1) -> tuple[str, float]:
     return (f"{round(x, digits):,}".removesuffix(".0"), round(x, 3)) if x is not None else ("–", -1)
 
 
+def round_when(day: str, slot: str) -> str:
+    return date.fromisoformat(day).strftime("%b %-d") + (f", {slot}" if slot and slot != "12:00" else "")
+
+
+def guess_items(h: dict) -> str:
+    """The Guesses cell of one round in a player's guess history."""
+    count = h["count"]
+    if not h["closed"]:            # a guess can give the answer away, and an admin may be playing too
+        n = f'{count} guess{"" if count == 1 else "es"}, ' if count else ""
+        return f'<span class="muted">{n}hidden until it closes</span>'
+    items = []
+    for i, x in enumerate(h["guesses"], 1):
+        mark = " ✓" if x["right"] else ""
+        if "question" in x:
+            key = "" if x["right"] else f' <span class="muted">(answer: {e(x["key"])})</span>'
+            items.append(f'<li{" class=ok" if x["right"] else ""}><i>{i} </i><span>{e(x["question"])}<br>'
+                         f'<b>{e(x["text"])}{mark}</b>{key}</span></li>')
+        else:
+            items.append(f'<li{" class=ok" if x["right"] else ""}><i>{i} </i><span>{e(x["text"])}{mark} </span></li>')
+    out = f'<ol class="glist{" qs" if h["game"] == "trivia" else ""}">{"".join(items)}</ol>' if items else ""
+    if h["game"] == "trivia":
+        return out
+    missing = (count or 0) - len(items)
+    if missing > 0:
+        out = (f'<small>{missing} guess{"" if missing == 1 else "es"} made before MCP kept what was guessed</small>'
+               + out)
+    return out or '<span class="muted">not recorded</span>'
+
+
+async def guess_panel(p: Page, w, uid: int, g: str, raw: dict) -> str:
+    """One player's guesses, round by round, in the order they made them."""
+    mine = await p.db.member_guess_rows(p.guild.id, uid, p.a, p.b)
+    history = [h for h in gs.guess_history(raw, mine, uid, p.member_name) if not g or h["game"] == g]
+    rows = []
+    for h in history:
+        label = gs.LABELS[h["game"]]
+        if h["game"] == "trivia":
+            answer, result = "–", f'{h["right"]} of {len(h["guesses"])} right' if h["closed"] else "Still open"
+        else:
+            answer = h["answer"] if h["closed"] else ""
+            result = "Still open" if not h["closed"] else "Solved first" if h["won"] and h["right"] else \
+                "Solved" if h["right"] else "Not solved"
+        words = " ".join(x["text"] for x in h["guesses"]) if h["closed"] else ""
+        rows.append([(f'{e(round_when(h["day"], h["slot"]))}<small>{e(label)}</small>',
+                      f'{h["day"]} {h["slot"]} {label}'),
+                     (f"<b>{e(answer)}</b>" if answer else '<span class="muted">hidden until it closes</span>', answer),
+                     (guess_items(h), words), (e(result), result)])
+    name = p.member_name(uid)
+    buttons = (f'<div class="row"><a class="btn plain" href="{e(p.url("members", member=uid))}">Full profile</a>'
+               f'<a class="btn plain" href="{e(p.url(g=g or None))}">Close</a></div>')
+    what = f"{gs.LABELS[g]} guesses" if g else "Guesses"
+    return (f'<div class="card" id="guesses"><div class="phead"><div class="who2">{p.avatar(uid, 56)}<div><h2>{e(name)}</h2>'
+            f'<span class="muted">{e(what)}, {p.range_text}, newest round first</span></div></div>{buttons}</div>'
+            '<div class="tw tscroll">' + w.table(
+                "sgguesses", [("Round", "text"), ("Answer", "text"), ("Guesses, in order", "text"),
+                              ("Result", "text", "opt")],
+                rows, "No guesses in this range.", cls="keep", placeholder="Search answers and guesses…") + "</div></div>")
+
+
 async def games(p: Page, w) -> str:
     db, gid = p.db, p.guild.id
     g = p.query.get("g", "")
     g = g if g in gs.LABELS else ""
+    try:
+        player = int(p.query.get("player", ""))
+    except ValueError:
+        player = None
+    guessing = g not in ("glitch", "heist")          # those two have nothing to guess
     raw = await db.game_rows(gid, p.a, p.b)
     held = await db.game_rounds_held(gid, p.a, p.b)
     every = gs.plays_from(raw)
@@ -794,7 +866,7 @@ async def games(p: Page, w) -> str:
         return src.get(label, 0) if g else sum(src.values())
     ciphers = earned.get(label, 0) if g else sum(earned.values())
     chips = "".join(
-        f'<a class="chip{" on" if key == g else ""}" href="{e(p.url(g=key or None))}">'
+        f'<a class="chip{" on" if key == g else ""}" href="{e(p.url(g=key or None, player=player))}">'
         + (f'<i style="background:{SERIES[i - 1]}"></i>' if key else "") + f"{e(name)}</a>"
         for i, (key, name) in enumerate((("", "All games"),) + gs.GAMES))
     tiles = [(n1(t["rounds"]), "Rounds played", delta(t["rounds"], pt["rounds"], p.days)),
@@ -829,7 +901,8 @@ async def games(p: Page, w) -> str:
     top_guesses = max((m["guesses"] for m in members.values()), default=0)
     rows = []
     for uid, m in members.items():
-        rows.append([p.member_cell(uid), (str(m["rounds"]), m["rounds"]),
+        href = p.url(g=g or None, player=uid) + "#guesses" if guessing else ""
+        rows.append([p.member_cell(uid, href=href), (str(m["rounds"]), m["rounds"]),
                      (bar_cell(m["guesses"], top_guesses, str(m["guesses"])), m["guesses"]),
                      (str(m["right"]), m["right"]), pct(m["solve_rate"]), num(m["guesses_per_solve"]),
                      (str(m["wins"]), m["wins"]), (str(from_games(uid)), from_games(uid))])
@@ -840,7 +913,8 @@ async def games(p: Page, w) -> str:
                           ("Solved", "num", "n opt"), ("Per solve", "num", "n"), ("Wins", "num", "n opt"),
                           ("Ciphers", "num", "n opt")],
             rows, "Nobody has played yet.", cls="keep", placeholder="Search members…") + "</div>",
-        "Guesses: every Decrypt and Disc Check guess, one per Recognizer pick, each Trivia question answered. "
+        ("Click a member to see what they guessed. " if guessing else "")
+        + "Guesses: every Decrypt and Disc Check guess, one per Recognizer pick, each Trivia question answered. "
         "Right: solves and right answers. Solved: share of Decrypt, Disc Check and Recognizer rounds they got. "
         "Per solve: average guesses in the rounds they solved. Wins: first solver, first right pick, perfect Trivia "
         "round, glitch caught or Heist payout. Ciphers: Cipher Shards earned from games.")
@@ -922,13 +996,11 @@ async def games(p: Page, w) -> str:
     for r in raw["decrypt"]:
         meta[("decrypt", r["round_id"])] = (r["word"] if r["closed"] else "", r["slot"])
     for r in raw["diskcheck"]:
-        meta[("diskcheck", r["round_id"])] = ((f'{r["title"]} ({r["year"]})' if r["year"] else r["title"])
-                                              if r["closed"] else "", r["slot"])
+        meta[("diskcheck", r["round_id"])] = (gs.film_label(r["title"], r["year"]) if r["closed"] else "", r["slot"])
     rrows = []
     for r in gs.rounds_table(every_g):
         answer, slot = meta.get((r["game"], r["round"]), ("", ""))
-        day = date.fromisoformat(r["day"])
-        when = day.strftime("%b %-d") + (f", {slot}" if slot and slot != "12:00" else "")
+        when = round_when(r["day"], slot)
         rrows.append([(e(gs.LABELS[r["game"]]), gs.LABELS[r["game"]]), (e(when), f'{r["day"]} {slot}'),
                       (e(answer) if answer else '<span class="muted">hidden until it closes</span>'
                        if r["game"] != "recognizer" else "–", answer),
@@ -970,10 +1042,11 @@ async def games(p: Page, w) -> str:
     title = f"{label}" if g else "Games"
     head = (f"{n1(t['rounds'])} rounds played by {n1(t['players'])} members, {p.range_text}" if plays
             else f"No game rounds played, {p.range_text}")
-    return (f'{p.tools({"g": g or None})}<h1>{e(title)}'
-            + w.qtip("Read from what the games already record: rounds, guesses, answers, catches, stakes and the "
-                     "Cipher Shard ledger. Nothing new is tracked.") + "</h1>"
+    return (f'{p.tools({"g": g or None, "player": player})}<h1>{e(title)}'
+            + w.qtip("Read from what the games record: rounds, guesses, answers, catches, stakes and the Cipher Shard "
+                     "ledger.") + "</h1>"
             + f'<p class="sub" style="margin:0">{e(head)}.</p><div class="chips">{chips}</div>{tiles}{day_chart}'
+            + (await guess_panel(p, w, player, g, raw) if player is not None and guessing else "")
             + f'<div style="margin:20px 0">{member_table}</div>{game_table}{board_html}{donuts}{rounds_card}{weekly}')
 
 
