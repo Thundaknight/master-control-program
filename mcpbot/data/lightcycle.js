@@ -8,7 +8,7 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 
 const COLORS = [0x4DE3FF, 0xFF8A1F, 0x5BFF9C, 0xFF5FD2, 0xFFE14D, 0xFF5548, 0xA78BFF, 0xF2F6FF];
 const COLOR_NAMES = ['blue', 'orange', 'green', 'pink', 'yellow', 'red', 'purple', 'white'];
-const CRUISE = 18, TOP = 40, DELAY = 0.1, MAXDELAY = 0.4, AHEAD = 0.15, MAXPTS = 6000;
+const CRUISE = 18, TOP = 40, ACCEL = 18, BRAKE = 10, STEER = 2, DELAY = 0.1, MAXDELAY = 0.4, AHEAD = 0.15, MAXPTS = 6000;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Touch play: full throttle, steer with the pads. On from the start on phones, or from the first touch on a
 // touchscreen laptop, whose main pointer is still the mouse.
@@ -297,6 +297,8 @@ function receive(m) {
     round.snaps.push({c: m.c, bay: m.bay, r: new Map(m.r.map(s => [s[0], s]))});
     if (round.snaps.length > 40) round.snaps.shift();
     for (const [id, pts] of Object.entries(m.p)) if (round.riders[id]) round.riders[id].pending.push({c: m.c, pts});
+  } else if (m.t === 'out' && round && lobby && m.id === lobby.me) {
+    apply(m);                       // your own crash shows at once: your bike is drawn ahead of the others
   } else if ((m.t === 'out' || m.t === 'end') && round) {
     round.events.push(m);
   } else if (m.t === 'end') {
@@ -356,7 +358,35 @@ function advance(now) {
     while (bike.pending.length && bike.pending[0].c <= at) bike.pending.shift().pts.forEach(p => addPoint(bike, p));
   }
   countdown(at);
+  predictMine(now, snaps[snaps.length - 1]);
   return at;
+}
+
+// Your own bike is drawn where the bot last had it, carried on to the present with the keys you're holding now,
+// instead of a smoothing wait behind like the others: a key press turns it at once. When the next update differs,
+// the gap closes over a few frames rather than in one jolt.
+function predictMine(now, last) {
+  const b = myBike(), s = last && b && b.alive ? last.r.get(b.id) : null;
+  if (!s) return;
+  const steer = mine[0], gas = mine[1] || touch;
+  const ahead = Math.min(0.5, Math.max(0, now + round.offset - last.c)), air = !!s[7];
+  let x = s[1], z = s[3], h = s[4], speed = s[5];
+  for (let t = 0; t < ahead; t += 1 / 60) {
+    const d = Math.min(1 / 60, ahead - t);
+    speed = gas ? Math.min(TOP, Math.max(CRUISE, speed) + ACCEL * d) : Math.max(CRUISE, speed - BRAKE * d);
+    if (!air) h += steer * STEER * d;
+    x += Math.cos(h) * speed * d; z += Math.sin(h) * speed * d;
+  }
+  const fix = b.fix || (b.fix = {c: last.c, x: 0, z: 0, h: 0, t: now});
+  if (fix.c !== last.c && b.drawn) {
+    let dh = b.drawn.h - h; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+    Object.assign(fix, {c: last.c, x: b.drawn.x - x, z: b.drawn.z - z, h: dh});
+  }
+  const fade = Math.exp(-Math.max(0, now - fix.t) * 12); fix.t = now;
+  fix.x *= fade; fix.z *= fade; fix.h *= fade;
+  b.x = x + fix.x; b.z = z + fix.z; b.h = h + fix.h; b.y = s[2]; b.speed = speed; b.safe = !!s[6]; b.air = air;
+  b.lean += ((air ? 0 : steer) - b.lean) * 0.15;
+  b.drawn = {x: b.x, z: b.z, h: b.h};
 }
 
 function apply(ev) {
@@ -772,12 +802,13 @@ const lesson = {
 
 // ---- input ----
 const keys = {};
-let sent = ['', ''];
+let sent = ['', ''], mine = [0, false];     // mine: your own [steer, throttle] right now
 function sendControls() {
   const second = test && lobby && lobby.second;
   const left = second ? keys.KeyA : keys.KeyA || keys.ArrowLeft, right = second ? keys.KeyD : keys.KeyD || keys.ArrowRight;
   const players = [[(right || keys.padR ? 1 : 0) - (left || keys.padL ? 1 : 0), second ? keys.KeyW : keys.KeyW || keys.ArrowUp || touch]];
   if (second) players.push([(keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0), !!keys.ArrowUp]);
+  mine = [players[0][0], !!players[0][1]];
   players.forEach(([s, g], p) => {
     const msg = JSON.stringify({t: 'in', s, g: g ? 1 : 0, p});
     if (msg !== sent[p]) { sent[p] = msg; if (socket && socket.readyState === WebSocket.OPEN) socket.send(msg); }
