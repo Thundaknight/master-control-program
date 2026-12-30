@@ -8,6 +8,9 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-29, light cycles announcer pacing:** the announcer's recordings are now sent 25 seconds apart
+  instead of all at once, because Gemini's free speech tier allows only 3 requests a minute and the rest were
+  refused. If Gemini still says too many requests, it stops and tries again an hour later.
 - **2026-12-29, light cycles announcer log:** at start the bot now logs what the announcer is doing: no
   `GEMINI_API_KEY` (browser voice), every line recorded, or how many recordings are left and today's requests.
 - **2026-12-29, light cycles announcer style:** the way the announcer speaks can now be changed with
@@ -996,7 +999,7 @@ send steering and throttle.
   during a round, and the phone buzzes when your bike crashes, where the phone supports it.
 - **Announcer:** counts down, calls the start, every crash (by bike colour, never a member's name) and the winner. With
   `GEMINI_API_KEY` set, the bot records the lines with Gemini's text-to-speech in the background, a whole colour's
-  lines per request, at most `LIGHTCYCLE_TTS_PER_DAY` (8) requests a day. All the lines take 8 requests. The clips are
+  lines per request, at most `LIGHTCYCLE_TTS_PER_DAY` (8) requests a day. All the lines take 8 requests, sent 25 seconds apart to stay under Gemini's free limit of 3 a minute. The clips are
   kept in `announcer/` beside the database and made only once; changing `LIGHTCYCLE_VOICE`, `LIGHTCYCLE_TTS_STYLE` or
   `LIGHTCYCLE_TTS_MODEL` makes them again. A recording that doesn't cut cleanly into its lines is tried again the next day. Until a line has a
   clip, the browser's own voice reads it (a **Backup voice** list picks which). To hear Gemini's voices before
@@ -1305,7 +1308,7 @@ replace the live container with the test one.
 | A temporary game channel isn't made, and the round posts in the usual channel | MCP needs View Channel and Manage Channels on the category. Check the log for `couldn't make a channel`. |
 | `/lightcycle` says 404 | `LIGHTCYCLE_ENABLED` (or `LIGHTCYCLE_TEST_MODE` on a test bot) isn't set, or the container wasn't recreated after the change: `docker compose up -d`. |
 | `/lightcycle` asks for a login in test mode | The log says `LIGHTCYCLE_TEST_MODE ignored` when `WEB_BASE_URL` isn't `localhost` or a private address. |
-| Light cycles has no announcer clips (a robotic voice) | Needs `GEMINI_API_KEY`. Search the log for `Announcer:`: at start it says whether the key is missing, or how many recordings are left and how many requests today allows. Then it says `Announcer: recorded the ... lines` for each batch, or why one failed (`Gemini answered HTTP 429` means the day's speech allowance is used up; it tries again in an hour, and the next day). Clips show up on the next page load. |
+| Light cycles has no announcer clips (a robotic voice) | Needs `GEMINI_API_KEY`. Search the log for `Announcer:`: at start it says whether the key is missing, or how many recordings are left and how many requests today allows. Then it says `Announcer: recorded the ... lines` for each batch, or why one failed (`Gemini answered HTTP 429` means a speech rate limit was hit, 3 a minute or about 10 a day on the free tier; it tries again in an hour). Clips show up on the next page load. |
 | Light cycles shows only the panel, no arena | The browser couldn't load the 3D library from cdn.jsdelivr.net, or has WebGL turned off. |
 | Light cycles says it can't reach the bot | Open it at the same address as `WEB_BASE_URL`, and turn on WebSocket support in the reverse proxy. A login lasts 7 days; reload to log in again. |
 | A temporary game channel is left behind | MCP deletes it when the round closes. If it was offline at that moment, it closes the round and deletes the channel when it's back. A channel MCP couldn't delete (missing Manage Channels) has to be deleted by hand. |
