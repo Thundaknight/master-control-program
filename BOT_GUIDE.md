@@ -8,6 +8,9 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-30, light cycles after an update:** the game's pages now link their script and style with a version
+  number, so a browser or Cloudflare can't keep using an old script after the bot is updated. Before this, the menu's
+  new **Race** button could do nothing until a hard refresh (Ctrl+F5).
 - **2026-12-30, light cycles race music:** race mode can play background music that loops while a race runs. Put an
   MP3 at `music/race.mp3` in the folder that holds the database (with Docker, `DATA_DIR/music/race.mp3`). With no
   file, races have no music. The song isn't part of the bot, so use one you have the rights to play. Sound off (M)

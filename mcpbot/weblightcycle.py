@@ -104,6 +104,16 @@ class LightcycleConfig:
         ), test)
 
 
+def stamped(page: Path) -> str:
+    """The page, with its script and style links naming the files' versions. A browser or proxy that kept an old copy
+    of a script would otherwise pair it with a new page, so a new button could do nothing."""
+    html = page.read_text()
+    for url, file in (("/lightcycle/app.js", "lightcycle.js"), ("/lightcycle/app.css", "lightcycle.css"),
+                      ("/lightcycle/race.js", "lightcycle-race.js")):
+        html = html.replace(f'"{url}"', f'"{url}?v={int((FILES / file).stat().st_mtime)}"')
+    return html
+
+
 def music_file() -> Optional[Path]:
     """`music/race.mp3` in the folder that holds the database."""
     path = announcer.folder().parent / "music" / "race.mp3"
@@ -260,7 +270,7 @@ class Lightcycle:
                 return self.webapp._page("Light cycles", "<h1>Members only</h1><p>Light cycles is for members of a "
                                                          "server this bot is in.</p>", session)
         name = "lightcycle-race.html" if request.path == RACE_PATH else "lightcycle.html"
-        return web.FileResponse(FILES / name, headers=HEADERS)
+        return web.Response(text=stamped(FILES / name), content_type="text/html", headers=HEADERS)
 
     async def file(self, request: web.Request) -> web.StreamResponse:
         name = "lightcycle-race.js" if request.path == RACE_PATH + ".js" else \
