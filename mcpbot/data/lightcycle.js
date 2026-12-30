@@ -8,7 +8,7 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 
 const COLORS = [0x4DE3FF, 0xFF8A1F, 0x5BFF9C, 0xFF5FD2, 0xFFE14D, 0xFF5548, 0xA78BFF, 0xF2F6FF];
 const COLOR_NAMES = ['blue', 'orange', 'green', 'pink', 'yellow', 'red', 'purple', 'white'];
-const CRUISE = 18, TOP = 40, DELAY = 0.1, MAXPTS = 6000;
+const CRUISE = 18, TOP = 40, DELAY = 0.1, MAXDELAY = 0.4, AHEAD = 0.15, MAXPTS = 6000;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Touch play: full throttle, steer with the pads. On from the start on phones, or from the first touch on a
 // touchscreen laptop, whose main pointer is still the mouse.
@@ -291,6 +291,9 @@ function receive(m) {
     clearRound(); ended = ''; buildArena(home); show();
   } else if (m.t === 's' && round) {
     round.offset = Math.max(round.offset - 0.002, m.c - now);     // follows the bot's clock, never ahead of it
+    // How late updates arrive compared with the quickest one: Wi-Fi and phones bunch them up, so the page waits a
+    // little longer behind the bot there and stays smooth, while a wired or local connection keeps the short wait.
+    round.late = Math.max(round.offset - (m.c - now), round.late * 0.99);
     round.snaps.push({c: m.c, bay: m.bay, r: new Map(m.r.map(s => [s[0], s]))});
     if (round.snaps.length > 40) round.snaps.shift();
     for (const [id, pts] of Object.entries(m.p)) if (round.riders[id]) round.riders[id].pending.push({c: m.c, pts});
@@ -306,7 +309,7 @@ function startRound(m, now) {
   ended = ''; paid = '';
   buildArena(m.arena);
   lesson.start();
-  round = {riders: {}, snaps: [], events: [], offset: m.c - now, counted: Math.ceil(-m.c) + 1, started: m.c >= 0};
+  round = {riders: {}, snaps: [], events: [], offset: m.c - now, late: 0, delay: DELAY, counted: Math.ceil(-m.c) + 1, started: m.c >= 0};
   for (const r of m.riders) {
     const b = {id: r.id, name: r.name, color: COLORS[r.color], ci: r.color, bot: r.bot, alive: r.alive,
                model: bikeModel(COLORS[r.color]), wall: wallMesh(COLORS[r.color]), pts: [], n: 0, pending: [],
@@ -326,13 +329,18 @@ function startRound(m, now) {
 // ---- moving the round on to what the bot said, a moment behind it so movement is smooth ----
 function advance(now) {
   if (!round) return null;
-  const at = now + round.offset - DELAY;
+  const want = Math.min(MAXDELAY, DELAY + round.late * 1.2);
+  round.delay += (want - round.delay) * (want > round.delay ? 0.05 : 0.005);      // slow to shrink, so it doesn't stutter
+  const at = now + round.offset - round.delay;
   while (round.events.length && round.events[0].c <= at) apply(round.events.shift());
   const snaps = round.snaps;
   let i = snaps.length - 1;
   while (i > 0 && snaps[i].c > at) i--;
-  const a = snaps[i], b = snaps[i + 1] || a, k = b.c > a.c ? Math.min(1, Math.max(0, (at - a.c) / (b.c - a.c))) : 0;
-  setBay(a.bay + (b.bay - a.bay) * k);
+  // Past the newest update (one came late): carry on along the last two for a moment rather than stop dead.
+  if (i === snaps.length - 1 && i > 0) i -= 1;
+  const a = snaps[i], b = snaps[i + 1] || a;
+  const k = b.c > a.c ? Math.min(1 + AHEAD / (b.c - a.c), Math.max(0, (at - a.c) / (b.c - a.c))) : 0;
+  setBay(a.bay + (b.bay - a.bay) * Math.min(1, k));
   for (const bike of Object.values(round.riders)) {
     if (!bike.alive) continue;
     const s0 = a.r.get(bike.id), s1 = b.r.get(bike.id) || s0;
