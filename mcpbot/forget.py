@@ -40,7 +40,7 @@ MEMBER_ROWS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("raid_charges", ("user_id",)), ("word_guesses", ("user_id",)), ("word_solves", ("user_id",)),
     ("diskcheck_guesses", ("user_id",)), ("trivia_answers", ("user_id",)), ("trivia_results", ("user_id",)),
     ("recognizer_guesses", ("user_id",)), ("heist_stakes", ("user_id",)), ("event_signups", ("user_id",)),
-    ("event_suggestions", ("user_id",)),
+    ("event_suggestions", ("user_id",)), ("guess_log", ("user_id",)),
     ("recognizer_rounds", ("author_id",)),           # a quiz on their message goes, with its guesses
     ("members", ("user_id",)), ("daily_activity", ("user_id",)), ("stats_hourly", ("user_id",)),
     ("stats_emoji", ("user_id",)), ("voice_sessions", ("user_id",)), ("stream_starts", ("user_id",)),

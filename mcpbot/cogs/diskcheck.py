@@ -352,7 +352,7 @@ class DiskCheck(commands.Cog):
         weight = rules.guess_weight(weights_of(row), row["hints_revealed"])     # the hints members can see
         guesses, score, _ = await db.disk_guess(round_id, user.id, right,
                                                 now.astimezone(timezone.utc).isoformat(timespec="microseconds"),
-                                                weight)
+                                                weight, " ".join(text.split())[:100] or "?")
         counted = f" That guess counted as {weight}." if weight > 1 else ""
         if right:
             await interaction.response.send_message(

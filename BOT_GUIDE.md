@@ -8,6 +8,13 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-29, what each player guessed:** on Stats > Games, click a player under **Guesses per member** to see their
+  guesses. Each round shows the answer, then everything they guessed in the order they made it, with the right one
+  marked. The game chips and date range still apply, and a member's profile has a **Guesses** button. It covers
+  Decrypt the Grid, Disc Check, Recognizer Patrol picks and Grid Trivia answers. Guesses in a round that's still open
+  stay hidden until it closes. Decrypt and Disc Check only kept a count before, so their older rounds show how many
+  guesses were made but not what they were; Recognizer and Trivia rounds show in full. Schema v51 adds `guess_log`.
+  Deleting a member's data removes their guesses, and the privacy policy says they're kept.
 - **2026-12-27, deleting a member's data, and a server's after MCP leaves it:** Members has a new **Delete a member's
   data** form for deletion requests. Pick a member, or type the user ID of someone who has left, tick Confirm and press
   Delete data. It removes everything MCP stores about them in that server (Energy, rank, Cipher Shards, activity and
@@ -1073,8 +1080,10 @@ reaction; server emoji show their live name and picture. Channels and categories
 Telemetry report are left out of the stats too. Sessions and Longest sessions on the Voice tab come from
 the voice stays the Telemetry report already logs. Export CSV downloads every table on the current tab.
 
-**Stats > Games** reads only what the games already record (rounds, guesses, Trivia answers, glitch catches,
-Heist stakes and the Cipher Shard ledger), so nothing new is tracked and older rounds show up too. Guesses are
+**Stats > Games** reads what the games record (rounds, guesses, Trivia answers, glitch catches,
+Heist stakes and the Cipher Shard ledger), so older rounds show up too. Click a player under Guesses per member to see
+what they guessed, round by round and in order. Decrypt and Disc Check guesses are kept from schema v51 on; before
+that only the count was. A guess that wasn't counted (not a real word) isn't kept. Guesses are
 every Decrypt the Grid and Disc Check guess, one per Recognizer Patrol pick and each Grid Trivia question
 answered; Decrypt rounds from before per-member guess counts (schema v13) show the winner only. The chips
 under the heading narrow the page to one game. Answers in the Rounds table stay hidden until the round closes.

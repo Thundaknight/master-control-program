@@ -11,7 +11,7 @@ import re
 
 from . import auditlog, forget
 
-UPDATED = "December 27, 2026"        # change it whenever the wording below changes
+UPDATED = "December 29, 2026"        # change it whenever the wording below changes
 BOT = "Master Control Program"
 DEFAULT_CONTACT = "Message an administrator of the Discord server where you use the bot, who can pass it on to us."
 EMAIL = re.compile(r"[^\s@<>\"']+@[^\s@<>\"']+\.[^\s@<>\"']+")
@@ -141,7 +141,9 @@ author, and the quote itself is posted in Discord. Use <code>/recognizer optout<
 <li>Text you type into the bot's own forms can be stored, such as a new nickname, a game suggestion, or a note or
 answer sent with a reward request. Files uploaded with a reward request are posted in a Discord channel for
 administrators, and the bot stores only their names.</li>
-<li>Words guessed in the word game are saved with whether they are real words, not with who guessed them.</li>
+<li>Guesses in the word and film games are saved with who made them, so administrators can see each member's guesses on
+the web page. Words are also saved with whether they are real words, in a separate list that doesn't say who guessed
+them.</li>
 </ul>
 
 <h2>Voice channels</h2>
@@ -167,7 +169,7 @@ and backups can hold some of the same information until they are replaced.</p>
 <p>We don't sell your information or use it for advertising. It is shared only with:</p>
 <ul>
 <li><b>Members and administrators of your server:</b> ranks, game results and similar posts appear in Discord, and
-administrators can see member statistics, balances and the audit log on the web page.</li>
+administrators can see member statistics, game guesses, balances and the audit log on the web page.</li>
 <li><b>Discord</b>, which the bot runs on. See <a href="https://discord.com/privacy">Discord's Privacy Policy</a>.</li>
 <li><b>Google Gemini</b>, if AI features are on, to write text and check words. It gets things such as activity totals, game
 results, and server, channel and rank names. It also gets the single words guessed in the word game and, if the

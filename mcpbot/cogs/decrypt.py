@@ -763,7 +763,7 @@ class Decrypt(commands.Cog):
                 await reply(f"⚠️ `{guess}` isn't a word I know, so it wasn't counted as a guess. Try a real word "
                             f"<t:{int(clock.time() + self.cooldown_left(guild.id, user.id)) + 1}:R>.", ephemeral=True)
                 return
-        mine = await db.count_guess(round_id, user.id)
+        mine = await db.count_guess(round_id, user.id, guess or "?", guess == rnd["word"])
         if guess != rnd["word"]:
             await reply(
                 f"❌ Decryption failed. `{guess or '?'}` isn't the key. {rules.letter_feedback(guess, rnd['word'])}",

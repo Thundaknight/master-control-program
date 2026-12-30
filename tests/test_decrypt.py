@@ -245,6 +245,9 @@ def test_wrong_then_right_guess_pays_shards_xp_and_promotes():
         reply = right.response.sent[0]
         assert "Decrypted" in reply and "**3** Cipher Shards" in reply and "now have **3**" in reply
         assert "cracked in **2** guesses" in reply
+        kept = await bot.db._all("SELECT server_id, game, round_id, user_id, guess, correct FROM guess_log ORDER BY id")
+        assert [tuple(r) for r in kept] == [(guild.id, "decrypt", rnd["id"], 7, "CIPERS", 0),
+                                            (guild.id, "decrypt", rnd["id"], 7, "CIPHER", 1)]
         row = await bot.db.get_member(guild.id, 7)
         assert row["cipher_shards"] == 3 and row["game_wins"] == 1 and row["xp"] == 20
         done = await bot.db.get_round(rnd["id"])
