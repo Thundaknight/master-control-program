@@ -8,6 +8,11 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-30, light cycles rejoining a race and the arena city:** coming back to the race page during your race
+  (after a reload or a trip to the menu) now asks whether to **Continue** or **Leave this race**, and the track shows as
+  it should (it used to come back empty). While you're away your bike rides on straight; a race of your own pauses
+  until you're back. Leaving puts you out of the race so you can start a new one when it ends. The arena game now has a
+  city of tower outlines all around it and a skyline beyond.
 - **2026-12-30, light cycles volume and announcer pacing:** a **Volume** button on both game pages opens sliders for
   game sounds (engines, crashes, beeps) and the announcer, plus music on the race page. Each browser keeps its own
   settings. **Sound on/off** (M) still mutes everything. The announcer's Gemini recordings are now made a minute

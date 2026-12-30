@@ -245,3 +245,22 @@ def test_race_music_is_served_only_when_the_server_has_a_file(monkeypatch, tmp_p
         await client.close()
         await bot.db.close()
     run(go())
+
+
+def test_a_rider_who_comes_back_can_leave_and_the_others_keep_their_updates():
+    arena = RaceArena("race:g:c", "Lounge race", Rules(start_seconds=0), shared=True)
+    for i in ("1", "2"):
+        arena.join(i, i)
+        arena.set_ready(i, True)
+    arena.update(0)
+    arena.round.clock = 0
+    arena.toggle_wall("1")
+    arena.update(1)
+    sent = (arena.round.course.sent, arena.round.rider("1").sent)
+    assert arena.snapshot()["riders"][0]["w"] is not None
+    assert (arena.round.course.sent, arena.round.rider("1").sent) == sent        # a late page's snapshot changes nothing
+    arena.forfeit("1")
+    out = next(e for e in arena.update(1.02) if e["t"] == "out")
+    assert out["id"] == "1" and out["cause"] == "left" and arena.riding
+    arena.forfeit("2")
+    assert arena.update(1.04)[-1]["t"] == "end" and not arena.riding

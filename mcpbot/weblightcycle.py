@@ -357,6 +357,9 @@ class Lightcycle:
         if kind == "wall" and isinstance(arena, RaceArena):
             arena.toggle_wall(client.id)
             return
+        if kind == "forfeit" and isinstance(arena, RaceArena):
+            arena.forfeit(client.id)
+            return
         if kind == "ping":              # the connection readout: the time there and back, and how far behind sending is
             client.send({"t": "pong", "n": data.get("n") if type(data.get("n")) in (int, float) else 0,
                          "q": client.outbox.qsize()})
@@ -590,7 +593,11 @@ class Lightcycle:
                 for seat_id in client.seats:
                     if not any(c.id == client.id and c.arena is old and c is not client for c in self.clients):
                         old.leave(seat_id)
-                if not any(c.arena is old for c in self.clients):
+                if isinstance(old, RaceArena) and old.riding:
+                    for seat_id in client.seats:        # their bike rides on, straight, until they come back
+                        if not any(c.id == client.id and c.arena is old and c is not client for c in self.clients):
+                            old.control(seat_id, 0, False)
+                elif not any(c.arena is old for c in self.clients):
                     self.arenas.pop(old.id, None)
         if arena is None:
             return

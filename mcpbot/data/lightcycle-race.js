@@ -509,6 +509,8 @@ function setPose(b, s) { b.x = s[1]; b.y = s[2]; b.z = s[3]; b.h = s[4]; b.speed
 
 function startRace(m, now) {
   clearRace();
+  for (const p of pieces) dropPiece(p);          // the road the camera drifted along before a race
+  pieces = [];
   ended = null;
   race = {riders: new Map(), hunters: new Map(), ramps: [], snaps: [], events: [], offset: m.c - now, late: 0,
           delay: DELAY, counted: Math.ceil(-m.c) + 1, started: m.c >= 0, clock: m.c};
@@ -523,6 +525,9 @@ function startRace(m, now) {
   }
   for (const h of m.hunters) addHunter(h, h.s);
   race.snaps.push(snap(m.c, m.riders.filter(r => r.alive).map(r => r.s), m.hunters.map(h => h.s)));
+  // Back on the page partway through your own race (after a reload or the menu): ask before carrying on.
+  const own = lobby && race.riders.get(lobby.me);
+  race.ask = !!(own && own.alive && m.c > 1);
   view.pos = null;
   stayAwake(true);
   if (document.activeElement) document.activeElement.blur();
@@ -634,11 +639,11 @@ function apply(m) {
     if (m.id === me) {
       sounds.push({kind: m.cause === 'crash' ? 'ko' : 'caught', x: b.x, z: b.z});
       buzz([60, 40, 200]);
-      say(pick(LINES[m.cause === 'crash' ? 'crash' : 'caught']) + ` ${m.dist} meters.`, true);
-      flash(m.cause === 'crash' ? 'Derezzed on a blue wall' : 'Captured');
+      if (m.cause !== 'left') say(pick(LINES[m.cause === 'crash' ? 'crash' : 'caught']) + ` ${m.dist} meters.`, true);
+      flash(m.cause === 'crash' ? 'Derezzed on a blue wall' : m.cause === 'left' ? 'You left the race' : 'Captured');
     } else {
       sounds.push({kind: 'ko', x: m.at[0], z: m.at[2]});
-      flash(`${b.name} is ${m.cause === 'crash' ? 'derezzed' : 'captured'}`);
+      flash(`${b.name} ${m.cause === 'crash' ? 'is derezzed' : m.cause === 'left' ? 'left the race' : 'is captured'}`);
     }
   } else if (m.t === 'end') {
     ended = m; stayAwake(false);
@@ -761,7 +766,14 @@ function updateAudio() {
 const text = (el, s) => { if (el.textContent !== s) el.textContent = s; };
 function show() {
   const riding = !!(lobby && lobby.riding && race && !race.done);
-  $('card').hidden = riding;
+  $('card').hidden = riding && !race.ask;
+  $('resume').hidden = !(riding && race.ask);
+  if (riding && race.ask) {
+    text($('title'), 'You\'re still racing');
+    text($('msg'), `Your bike rode on while you were away: it's at ${mine() ? mine().dist : 0} m. Carry on from there, or leave this race and start a new one once it ends.`);
+    $('go').hidden = true; $('peoplebox').hidden = true;
+    return;
+  }
   if (!lobby) {
     text($('title'), 'Race mode');
     text($('msg'), fails > 4 ? 'Can\'t reach the bot. Reload the page to log in again.' : fails ? 'Reconnecting…' : 'Connecting…');
@@ -811,6 +823,8 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { keys[e.code] = false; sendControls(); });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; sendControls(); });
 $('go').onclick = () => { initAudio(); send({t: 'ready', on: !lobby.ready}); };
+$('carry').onclick = () => { initAudio(); if (race) race.ask = false; view.pos = null; show(); };
+$('quit').onclick = () => { initAudio(); send({t: 'forfeit'}); if (race) race.ask = false; show(); };
 $('mute').onclick = () => { initAudio(); setMuted(!muted); $('mute').blur(); };
 setMuted(muted);
 volumePanel();

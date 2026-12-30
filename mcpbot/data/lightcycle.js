@@ -5,6 +5,7 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 const COLORS = [0x4DE3FF, 0xFF8A1F, 0x5BFF9C, 0xFF5FD2, 0xFFE14D, 0xFF5548, 0xA78BFF, 0xF2F6FF];
 const COLOR_NAMES = ['blue', 'orange', 'green', 'pink', 'yellow', 'red', 'purple', 'white'];
@@ -76,6 +77,41 @@ function topAt(z, x, zz) {
 
 let reshapeBay = [], bayWalls = null, world = null, built = '';
 // The arena's size depends on how many ride, so each round can bring a new one.
+// ---- the city: tower outlines along the course, and a far skyline that stays on the horizon ----
+const cityMats = {
+  near: {line: new THREE.LineBasicMaterial({color: 0x2A86AD}), lit: new THREE.LineBasicMaterial({color: 0x7FEBFF}),
+         solid: new THREE.MeshBasicMaterial({color: 0x02050B})},
+  far: {line: new THREE.LineBasicMaterial({color: 0x1A5A78, fog: false}), lit: new THREE.LineBasicMaterial({color: 0x3FB6DA, fog: false}),
+        solid: new THREE.MeshBasicMaterial({color: 0x02040A, fog: false})},
+};
+// Adds one tower (sometimes with a narrower top tier) to the line and solid lists.
+function tower(out, x, z, w, d, h, base) {
+  const tiers = Math.random() < 0.45 ? [[w, d, h], [w * 0.6, d * 0.6, h * (0.2 + Math.random() * 0.25)]] : [[w, d, h]];
+  let y = base;
+  for (const [tw, td, th] of tiers) {
+    const box = new THREE.BoxGeometry(tw, th, td); box.translate(x, y + th / 2, z);
+    out.solid.push(box); out.line.push(new THREE.EdgesGeometry(box));
+    const bands = [], step = 12 + Math.floor(Math.random() * 3) * 6;
+    for (let by = y + step; by < y + th - 4; by += step) {      // glowing floor bands
+      const c = [[-tw / 2, -td / 2], [tw / 2, -td / 2], [tw / 2, td / 2], [-tw / 2, td / 2]];
+      for (let i = 0; i < 4; i++) { const a = c[i], b = c[(i + 1) % 4]; bands.push(x + a[0], by, z + a[1], x + b[0], by, z + b[1]); }
+    }
+    if (bands.length && Math.random() < 0.7) {
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(bands, 3));
+      out.lit.push(g);
+    }
+    y += th;
+  }
+}
+function cityMesh(out, mats) {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(mergeGeometries(out.solid), mats.solid));
+  g.add(new THREE.LineSegments(mergeGeometries(out.line), mats.line));
+  if (out.lit.length) g.add(new THREE.LineSegments(mergeGeometries(out.lit), mats.lit));
+  for (const list of Object.values(out)) for (const geo of list) geo.dispose();
+  return g;
+}
+
 function buildArena(next) {
   const key = JSON.stringify([next.w, next.h]);
   if (key === built) return;
@@ -130,12 +166,22 @@ function buildArena(next) {
     rim(pts);
   }
   bayWalls.add(rim([[bx0, bz0, bx0, bz1], [bx1, bz0, bx1, bz1], [bx0, bz1, bx1, bz1]], bayWalls.position));
-  for (let i = 0; i < 80; i++) {        // a far skyline for a horizon
-    const a = i / 80 * Math.PI * 2, r = (520 + Math.random() * 160) * W / 400, h = 30 + Math.random() * 120;
-    const t = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(18 + Math.random() * 26, h, 18 + Math.random() * 26)),
-      new THREE.LineBasicMaterial({color: i % 5 ? 0x123A55 : 0xFF8A1F, transparent: true, opacity: i % 5 ? 0.8 : 0.5}));
-    t.position.set(Math.cos(a) * r, h / 2, Math.sin(a) * r); world.add(t);
+  // A city of tower outlines around the arena, with a gap so it never crowds the walls, and a far skyline.
+  const near = {solid: [], line: [], lit: []}, spread = Math.max(W, H) + 900;
+  for (let placed = 0, tries = 0; placed < 260 && tries < 3000; tries++) {
+    const x = (Math.random() - 0.5) * spread, z = (Math.random() - 0.5) * spread;
+    if (Math.abs(x) < HW + 45 && Math.abs(z) < HH + 45) continue;
+    const away = Math.max(Math.abs(x) - HW, Math.abs(z) - HH);
+    tower(near, x, z, 12 + Math.random() * 26, 12 + Math.random() * 26, 20 + Math.random() ** 2 * (60 + away * 0.6), -20);
+    placed += 1;
   }
+  world.add(cityMesh(near, cityMats.near));
+  const far = {solid: [], line: [], lit: []};
+  for (let i = 0; i < 170; i++) {
+    const a = Math.random() * Math.PI * 2, r = (spread / 2 + 150 + Math.random() * 420);
+    tower(far, Math.cos(a) * r, Math.sin(a) * r, 24 + Math.random() * 50, 24 + Math.random() * 50, 60 + Math.random() ** 2 * 300, -60);
+  }
+  world.add(cityMesh(far, cityMats.far));
   bayLevel = -1;
   setBay(1);
 }
