@@ -63,6 +63,8 @@ border:1px solid var(--edge);border-radius:6px;font:inherit;cursor:pointer}
 #arenas button[aria-pressed=true]{border-color:var(--glow)}
 #banner{position:absolute;left:0;right:0;top:38%;padding:0 20px;text-align:center;font:700 clamp(26px,5vw,56px)/1.15 var(--hfont);
 text-shadow:0 0 24px #4DE3FF88,0 2px 12px #000;white-space:pre-line}
+#net{position:absolute;left:50%;top:70px;transform:translateX(-50%);margin:0;padding:6px 10px;background:#02040Ad8;border:1px solid var(--edge);
+border-radius:6px;font:12px/1.4 ui-monospace,monospace;color:var(--sub);white-space:pre}
 #stats{position:absolute;left:max(16px,env(safe-area-inset-left));bottom:max(16px,env(safe-area-inset-bottom));font:600 15px var(--hfont);text-shadow:0 1px 8px #000}
 #speed{display:block;width:180px;height:6px;margin-top:6px;background:#ffffff18;border-radius:3px;overflow:hidden}
 #speed i{display:block;height:100%;width:0;background:var(--glow)}

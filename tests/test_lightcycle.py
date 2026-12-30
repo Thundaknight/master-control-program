@@ -445,6 +445,9 @@ def test_test_mode_plays_a_round_in_one_tab(monkeypatch):
         await ws.send_json({"t": "second", "on": True})
         await until(ws, lobby_with(second=True))
         await ws.send_str("not json")
+        await ws.send_json({"t": "ping", "n": 1234.5})       # the connection readout
+        pong = await until(ws, lambda m: m["t"] == "pong")
+        assert pong["n"] == 1234.5 and pong["q"] >= 0
         await ws.send_json({"t": "ready", "on": True})
         riders = (await until(ws, lambda m: m["t"] == "round"))["riders"]
         assert [r["bot"] for r in riders] == [False, False, True]

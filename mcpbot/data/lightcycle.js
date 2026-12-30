@@ -8,7 +8,7 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 
 const COLORS = [0x4DE3FF, 0xFF8A1F, 0x5BFF9C, 0xFF5FD2, 0xFFE14D, 0xFF5548, 0xA78BFF, 0xF2F6FF];
 const COLOR_NAMES = ['blue', 'orange', 'green', 'pink', 'yellow', 'red', 'purple', 'white'];
-const CRUISE = 18, TOP = 40, ACCEL = 18, BRAKE = 10, STEER = 2, DELAY = 0.1, MAXDELAY = 0.4, AHEAD = 0.15, MAXPTS = 6000;
+const CRUISE = 18, TOP = 40, DELAY = 0.1, MAXDELAY = 0.4, AHEAD = 0.15, MAXPTS = 6000;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Touch play: full throttle, steer with the pads. On from the start on phones, or from the first touch on a
 // touchscreen laptop, whose main pointer is still the mouse.
@@ -266,6 +266,19 @@ function connect() {
   };
 }
 
+// ---- the connection readout (N, or ?net in the address): for finding out where lag comes from ----
+const net = {on: new URLSearchParams(location.search).has('net'), frames: 0, fps: 0, since: 0, ping: null, queue: 0, sent: 0};
+function showNet(nowMs) {
+  net.frames += 1;
+  if (nowMs - net.since < 1000) return;
+  net.fps = Math.round(net.frames * 1000 / (nowMs - net.since)); net.frames = 0; net.since = nowMs;
+  if (!net.on) return;
+  send({t: 'ping', n: nowMs});
+  text($('net'), `${net.fps} fps · ping ${net.ping === null ? '?' : net.ping + ' ms'} · bot queue ${net.queue}` +
+    (round ? `\nupdates late ${Math.round(round.late * 1000)} ms · waiting ${Math.round(round.delay * 1000)} ms` : ''));
+}
+function setNet(on) { net.on = on; $('net').hidden = !on; }
+
 function send(message) {
   if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
 }
@@ -289,6 +302,8 @@ function receive(m) {
     startRound(m, now);
   } else if (m.t === 'clear') {
     clearRound(); ended = ''; buildArena(home); show();
+  } else if (m.t === 'pong') {
+    net.ping = Math.round(performance.now() - m.n); net.queue = m.q;
   } else if (m.t === 's' && round) {
     round.offset = Math.max(round.offset - 0.002, m.c - now);     // follows the bot's clock, never ahead of it
     // How late updates arrive compared with the quickest one: Wi-Fi and phones bunch them up, so the page waits a
@@ -297,8 +312,6 @@ function receive(m) {
     round.snaps.push({c: m.c, bay: m.bay, r: new Map(m.r.map(s => [s[0], s]))});
     if (round.snaps.length > 40) round.snaps.shift();
     for (const [id, pts] of Object.entries(m.p)) if (round.riders[id]) round.riders[id].pending.push({c: m.c, pts});
-  } else if (m.t === 'out' && round && lobby && m.id === lobby.me) {
-    apply(m);                       // your own crash shows at once: your bike is drawn ahead of the others
   } else if ((m.t === 'out' || m.t === 'end') && round) {
     round.events.push(m);
   } else if (m.t === 'end') {
@@ -358,35 +371,7 @@ function advance(now) {
     while (bike.pending.length && bike.pending[0].c <= at) bike.pending.shift().pts.forEach(p => addPoint(bike, p));
   }
   countdown(at);
-  predictMine(now, snaps[snaps.length - 1]);
   return at;
-}
-
-// Your own bike is drawn where the bot last had it, carried on to the present with the keys you're holding now,
-// instead of a smoothing wait behind like the others: a key press turns it at once. When the next update differs,
-// the gap closes over a few frames rather than in one jolt.
-function predictMine(now, last) {
-  const b = myBike(), s = last && b && b.alive ? last.r.get(b.id) : null;
-  if (!s) return;
-  const steer = mine[0], gas = mine[1] || touch;
-  const ahead = Math.min(0.5, Math.max(0, now + round.offset - last.c)), air = !!s[7];
-  let x = s[1], z = s[3], h = s[4], speed = s[5];
-  for (let t = 0; t < ahead; t += 1 / 60) {
-    const d = Math.min(1 / 60, ahead - t);
-    speed = gas ? Math.min(TOP, Math.max(CRUISE, speed) + ACCEL * d) : Math.max(CRUISE, speed - BRAKE * d);
-    if (!air) h += steer * STEER * d;
-    x += Math.cos(h) * speed * d; z += Math.sin(h) * speed * d;
-  }
-  const fix = b.fix || (b.fix = {c: last.c, x: 0, z: 0, h: 0, t: now});
-  if (fix.c !== last.c && b.drawn) {
-    let dh = b.drawn.h - h; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
-    Object.assign(fix, {c: last.c, x: b.drawn.x - x, z: b.drawn.z - z, h: dh});
-  }
-  const fade = Math.exp(-Math.max(0, now - fix.t) * 12); fix.t = now;
-  fix.x *= fade; fix.z *= fade; fix.h *= fade;
-  b.x = x + fix.x; b.z = z + fix.z; b.h = h + fix.h; b.y = s[2]; b.speed = speed; b.safe = !!s[6]; b.air = air;
-  b.lean += ((air ? 0 : steer) - b.lean) * 0.15;
-  b.drawn = {x: b.x, z: b.z, h: b.h};
 }
 
 function apply(ev) {
@@ -802,13 +787,12 @@ const lesson = {
 
 // ---- input ----
 const keys = {};
-let sent = ['', ''], mine = [0, false];     // mine: your own [steer, throttle] right now
+let sent = ['', ''];
 function sendControls() {
   const second = test && lobby && lobby.second;
   const left = second ? keys.KeyA : keys.KeyA || keys.ArrowLeft, right = second ? keys.KeyD : keys.KeyD || keys.ArrowRight;
   const players = [[(right || keys.padR ? 1 : 0) - (left || keys.padL ? 1 : 0), second ? keys.KeyW : keys.KeyW || keys.ArrowUp || touch]];
   if (second) players.push([(keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0), !!keys.ArrowUp]);
-  mine = [players[0][0], !!players[0][1]];
   players.forEach(([s, g], p) => {
     const msg = JSON.stringify({t: 'in', s, g: g ? 1 : 0, p});
     if (msg !== sent[p]) { sent[p] = msg; if (socket && socket.readyState === WebSocket.OPEN) socket.send(msg); }
@@ -844,6 +828,7 @@ addEventListener('keydown', e => {
   const riding = lobby && lobby.riding;
   if (e.code === 'Space' && !control && lobby && lobby.arena) { e.preventDefault(); if (!e.repeat) toggleReady(); return; }
   if (e.code === 'KeyM' && !e.repeat && !control) { setMuted(!muted); return; }
+  if (e.code === 'KeyN' && !e.repeat && !control) { setNet(!net.on); return; }
   if (e.code === 'Escape' && lobby && lobby.arena && !$('back').disabled) { send({t: 'mode', m: 'menu'}); return; }
   if (!STEER_KEYS.includes(e.code) || (control && !riding)) return;
   e.preventDefault();
@@ -868,7 +853,7 @@ function resize() {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   map.width = map.clientWidth * 2; map.height = map.clientHeight * 2;
 }
-addEventListener('resize', resize); resize(); useTouch();
+addEventListener('resize', resize); resize(); useTouch(); setNet(net.on);
 // A portrait phone gets a taller view, so the arena ahead is as wide as it is on a landscape screen.
 const fit = fov => {
   const a = camera.aspect, wide = 1.25;
@@ -896,6 +881,7 @@ function frame(nowMs) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.25, (nowMs - last) / 1000); last = nowMs;      // a slow frame still catches the camera up
   const at = advance(nowMs / 1000);
+  showNet(nowMs);
   for (const b of Object.values(round ? round.riders : {})) {
     if (!b.alive) continue;
     b.model.position.set(b.x, b.y, b.z);
