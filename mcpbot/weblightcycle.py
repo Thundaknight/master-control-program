@@ -30,15 +30,18 @@ from aiohttp import WSCloseCode, WSMsgType, web
 from . import announcer
 from .cogs.voice import trackable
 from .lightcycle import MAX_BOTS, Arena, Rules, Terrain
+from .race import RaceArena
 
 log = logging.getLogger("mcp")
 
 PATH = "/lightcycle"
 VOICE_PATH = PATH + "?voice=1"          # the real rules, on a bot that is in test mode
-LOGIN_TARGETS = {"lightcycle": PATH, "lightcycle-voice": VOICE_PATH}     # /login?next=, the only places it may return to
+RACE_PATH = PATH + "/race"
+# /login?next=, the only places it may return to
+LOGIN_TARGETS = {"lightcycle": PATH, "lightcycle-voice": VOICE_PATH, "lightcycle-race": RACE_PATH}
 FILES = Path(__file__).parent / "data"
 PRACTICE = "practice"                   # test mode's shared arena, standing in for a voice channel
-MODES = ("menu", "tutorial", "bots", "voice", "watch")
+MODES = ("menu", "tutorial", "bots", "voice", "watch", "race")
 OFFER_SECONDS = 60
 MAX_STAKE = 100000
 IDLE_SECONDS = 0.1
@@ -218,6 +221,7 @@ class Lightcycle:
             web.get(PATH, self.page), web.get(PATH + "/ws", self.socket),
             web.get(PATH + "/app.js", self.file), web.get(PATH + "/app.css", self.file),
             web.get(PATH + "/voice/{key}.wav", self.voice),
+            web.get(RACE_PATH, self.page), web.get(RACE_PATH + ".js", self.file),
         ])
         app.on_startup.append(self.startup)
         app.on_shutdown.append(self.shutdown)
@@ -241,15 +245,19 @@ class Lightcycle:
         if not self.testing(request):
             session = self.webapp.session(request)
             if session is None:
-                raise web.HTTPFound("/login?next=" + ("lightcycle-voice" if "voice" in request.query else "lightcycle"))
+                target = "lightcycle-race" if request.path == RACE_PATH else \
+                    "lightcycle-voice" if "voice" in request.query else "lightcycle"
+                raise web.HTTPFound("/login?next=" + target)
             if member_name(self.bot, session["uid"]) is None:
                 return self.webapp._page("Light cycles", "<h1>Members only</h1><p>Light cycles is for members of a "
                                                          "server this bot is in.</p>", session)
-        return web.FileResponse(FILES / "lightcycle.html", headers=HEADERS)
+        name = "lightcycle-race.html" if request.path == RACE_PATH else "lightcycle.html"
+        return web.FileResponse(FILES / name, headers=HEADERS)
 
     async def file(self, request: web.Request) -> web.StreamResponse:
-        return web.FileResponse(FILES / ("lightcycle.js" if request.path.endswith(".js") else "lightcycle.css"),
-                                headers=HEADERS)
+        name = "lightcycle-race.js" if request.path == RACE_PATH + ".js" else \
+            "lightcycle.js" if request.path.endswith(".js") else "lightcycle.css"
+        return web.FileResponse(FILES / name, headers=HEADERS)
 
     async def voice(self, request: web.Request) -> web.StreamResponse:
         """An announcer clip. No login needed: they're the same fixed lines for everyone."""
@@ -319,6 +327,9 @@ class Lightcycle:
             if type(steer) is int and (client.second or not second):
                 arena.control(client.seats[1 if second else 0], steer, bool(data.get("g")))
             return
+        if kind == "wall" and isinstance(arena, RaceArena):
+            arena.toggle_wall(client.id)
+            return
         if kind == "ping":              # the connection readout: the time there and back, and how far behind sending is
             client.send({"t": "pong", "n": data.get("n") if type(data.get("n")) in (int, float) else 0,
                          "q": client.outbox.qsize()})
@@ -342,7 +353,7 @@ class Lightcycle:
             self.place(client, time.monotonic())
         elif kind == "mode" and data.get("m") in MODES and not (arena is not None and arena.rides(client.id)):
             client.mode = data["m"]
-            if client.mode != "bots":
+            if client.mode not in ("bots", "race"):
                 client.second = False
             self.place(client, time.monotonic())
         elif kind == "purse":
@@ -473,9 +484,21 @@ class Lightcycle:
     def watchable(self, client: Client) -> list[Arena]:
         return [a for a in self.arenas.values() if not a.practice and can_watch(self.bot, client.uid, a.id)]
 
+    def shared_race(self, place: Place) -> Arena:
+        """The race everyone in this voice channel shares."""
+        arena_id = f"race:{place.arena_id}"
+        arena = self.arenas.get(arena_id)
+        if arena is None:
+            arena = self.arenas[arena_id] = RaceArena(arena_id, f"{place.name} race", self.config.rules, place.server,
+                                                      shared=True)
+        arena.people = place.people
+        return arena
+
     def private(self, client: Client, kind: str) -> Arena:
         arena_id = f"{kind}:{client.id}"
         arena = self.arenas.get(arena_id)
+        if arena is None and kind == "race":
+            arena = self.arenas[arena_id] = RaceArena(arena_id, "Race", self.config.rules)
         if arena is None:
             arena = self.arenas[arena_id] = Arena(arena_id, "Tutorial" if kind == "tutorial" else "Bot game",
                                                   self.config.rules, practice=True, solo=kind == "tutorial",
@@ -499,6 +522,11 @@ class Lightcycle:
             return                          # keep the round on screen, through the grace period too
         place = find_place(self.bot, client.uid) if client.uid is not None else None
         client.voice = "Test channel" if client.uid is None else place.name if place else ""
+        if client.mode == "race":
+            if client.uid is None:          # test mode: every tab shares one race, as if in one voice channel
+                place = Place(PRACTICE, "Test channel", "", 0)
+            self.move(client, self.shared_race(place) if place is not None else self.private(client, "race"), seat=True)
+            return
         if client.mode == "bots" and place is not None:
             self.move(client, self.shared_bots(place), seat=True)
             return
@@ -588,6 +616,7 @@ class Lightcycle:
             "starts": None if arena.start_at is None else max(0, math.ceil(arena.start_at - now)),
             "grace": arena.grace_left(seat, now) if seat else None,
             "bots": arena.bots, "second": client.second, "practice": arena.practice, "solo": arena.solo,
+            "race": isinstance(arena, RaceArena),
             "duel": None if arena.duel is None else {"a": arena.duel.a, "b": arena.duel.b, "amount": arena.duel.amount},
             "offers": [{"from": k, "amount": o.amount} for k, o in self.offers.items()
                        if o.to == client.id and o.arena == arena.id],

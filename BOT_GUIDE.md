@@ -8,6 +8,15 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-30, light cycles race mode:** a new **Race** choice on the light cycles menu opens
+  `WEB_BASE_URL/lightcycle/race`. Everyone in the same voice channel (up to 8) rides one endless course of ramps,
+  jumps, tunnels, raised decks and dips, while red hunter bikes jump in over the course walls and try to capture them.
+  Riders don't collide with each other: it's everyone against the hunters, ranked by distance. Space (or the Wall
+  button on a phone) switches your light wall on and off; it has 8 seconds of power and recharges while off, and a
+  hunter that rides into it is knocked out. Ramming a hunter knocks back its capture and can shove it into a bright
+  blue wall. Red course walls bounce you off; bright blue ones knock you out. The bot runs the whole race and the page
+  draws it. Outside a voice channel it's a race of your own. Best distances are kept only while the page is open. The
+  race's announcer uses the browser's own voice for now.
 - **2026-12-30, light cycles bot games with friends:** **Bot game** on the menu is now shared by everyone in the same
   voice channel, so you can ride against the bots alone or together. Alone, a round starts as soon as you press Ready;
   with two or more people there, it counts down for the usual start time so the others can get ready. Anyone in it can
@@ -1002,6 +1011,13 @@ send steering and throttle.
   trenches with ramps at the ends and bridges you can ride over or under. Walls on another level don't count. Orange
   lines mark the floor's edge where it drops. It is 400 by 260 for two riders and 20% wider and longer for each rider
   after that.
+- **Race:** the **Race** choice opens `/lightcycle/race`: an endless course shared by everyone in your voice channel
+  (alone, it starts when you press Ready; with others, after the `LIGHTCYCLE_START_SECONDS` countdown). Red hunters
+  jump in over the course walls, and one that stays beside you for 2 seconds captures you. Ram one to knock back its
+  hold, or switch on your light wall (Space, or **Wall** on a phone; 8 seconds of power) so it rides into it. Red
+  course walls bounce you off, bright blue ones knock you out, and blue ones get more common the further you go. The
+  race ends when every rider is out, ranked by distance. Riders pass through each other. Outside a voice channel it's
+  a private race.
 - **Leaving voice** mid-round gives `LIGHTCYCLE_GRACE_SECONDS` (15) to come back, then the bike is out.
 - **Watching:** members can watch a voice channel's round from the menu if they can see the channel in Discord.
 - **Controls** (taught by the tutorial): hold W (or up) to speed up, A and D (or left and right) to steer; letting go

@@ -568,15 +568,18 @@ class Arena:
         if now < self.start_at:
             return events
         self.start_at = None
+        self._start_round(ready, bots)
+        self.riding = True
+        self.next_tick = now
+        return events + [self.snapshot()]
+
+    def _start_round(self, ready: list[Seat], bots: int) -> None:
         riders = [Rider(s.id, s.name, s.color) for s in ready]
         free = [c for c in range(MAX_RIDERS) if c not in {s.color for s in ready}]
         riders += [Rider(f"bot:{name}", name, color, bot=True) for name, color in zip(BOT_NAMES[:bots], free)]
         self.round = Round(riders, rng=self.rng, terrain=Terrain(arena_scale(len(riders))), solo=self.solo)
         for r in riders:
             r.sent = len(r.pts)
-        self.riding = True
-        self.next_tick = now
-        return events + [self.snapshot()]
 
     def snapshot(self) -> dict:
         """The whole round, for its start and for someone who opens the page during it."""
