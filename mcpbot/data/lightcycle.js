@@ -266,6 +266,19 @@ function connect() {
   };
 }
 
+// ---- the connection readout (N, or ?net in the address): for finding out where lag comes from ----
+const net = {on: new URLSearchParams(location.search).has('net'), frames: 0, fps: 0, since: 0, ping: null, queue: 0, sent: 0};
+function showNet(nowMs) {
+  net.frames += 1;
+  if (nowMs - net.since < 1000) return;
+  net.fps = Math.round(net.frames * 1000 / (nowMs - net.since)); net.frames = 0; net.since = nowMs;
+  if (!net.on) return;
+  send({t: 'ping', n: nowMs});
+  text($('net'), `${net.fps} fps · ping ${net.ping === null ? '?' : net.ping + ' ms'} · bot queue ${net.queue}` +
+    (round ? `\nupdates late ${Math.round(round.late * 1000)} ms · waiting ${Math.round(round.delay * 1000)} ms` : ''));
+}
+function setNet(on) { net.on = on; $('net').hidden = !on; }
+
 function send(message) {
   if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
 }
@@ -289,6 +302,8 @@ function receive(m) {
     startRound(m, now);
   } else if (m.t === 'clear') {
     clearRound(); ended = ''; buildArena(home); show();
+  } else if (m.t === 'pong') {
+    net.ping = Math.round(performance.now() - m.n); net.queue = m.q;
   } else if (m.t === 's' && round) {
     round.offset = Math.max(round.offset - 0.002, m.c - now);     // follows the bot's clock, never ahead of it
     // How late updates arrive compared with the quickest one: Wi-Fi and phones bunch them up, so the page waits a
@@ -813,6 +828,7 @@ addEventListener('keydown', e => {
   const riding = lobby && lobby.riding;
   if (e.code === 'Space' && !control && lobby && lobby.arena) { e.preventDefault(); if (!e.repeat) toggleReady(); return; }
   if (e.code === 'KeyM' && !e.repeat && !control) { setMuted(!muted); return; }
+  if (e.code === 'KeyN' && !e.repeat && !control) { setNet(!net.on); return; }
   if (e.code === 'Escape' && lobby && lobby.arena && !$('back').disabled) { send({t: 'mode', m: 'menu'}); return; }
   if (!STEER_KEYS.includes(e.code) || (control && !riding)) return;
   e.preventDefault();
@@ -837,7 +853,7 @@ function resize() {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   map.width = map.clientWidth * 2; map.height = map.clientHeight * 2;
 }
-addEventListener('resize', resize); resize(); useTouch();
+addEventListener('resize', resize); resize(); useTouch(); setNet(net.on);
 // A portrait phone gets a taller view, so the arena ahead is as wide as it is on a landscape screen.
 const fit = fov => {
   const a = camera.aspect, wide = 1.25;
@@ -865,6 +881,7 @@ function frame(nowMs) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.25, (nowMs - last) / 1000); last = nowMs;      // a slow frame still catches the camera up
   const at = advance(nowMs / 1000);
+  showNet(nowMs);
   for (const b of Object.values(round ? round.riders : {})) {
     if (!b.alive) continue;
     b.model.position.set(b.x, b.y, b.z);

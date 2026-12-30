@@ -319,6 +319,10 @@ class Lightcycle:
             if type(steer) is int and (client.second or not second):
                 arena.control(client.seats[1 if second else 0], steer, bool(data.get("g")))
             return
+        if kind == "ping":              # the connection readout: the time there and back, and how far behind sending is
+            client.send({"t": "pong", "n": data.get("n") if type(data.get("n")) in (int, float) else 0,
+                         "q": client.outbox.qsize()})
+            return
         client.notice = ""
         if kind == "ready" and arena is not None:
             for seat_id in client.seats:

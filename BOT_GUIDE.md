@@ -8,6 +8,10 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-29, light cycles connection readout:** the change that drew your own bike ahead of the bot is undone:
+  it made bikes jump before the start and felt laggier. Instead, press **N** (or add `?net` to the address on a phone)
+  to show a readout of frames per second, ping, how many messages are queued for you on the bot, and how late updates
+  arrive. It shows where lag comes from.
 - **2026-12-29, light cycles over Wi-Fi:** the game was choppy on other devices, such as phones on Wi-Fi, because
   the bot's updates arrive unevenly there. The page now measures how unevenly they arrive and waits a little longer
   behind the bot to match (up to 0.4 seconds, 0.1 on a steady connection). If an update is late anyway, the bikes
@@ -996,7 +1000,7 @@ send steering and throttle.
 - **Leaving voice** mid-round gives `LIGHTCYCLE_GRACE_SECONDS` (15) to come back, then the bike is out.
 - **Watching:** members can watch a voice channel's round from the menu if they can see the channel in Discord.
 - **Controls** (taught by the tutorial): hold W (or up) to speed up, A and D (or left and right) to steer; letting go
-  eases back to cruising speed. Space is **Ready**, M is sound, Esc is the menu.
+  eases back to cruising speed. Space is **Ready**, M is sound, N shows a connection readout, Esc is the menu.
 - **Phones and tablets:** the game works on touchscreens in portrait or landscape. The bike always rides at full speed
   and the two buttons at the bottom steer. A touchscreen laptop switches to these buttons at the first touch. On a
   touchscreen there's a **Full screen** button (Android; iPhones don't allow it for web pages), the screen stays awake
@@ -1313,7 +1317,7 @@ replace the live container with the test one.
 | `/lightcycle` says 404 | `LIGHTCYCLE_ENABLED` (or `LIGHTCYCLE_TEST_MODE` on a test bot) isn't set, or the container wasn't recreated after the change: `docker compose up -d`. |
 | `/lightcycle` asks for a login in test mode | The log says `LIGHTCYCLE_TEST_MODE ignored` when `WEB_BASE_URL` isn't `localhost` or a private address. |
 | Light cycles has no announcer clips (a robotic voice) | Needs `GEMINI_API_KEY`. Search the log for `Announcer:`: at start it says whether the key is missing, or how many recordings are left and how many requests today allows. Then it says `Announcer: recorded the ... lines` for each batch, or why one failed (`Gemini answered HTTP 429` means a speech rate limit was hit, 3 a minute or about 10 a day on the free tier; it tries again in an hour). Clips show up on the next page load. |
-| Light cycles is choppy on a phone or another computer, smooth on the bot's own machine | The page adapts to uneven Wi-Fi by itself within a few seconds. If it stays choppy, try a wired connection or move nearer the router. If it's slow even in the menu, the device's graphics are the limit. |
+| Light cycles is choppy on a phone or another computer, smooth on the bot's own machine | The page adapts to uneven Wi-Fi by itself within a few seconds. If it stays choppy, try a wired connection or move nearer the router. If it's slow even in the menu, the device's graphics are the limit. Press **N** (or open `/lightcycle?net`) for a readout: a high ping or bot queue means the network; low fps means the device. |
 | Light cycles shows only the panel, no arena | The browser couldn't load the 3D library from cdn.jsdelivr.net, or has WebGL turned off. |
 | Light cycles says it can't reach the bot | Open it at the same address as `WEB_BASE_URL`, and turn on WebSocket support in the reverse proxy. A login lasts 7 days; reload to log in again. |
 | A temporary game channel is left behind | MCP deletes it when the round closes. If it was offline at that moment, it closes the round and deletes the channel when it's back. A channel MCP couldn't delete (missing Manage Channels) has to be deleted by hand. |
