@@ -302,6 +302,26 @@ function trail(color) {
 
 // ---- sound, made in the browser ----
 let audio = null, muted = false;
+// ---- volume: music, game sounds and the announcer, each with its own slider, kept between visits ----
+const vol = {music: 35, sfx: 100, voice: 100};
+try { Object.assign(vol, JSON.parse(localStorage.getItem('lc-volume') || '{}')); } catch (e) { /* the defaults */ }
+function setVolume(kind, value) {
+  vol[kind] = Math.max(0, Math.min(100, value));
+  try { localStorage.setItem('lc-volume', JSON.stringify(vol)); } catch (e) { /* not kept */ }
+  if (audio && audio[kind]) audio[kind].gain.setTargetAtTime(vol[kind] / 100, audio.ctx.currentTime, 0.05);
+}
+function volumePanel() {
+  for (const input of document.querySelectorAll('#volume input')) {
+    input.value = String(vol[input.name]);
+    input.oninput = () => setVolume(input.name, Number(input.value));
+  }
+  $('volbtn').onclick = () => {
+    const open = $('volume').hidden;
+    $('volume').hidden = !open; $('volbtn').setAttribute('aria-expanded', String(open));
+    if (!open) $('volbtn').blur();
+  };
+}
+
 try { muted = localStorage.getItem('lc-muted') === '1'; } catch (e) { /* sound stays on */ }
 const sounds = [];
 function initAudio() {
@@ -311,9 +331,12 @@ function initAudio() {
   const ctx = new Ctx(), master = ctx.createGain(), comp = ctx.createDynamicsCompressor();
   master.gain.value = muted ? 0 : 0.6;
   master.connect(comp); comp.connect(ctx.destination);
+  const sfx = ctx.createGain(), voice = ctx.createGain();     // game sounds and recorded announcer lines
+  sfx.gain.value = vol.sfx / 100; voice.gain.value = vol.voice / 100;
+  sfx.connect(master); voice.connect(master);
   const noise = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate), data = noise.getChannelData(0);
   for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-  audio = {ctx, master, noise};
+  audio = {ctx, master, sfx, voice, noise};
 }
 function setMuted(m) {
   muted = m;
@@ -333,7 +356,7 @@ function engine(r, hunter) {
   wob.connect(wobGain); wobGain.connect(a.frequency); wobGain.connect(b.frequency);
   filter.type = 'lowpass'; filter.Q.value = hunter ? 9 : 6;
   gain.gain.value = 0;
-  a.connect(filter); b.connect(filter); filter.connect(gain); gain.connect(pan); pan.connect(master);
+  a.connect(filter); b.connect(filter); filter.connect(gain); gain.connect(pan); pan.connect(audio.sfx);
   for (const o of [a, b, wob]) o.start(t);
   r.sound = {a, b, wob, filter, gain, pan};
 }
@@ -350,7 +373,7 @@ function tone(type, f0, f1, t, len, vol, pan = 0) {
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
   g.gain.exponentialRampToValueAtTime(0.0001, t + len);
   p.pan.value = pan;
-  o.connect(g); g.connect(p); p.connect(master);
+  o.connect(g); g.connect(p); p.connect(audio.sfx);
   o.start(t); o.stop(t + len + 0.05);
 }
 function boom(t, vol, p) {
@@ -360,7 +383,7 @@ function boom(t, vol, p) {
   f.frequency.setValueAtTime(5000, t); f.frequency.exponentialRampToValueAtTime(150, t + 1.2);
   g.gain.setValueAtTime(0.9 * vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.3);
   pn.pan.value = p;
-  src.connect(f); f.connect(g); g.connect(pn); pn.connect(master);
+  src.connect(f); f.connect(g); g.connect(pn); pn.connect(audio.sfx);
   src.start(t); src.stop(t + 1.4);
   tone('sine', 140, 32, t, 0.9, 0.9 * vol, p);
   tone('triangle', 1800, 90, t + 0.05, 0.9, 0.22 * vol, p);
@@ -402,7 +425,7 @@ function say(kind, now = false) {
   lastSaid = t;
   const u = new SpeechSynthesisUtterance(typeof kind === 'string' && LINES[kind] ? pick(LINES[kind]) : String(kind));
   if (voice) u.voice = voice;
-  u.rate = 1.05;
+  u.rate = 1.05; u.volume = vol.voice / 100;
   try { if (now) speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { /* the game goes on without it */ }
 }
 
@@ -536,11 +559,11 @@ function tidy(z) {
 }
 
 // ---- background music: the server's own file, looping while a race runs ----
-const music = {el: null, volume: 0.35};
+const music = {el: null};
 function playMusic(on) {
   const el = music.el;
   if (!el) return;
-  el.volume = muted ? 0 : music.volume;
+  el.volume = muted ? 0 : vol.music / 100;
   if (on && el.paused) el.play().catch(() => { /* the browser wants a click first: Ready gives it one */ });
   else if (!on && !el.paused) el.pause();
 }
@@ -790,6 +813,7 @@ addEventListener('blur', () => { for (const k in keys) keys[k] = false; sendCont
 $('go').onclick = () => { initAudio(); send({t: 'ready', on: !lobby.ready}); };
 $('mute').onclick = () => { initAudio(); setMuted(!muted); $('mute').blur(); };
 setMuted(muted);
+volumePanel();
 $('wallbtn').addEventListener('pointerdown', e => { e.preventDefault(); toggleWall(); });
 for (const b of document.querySelectorAll('#pads button')) b.addEventListener('contextmenu', e => e.preventDefault());
 function useTouch() {

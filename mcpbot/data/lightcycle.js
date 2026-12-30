@@ -423,6 +423,26 @@ function burst(b) {
 
 // ---- sound, made in the browser with Web Audio ----
 let audio = null, muted = false;
+// ---- volume: music, game sounds and the announcer, each with its own slider, kept between visits ----
+const vol = {music: 35, sfx: 100, voice: 100};
+try { Object.assign(vol, JSON.parse(localStorage.getItem('lc-volume') || '{}')); } catch (e) { /* the defaults */ }
+function setVolume(kind, value) {
+  vol[kind] = Math.max(0, Math.min(100, value));
+  try { localStorage.setItem('lc-volume', JSON.stringify(vol)); } catch (e) { /* not kept */ }
+  if (audio && audio[kind]) audio[kind].gain.setTargetAtTime(vol[kind] / 100, audio.ctx.currentTime, 0.05);
+}
+function volumePanel() {
+  for (const input of document.querySelectorAll('#volume input')) {
+    input.value = String(vol[input.name]);
+    input.oninput = () => setVolume(input.name, Number(input.value));
+  }
+  $('volbtn').onclick = () => {
+    const open = $('volume').hidden;
+    $('volume').hidden = !open; $('volbtn').setAttribute('aria-expanded', String(open));
+    if (!open) $('volbtn').blur();
+  };
+}
+
 try { muted = localStorage.getItem('lc-muted') === '1'; } catch (e) { /* sound stays on */ }
 const sounds = [];
 
@@ -433,9 +453,12 @@ function initAudio() {
   const ctx = new Ctx(), master = ctx.createGain(), comp = ctx.createDynamicsCompressor();
   master.gain.value = muted ? 0 : 0.6;
   master.connect(comp); comp.connect(ctx.destination);
+  const sfx = ctx.createGain(), voice = ctx.createGain();     // game sounds and recorded announcer lines
+  sfx.gain.value = vol.sfx / 100; voice.gain.value = vol.voice / 100;
+  sfx.connect(master); voice.connect(master);
   const noise = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate), data = noise.getChannelData(0);
   for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-  audio = {ctx, master, noise, clips: new Map()};
+  audio = {ctx, master, sfx, voice, noise, clips: new Map()};
   if (round) Object.values(round.riders).forEach(b => b.alive && engine(b));
 }
 // Browsers only start sound after a click or key press on the page.
@@ -460,7 +483,7 @@ function engine(b) {
   wob.connect(wobGain); wobGain.connect(a.frequency); wobGain.connect(o2.frequency);
   filter.type = 'lowpass'; filter.Q.value = 6;
   gain.gain.value = 0;
-  a.connect(filter); o2.connect(filter); filter.connect(gain); gain.connect(pan); pan.connect(master);
+  a.connect(filter); o2.connect(filter); filter.connect(gain); gain.connect(pan); pan.connect(audio.sfx);
   for (const o of [a, o2, wob]) o.start(t);
   b.sound = {a, o2, wob, filter, gain, pan};
 }
@@ -503,7 +526,7 @@ function tone(type, f0, f1, t, len, vol, pan = 0) {
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
   g.gain.exponentialRampToValueAtTime(0.0001, t + len);
   p.pan.value = pan;
-  o.connect(g); g.connect(p); p.connect(master);
+  o.connect(g); g.connect(p); p.connect(audio.sfx);
   o.start(t); o.stop(t + len + 0.05);
 }
 
@@ -519,7 +542,7 @@ function play(ev, t) {
   f.frequency.setValueAtTime(5000, t); f.frequency.exponentialRampToValueAtTime(150, t + 1.2);
   g.gain.setValueAtTime(0.9 * vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.3);
   pn.pan.value = p;
-  src.connect(f); f.connect(g); g.connect(pn); pn.connect(master);
+  src.connect(f); f.connect(g); g.connect(pn); pn.connect(audio.sfx);
   src.start(t); src.stop(t + 1.4);
   tone('sine', 140, 32, t, 0.9, 0.9 * vol, p);
   tone('triangle', 1800, 90, t + 0.05, 0.9, 0.22 * vol, p);
@@ -555,7 +578,7 @@ function announce(prefix, delay = 0, cut = false) {
   if (!window.speechSynthesis) return;
   const u = new SpeechSynthesisUtterance(lines[key]);
   if (voice) u.voice = voice;
-  u.rate = 1.05;
+  u.rate = 1.05; u.volume = vol.voice / 100;
   try {
     if (cut) speechSynthesis.cancel();
     setTimeout(() => speechSynthesis.speak(u), delay * 1000);
@@ -569,7 +592,7 @@ async function playClip(key, delay, cut) {
   // Lines queue up rather than talk over each other, except the countdown, which keeps time.
   const t = Math.max(ctx.currentTime + delay, cut ? 0 : voiceBusyUntil);
   src.buffer = buffer; g.gain.value = 1.4;
-  src.connect(g); g.connect(master); src.start(t);
+  src.connect(g); g.connect(audio.voice); src.start(t);
   voiceBusyUntil = t + buffer.duration + 0.1;
 }
 
@@ -823,6 +846,7 @@ $('voice').onchange = () => {
   $('voice').blur();
 };
 setMuted(muted);
+volumePanel();
 
 const STEER_KEYS = ['KeyW', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowRight'];
 addEventListener('keydown', e => {

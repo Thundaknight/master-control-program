@@ -19,8 +19,10 @@
     <p id="where"></p>
     <label id="voicebox" hidden><span class="vh">Backup voice</span><select id="voice"></select></label>
     <button class="chip" id="full" type="button" hidden>Full screen</button>
+    <button class="chip" id="volbtn" type="button" aria-expanded="false" aria-controls="volume">Volume</button>
     <button class="chip" id="mute" type="button" aria-pressed="false">Sound on</button>
   </header>
+  <div id="volume" hidden><label>Game sounds<input type="range" name="sfx" min="0" max="100" step="5"></label><label>Announcer<input type="range" name="voice" min="0" max="100" step="5"></label></div>
 
   <main id="menu" hidden>
     <h2 id="menutitle">Choose how to ride</h2>

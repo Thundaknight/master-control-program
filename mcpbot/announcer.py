@@ -55,8 +55,9 @@ GAP = " <long pause> <long pause> "
 DEFAULT_MODEL = "gemini-3.8-flash-tts"
 DEFAULT_VOICE = "Alnilam"
 DEFAULT_PER_DAY = 8
-# Gemini's free speech tier allows 3 requests a minute, so recordings are spaced out rather than sent together.
-PACE = 25
+# Gemini's free speech tier allows 3 requests a minute, but 25 s apart still ran into it, so recordings wait a full
+# minute between requests.
+PACE = 60
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 LABEL = "Light cycles voice"
 RATE = 24000                    # Gemini's speech is 24 kHz, 16-bit, mono

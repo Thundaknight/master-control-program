@@ -23,6 +23,9 @@ h1{font:600 20px Sora,sans-serif;margin:0 auto 0 0}
 #score{position:absolute;top:calc(56px + max(14px,env(safe-area-inset-top)));left:max(16px,env(safe-area-inset-left));font:600 15px Sora,sans-serif;text-shadow:0 1px 8px #000}
 #score b{display:block;font:700 34px/1.1 Sora,sans-serif}
 #score small{display:block;color:var(--sub);font:500 14px Manrope,sans-serif;white-space:pre-line}
+#volume{position:absolute;top:calc(64px + env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));z-index:5;pointer-events:auto;display:grid;gap:10px;padding:14px 16px;background:#050A12f0;border:1px solid #23415A;border-radius:10px;font:600 14px Manrope,sans-serif}
+#volume label{display:grid;gap:4px}
+#volume input{width:200px;accent-color:#4DE3FF}
 a.chip{display:inline-flex;align-items:center;text-decoration:none}
 #where{color:var(--glow)!important;font-weight:600;margin-bottom:6px!important}
 #people{list-style:none;margin:0 0 16px;padding:0;text-align:left;display:inline-block}
@@ -76,7 +79,8 @@ body:not(.touch) #hud .keys-touch,body.touch #hud .keys-desk{display:none}
 <canvas id="view" aria-label="The race course, seen from behind your bike"></canvas>
 <div id="hud">
   <div id="vignette"></div>
-  <div id="top"><h1>Light cycles: race</h1><a class="chip" id="menu" href="/lightcycle">Menu</a><button class="chip" id="full" type="button" hidden>Full screen</button><button class="chip" id="mute" type="button" aria-pressed="false">Sound on</button></div>
+  <div id="top"><h1>Light cycles: race</h1><a class="chip" id="menu" href="/lightcycle">Menu</a><button class="chip" id="full" type="button" hidden>Full screen</button><button class="chip" id="volbtn" type="button" aria-expanded="false" aria-controls="volume">Volume</button><button class="chip" id="mute" type="button" aria-pressed="false">Sound on</button></div>
+  <div id="volume" hidden><label>Music<input type="range" name="music" min="0" max="100" step="5"></label><label>Game sounds<input type="range" name="sfx" min="0" max="100" step="5"></label><label>Announcer<input type="range" name="voice" min="0" max="100" step="5"></label></div>
   <div id="score"><b id="dist">0 m</b><span id="kos">0 hunters knocked out</span><small id="others"></small></div>
   <div id="stats"><span class="bar" id="speed" aria-hidden="true"><i></i></span><small class="keys-desk">W speed · A/D steer<br>Space wall · M sound</small><small class="keys-touch">Hold ◀ ▶ to steer<br>Tap Wall for your light wall</small></div>
   <div id="wallhud">Light wall: <span id="wallstate">off</span> <small class="keys-desk">(Space)</small><span class="bar"><i></i></span></div>
