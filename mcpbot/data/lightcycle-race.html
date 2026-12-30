@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#02040A">
+<title>Light cycles: race</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Manrope:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--ink:#F2F6FA;--sub:#A9B7C6;--glow:#4DE3FF;--hunt:#FF3B4E}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:#02040A;color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+body{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+body.touch #hud{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#hud{position:fixed;inset:0;pointer-events:none}
+#top{position:absolute;top:0;left:0;right:0;display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 14px max(16px,env(safe-area-inset-left));background:linear-gradient(#02040Acc,transparent)}
+h1{font:600 20px Sora,sans-serif;margin:0 auto 0 0}
+.chip{pointer-events:auto;min-height:44px;padding:0 16px;border-radius:22px;border:1px solid #2B3A4A;background:#08101Acc;color:var(--ink);font:600 15px Manrope,sans-serif;cursor:pointer}
+.chip:focus-visible,#go:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#score{position:absolute;top:calc(56px + max(14px,env(safe-area-inset-top)));left:max(16px,env(safe-area-inset-left));font:600 15px Sora,sans-serif;text-shadow:0 1px 8px #000}
+#score b{display:block;font:700 34px/1.1 Sora,sans-serif}
+#score small{display:block;color:var(--sub);font:500 14px Manrope,sans-serif;white-space:pre-line}
+a.chip{display:inline-flex;align-items:center;text-decoration:none}
+#where{color:var(--glow)!important;font-weight:600;margin-bottom:6px!important}
+#people{list-style:none;margin:0 0 16px;padding:0;text-align:left;display:inline-block}
+#people li{display:flex;align-items:center;gap:8px;color:var(--ink)}
+#people i{width:12px;height:12px;border-radius:3px;background:#2B3A4A;flex:none}
+#stats{position:absolute;left:max(16px,env(safe-area-inset-left));bottom:max(16px,env(safe-area-inset-bottom));font:600 15px Sora,sans-serif;text-shadow:0 1px 8px #000}
+#stats small{display:block;font:500 14px Manrope,sans-serif;color:var(--sub)}
+.bar{display:block;width:200px;height:7px;margin:6px 0 8px;background:#ffffff18;border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--glow)}
+#wallhud{position:absolute;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));text-align:right;font:600 15px Sora,sans-serif;text-shadow:0 1px 8px #000}
+#wallhud small{color:var(--sub);font:500 13px Manrope,sans-serif}
+#wallhud .bar{margin-left:auto}
+#wallhud.on #wallstate{color:var(--glow)}
+#wallbtn{pointer-events:auto;position:absolute;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translateX(-50%);width:22%;min-height:64px;border:1px solid #4DE3FF66;background:#4DE3FF14;color:var(--ink);border-radius:12px;font:600 16px Sora,sans-serif;touch-action:none}
+#grab{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);text-align:center;font:600 14px Sora,sans-serif;color:var(--hunt);text-shadow:0 1px 8px #000}
+#grab .bar{width:min(320px,60vw);margin:6px auto 0}
+#grab .bar i{background:var(--hunt)}
+#vignette{position:absolute;inset:0;box-shadow:inset 0 0 160px 40px #FF203A;opacity:0}
+#count{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:700 clamp(48px,10vw,110px) Sora,sans-serif;text-shadow:0 0 30px #4DE3FF}
+#flash{position:absolute;left:0;right:0;top:30%;text-align:center;font:700 clamp(22px,4vw,40px) Sora,sans-serif;text-shadow:0 0 20px #000,0 0 30px #4DE3FF88}
+#card{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px}
+#card div{pointer-events:auto;max-width:480px;text-align:center;background:#050A12e6;border:1px solid #23415A;border-radius:10px;padding:26px 24px;box-shadow:0 0 40px #4DE3FF22}
+#card h2{font:700 clamp(26px,5vw,40px)/1.1 Sora,sans-serif;margin:0 0 10px}
+#card p{margin:0 0 16px;color:var(--sub)}
+#go{min-height:52px;padding:0 34px;border:0;border-radius:6px;background:var(--glow);color:#021016;font:700 18px Sora,sans-serif;cursor:pointer}
+#pads{position:absolute;left:0;right:0;bottom:0;height:45%;display:none}
+#pads button{pointer-events:auto;position:absolute;bottom:max(18px,env(safe-area-inset-bottom));width:36%;height:calc(100% - 36px);border:1px solid #ffffff22;background:#ffffff08;color:#ffffffaa;border-radius:12px;font:600 28px Sora,sans-serif;touch-action:none}
+#pads .l{left:max(12px,env(safe-area-inset-left))}#pads .r{right:max(12px,env(safe-area-inset-right))}
+#pads button:active{background:#4DE3FF26;border-color:#4DE3FF88}
+#pads #wallbtn{width:22%;height:auto;min-height:72px}
+#wallbtn.on{background:#4DE3FF55;border-color:var(--glow)}
+body.touch #pads{display:block}
+body.touch #grab{bottom:auto;top:150px}
+body.touch #wallhud{bottom:auto;top:calc(56px + max(14px,env(safe-area-inset-top)))}
+body.touch #stats{bottom:calc(45% + 8px)}
+body:not(.touch) #hud .keys-touch,body.touch #hud .keys-desk{display:none}
+@media (max-height:500px) and (orientation:landscape){
+  #top{padding-top:max(6px,env(safe-area-inset-top));padding-bottom:6px}
+  h1{font-size:16px}.chip{min-height:38px;padding:0 12px}
+  #score{top:50px}#score b{font-size:26px}
+  body.touch #wallhud{top:50px}
+  body.touch #grab{top:96px}
+  #pads{height:60%}body.touch #stats{bottom:calc(60% + 8px)}
+  #card div{padding:16px 18px}#card p{font-size:14px;margin-bottom:10px}
+}
+@media (max-width:600px){h1{font-size:17px}}
+@media (max-width:480px){h1{display:none}#top{justify-content:flex-end}}       /* room for both buttons on a phone */
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="The race course, seen from behind your bike"></canvas>
+<div id="hud">
+  <div id="vignette"></div>
+  <div id="top"><h1>Light cycles: race</h1><a class="chip" id="menu" href="/lightcycle">Menu</a><button class="chip" id="full" type="button" hidden>Full screen</button><button class="chip" id="mute" type="button" aria-pressed="false">Sound on</button></div>
+  <div id="score"><b id="dist">0 m</b><span id="kos">0 hunters knocked out</span><small id="others"></small></div>
+  <div id="stats"><span class="bar" id="speed" aria-hidden="true"><i></i></span><small class="keys-desk">W speed · A/D steer<br>Space wall · M sound</small><small class="keys-touch">Hold ◀ ▶ to steer<br>Tap Wall for your light wall</small></div>
+  <div id="wallhud">Light wall: <span id="wallstate">off</span> <small class="keys-desk">(Space)</small><span class="bar"><i></i></span></div>
+  <div id="grab" hidden>Capture<span class="bar"><i></i></span></div>
+  <div id="count" aria-live="polite"></div>
+  <div id="flash" aria-live="polite"></div>
+  <div id="pads"><button class="l" type="button" aria-label="Steer left">◀</button><button class="r" type="button" aria-label="Steer right">▶</button><button id="wallbtn" type="button">Wall</button></div>
+  <div id="card"><div><h2 id="title">Race mode</h2><p id="where"></p><p id="msg"></p><div id="peoplebox" hidden><ul id="people"></ul></div><button id="go" type="button" hidden>Ready</button></div></div>
+</div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+<script type="module" src="/lightcycle/race.js"></script>
+</body>
+</html>

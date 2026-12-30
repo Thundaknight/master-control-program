@@ -806,7 +806,10 @@ $('bots').onchange = function () { send({t: 'bots', n: Number(this.value)}); };
 $('second').onchange = function () { send({t: 'second', on: this.checked}); };
 $('mute').onclick = () => { initAudio(); setMuted(!muted); $('mute').blur(); };
 for (const b of document.querySelectorAll('#modes button')) {
-  b.onclick = () => { initAudio(); wantChallenge = !!b.dataset.challenge; send({t: 'mode', m: b.dataset.mode}); };
+  b.onclick = () => {
+    if (b.dataset.href) { location.href = b.dataset.href + location.search; return; }   // race mode has its own page
+    initAudio(); wantChallenge = !!b.dataset.challenge; send({t: 'mode', m: b.dataset.mode});
+  };
 }
 $('back').onclick = () => send({t: 'mode', m: 'menu'});
 $('dare').onsubmit = e => {
