@@ -55,6 +55,8 @@ GAP = " <long pause> <long pause> "
 DEFAULT_MODEL = "gemini-3.8-flash-tts"
 DEFAULT_VOICE = "Alnilam"
 DEFAULT_PER_DAY = 8
+# Gemini's free speech tier allows 3 requests a minute, so recordings are spaced out rather than sent together.
+PACE = 25
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 LABEL = "Light cycles voice"
 RATE = 24000                    # Gemini's speech is 24 kHz, 16-bit, mono
@@ -163,6 +165,10 @@ def pcm_of(audio: bytes) -> tuple[bytes, int]:
     return audio, RATE
 
 
+class Busy(Exception):
+    """Gemini said too many requests: stop for now and try again later."""
+
+
 # ---- Gemini ---------------------------------------------------------------------------------------
 async def record(http: aiohttp.ClientSession, lines: list[str]) -> Optional[bytes]:
     """One speech request for `lines`. The audio, or None. The key goes in a header and is never logged."""
@@ -179,6 +185,8 @@ async def record(http: aiohttp.ClientSession, lines: list[str]) -> Optional[byte
             if resp.status != 200:
                 log.warning("Announcer: Gemini answered HTTP %s: %s", resp.status, (await resp.text())[:300])
                 await aiusage.record(LABEL, model(), ok=False)
+                if resp.status == 429:
+                    raise Busy()
                 return None
             data = await resp.json()
         await aiusage.record(LABEL, model(), data)
@@ -230,16 +238,24 @@ class Clips:
         (self.path / "manifest.json").write_text(json.dumps(self.manifest, indent=1, sort_keys=True))
         (self.path / "usage.json").write_text(json.dumps(self.used))
 
-    async def make_missing(self, http: aiohttp.ClientSession, today: Optional[date] = None, recorder=record) -> int:
-        """Record missing batches while today's allowance lasts. Returns how many lines got clips."""
+    async def make_missing(self, http: aiohttp.ClientSession, today: Optional[date] = None, recorder=record,
+                           pause: float = PACE) -> int:
+        """Record missing batches while today's allowance lasts, `pause` seconds apart. Returns how many lines got
+        clips."""
         today = today or datetime.now(ZONE).date()
         made = 0
-        for name, lines in self.missing():
+        for n, (name, lines) in enumerate(self.missing()):
             if not self.left_today(today):
                 break
+            if n:
+                await asyncio.sleep(pause)
             self.used["count"] = int(self.used.get("count", 0)) + 1
             self._save()                                    # count the request even if the bot stops mid-way
-            audio = await recorder(http, [t for _, t in lines])
+            try:
+                audio = await recorder(http, [t for _, t in lines])
+            except Busy:
+                log.warning("Announcer: Gemini's rate limit was hit; trying again in an hour")
+                break
             clips = None
             if audio:
                 try:

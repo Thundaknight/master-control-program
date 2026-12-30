@@ -66,22 +66,22 @@ def fake_recorder(calls, good=True):
 def test_makes_clips_within_the_daily_cap_and_keeps_them(tmp_path, monkeypatch):
     monkeypatch.setenv("LIGHTCYCLE_TTS_PER_DAY", "3")
     clips, calls = an.Clips(tmp_path), []
-    made = run(clips.make_missing(None, date(2026, 12, 27), fake_recorder(calls)))
+    made = run(clips.make_missing(None, date(2026, 12, 27), fake_recorder(calls), pause=0))
     assert len(calls) == 3 and made == sum(len(b) for _, b in an.batches()[:3])
-    assert run(clips.make_missing(None, date(2026, 12, 27), fake_recorder(calls))) == 0 and len(calls) == 3
+    assert run(clips.make_missing(None, date(2026, 12, 27), fake_recorder(calls), pause=0)) == 0 and len(calls) == 3
     assert clips.file("count.0").is_file() and clips.file("win.white.0") is None
     again = an.Clips(tmp_path)                                    # after a restart
     assert again.ready() == clips.ready() and again.left_today(date(2026, 12, 27)) == 0
-    run(again.make_missing(None, date(2026, 12, 28), fake_recorder(calls)))
+    run(again.make_missing(None, date(2026, 12, 28), fake_recorder(calls), pause=0))
     assert len(calls) == 6
-    run(again.make_missing(None, date(2026, 12, 29), fake_recorder(calls)))
+    run(again.make_missing(None, date(2026, 12, 29), fake_recorder(calls), pause=0))
     assert len(calls) == 8 and not again.missing() and len(again.ready()) == len(an.all_lines())
 
 
 def test_a_bad_recording_still_counts_and_is_tried_again(tmp_path, monkeypatch):
     monkeypatch.setenv("LIGHTCYCLE_TTS_PER_DAY", "2")
     clips, calls = an.Clips(tmp_path), []
-    assert run(clips.make_missing(None, date(2026, 12, 27), fake_recorder(calls, good=False))) == 0
+    assert run(clips.make_missing(None, date(2026, 12, 27), fake_recorder(calls, good=False), pause=0)) == 0
     assert len(calls) == 2 and clips.left_today(date(2026, 12, 27)) == 0
     assert json.loads((tmp_path / "usage.json").read_text())["count"] == 2
     assert len(clips.missing()) == 8
@@ -89,7 +89,7 @@ def test_a_bad_recording_still_counts_and_is_tried_again(tmp_path, monkeypatch):
 
 def test_a_new_voice_makes_the_clips_again(tmp_path, monkeypatch):
     clips = an.Clips(tmp_path)
-    run(clips.make_missing(None, date(2026, 12, 27), fake_recorder([])))
+    run(clips.make_missing(None, date(2026, 12, 27), fake_recorder([]), pause=0))
     assert not clips.missing()
     monkeypatch.setenv("LIGHTCYCLE_VOICE", "Fenrir")
     assert clips.ready() == [] and len(clips.missing()) == 8 and clips.file("count.0") is None
@@ -141,7 +141,9 @@ def test_the_request_reads_only_the_lines_and_keeps_the_key_in_a_header(monkeypa
     assert part["text"] == "Three!" + an.GAP + "Two!" and part["speech_metadata"]["style"] == an.DEFAULT_STYLE
     assert body["generationConfig"]["speechConfig"]["voiceConfig"]["voice"] == "Alnilam"
     assert headers["x-goog-api-key"] == "k" * 20 and "k" * 20 not in url
-    assert run(an.record(FakeHttp(FakeResponse(429, {"error": "busy"})), ["Three!"])) is None
+    with pytest.raises(an.Busy):
+        run(an.record(FakeHttp(FakeResponse(429, {"error": "busy"})), ["Three!"]))
+    assert run(an.record(FakeHttp(FakeResponse(400, {"error": "bad voice"})), ["Three!"])) is None
 
 
 def test_a_chosen_voice_and_style_go_in_the_request_and_remake_the_clips(monkeypatch):
@@ -157,3 +159,20 @@ def test_a_chosen_voice_and_style_go_in_the_request_and_remake_the_clips(monkeyp
     body = http.calls[0][1]
     assert body["contents"][0]["parts"][0]["speech_metadata"]["style"].startswith("High-energy, booming")
     assert body["generationConfig"]["speechConfig"]["voiceConfig"]["voice"] == "Mako"
+
+
+def test_recordings_are_spaced_out_and_a_rate_limit_stops_the_run(tmp_path, monkeypatch):
+    waits, calls = [], []
+    async def fake_sleep(seconds):
+        waits.append(seconds)
+    monkeypatch.setattr(an.asyncio, "sleep", fake_sleep)
+    clips = an.Clips(tmp_path)
+    run(clips.make_missing(None, date(2026, 12, 27), fake_recorder(calls)))
+    assert len(calls) == 8 and waits == [an.PACE] * 7          # under Gemini's 3 requests a minute
+
+    async def busy(http, lines):
+        calls.append(lines)
+        raise an.Busy()
+    fresh = an.Clips(tmp_path / "b")
+    assert run(fresh.make_missing(None, date(2026, 12, 27), busy, pause=0)) == 0
+    assert len(calls) == 9 and len(fresh.missing()) == 8      # one try, then it waits for the next hour
