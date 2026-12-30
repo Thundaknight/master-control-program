@@ -8,6 +8,10 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-30, light cycles race music:** race mode can play background music that loops while a race runs. Put an
+  MP3 at `music/race.mp3` in the folder that holds the database (with Docker, `DATA_DIR/music/race.mp3`). With no
+  file, races have no music. The song isn't part of the bot, so use one you have the rights to play. Sound off (M)
+  mutes it too.
 - **2026-12-30, light cycles race mode:** a new **Race** choice on the light cycles menu opens
   `WEB_BASE_URL/lightcycle/race`. Everyone in the same voice channel (up to 8) rides one endless course of ramps,
   jumps, tunnels, raised decks and dips, while red hunter bikes jump in over the course walls and try to capture them.
@@ -1018,6 +1022,8 @@ send steering and throttle.
   course walls bounce you off, bright blue ones knock you out, and blue ones get more common the further you go. The
   race ends when every rider is out, ranked by distance. Riders pass through each other. Outside a voice channel it's
   a private race.
+- **Race music:** an MP3 at `music/race.mp3` beside the database (`DATA_DIR/music/race.mp3` with Docker) loops while
+  a race runs. Without one there's no music.
 - **Leaving voice** mid-round gives `LIGHTCYCLE_GRACE_SECONDS` (15) to come back, then the bike is out.
 - **Watching:** members can watch a voice channel's round from the menu if they can see the channel in Discord.
 - **Controls** (taught by the tutorial): hold W (or up) to speed up, A and D (or left and right) to steer; letting go
