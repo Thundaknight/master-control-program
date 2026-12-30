@@ -8,6 +8,15 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2026-12-30, light cycles rejoining a race and the arena city:** coming back to the race page during your race
+  (after a reload or a trip to the menu) now asks whether to **Continue** or **Leave this race**, and the track shows as
+  it should (it used to come back empty). While you're away your bike rides on straight; a race of your own pauses
+  until you're back. Leaving puts you out of the race so you can start a new one when it ends. The arena game now has a
+  city of tower outlines all around it and a skyline beyond.
+- **2026-12-30, light cycles volume and announcer pacing:** a **Volume** button on both game pages opens sliders for
+  game sounds (engines, crashes, beeps) and the announcer, plus music on the race page. Each browser keeps its own
+  settings. **Sound on/off** (M) still mutes everything. The announcer's Gemini recordings are now made a minute
+  apart (they were 25 seconds), because Gemini's per-minute limit was still being hit.
 - **2026-12-30, light cycles after an update:** the game's pages now link their script and style with a version
   number, so a browser or Cloudflare can't keep using an old script after the bot is updated. Before this, the menu's
   new **Race** button could do nothing until a hard refresh (Ctrl+F5).
@@ -1037,7 +1046,7 @@ send steering and throttle.
   during a round, and the phone buzzes when your bike crashes, where the phone supports it.
 - **Announcer:** counts down, calls the start, every crash (by bike colour, never a member's name) and the winner. With
   `GEMINI_API_KEY` set, the bot records the lines with Gemini's text-to-speech in the background, a whole colour's
-  lines per request, at most `LIGHTCYCLE_TTS_PER_DAY` (8) requests a day. All the lines take 8 requests, sent 25 seconds apart to stay under Gemini's free limit of 3 a minute. The clips are
+  lines per request, at most `LIGHTCYCLE_TTS_PER_DAY` (8) requests a day. All the lines take 8 requests, sent a minute apart to stay under Gemini's free limit of 3 a minute. The clips are
   kept in `announcer/` beside the database and made only once; changing `LIGHTCYCLE_VOICE`, `LIGHTCYCLE_TTS_STYLE` or
   `LIGHTCYCLE_TTS_MODEL` makes them again. A recording that doesn't cut cleanly into its lines is tried again the next day. Until a line has a
   clip, the browser's own voice reads it (a **Backup voice** list picks which). To hear Gemini's voices before

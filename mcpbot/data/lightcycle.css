@@ -97,3 +97,8 @@ body.touch.riding #pads{display:block}
   #pads{height:55%}
   body.touch #stats{bottom:calc(55% + 8px)}
 }
+
+/* the volume sliders, under the header */
+#volume{position:absolute;top:calc(64px + env(safe-area-inset-top));right:max(16px,env(safe-area-inset-right));z-index:5;pointer-events:auto;display:grid;gap:10px;padding:14px 16px;background:#050A12f0;border:1px solid #23415A;border-radius:10px;font:600 14px var(--bfont)}
+#volume label{display:grid;gap:4px}
+#volume input{width:200px;accent-color:#4DE3FF}

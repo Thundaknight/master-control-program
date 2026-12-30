@@ -302,6 +302,26 @@ function trail(color) {
 
 // ---- sound, made in the browser ----
 let audio = null, muted = false;
+// ---- volume: music, game sounds and the announcer, each with its own slider, kept between visits ----
+const vol = {music: 35, sfx: 100, voice: 100};
+try { Object.assign(vol, JSON.parse(localStorage.getItem('lc-volume') || '{}')); } catch (e) { /* the defaults */ }
+function setVolume(kind, value) {
+  vol[kind] = Math.max(0, Math.min(100, value));
+  try { localStorage.setItem('lc-volume', JSON.stringify(vol)); } catch (e) { /* not kept */ }
+  if (audio && audio[kind]) audio[kind].gain.setTargetAtTime(vol[kind] / 100, audio.ctx.currentTime, 0.05);
+}
+function volumePanel() {
+  for (const input of document.querySelectorAll('#volume input')) {
+    input.value = String(vol[input.name]);
+    input.oninput = () => setVolume(input.name, Number(input.value));
+  }
+  $('volbtn').onclick = () => {
+    const open = $('volume').hidden;
+    $('volume').hidden = !open; $('volbtn').setAttribute('aria-expanded', String(open));
+    if (!open) $('volbtn').blur();
+  };
+}
+
 try { muted = localStorage.getItem('lc-muted') === '1'; } catch (e) { /* sound stays on */ }
 const sounds = [];
 function initAudio() {
@@ -311,9 +331,12 @@ function initAudio() {
   const ctx = new Ctx(), master = ctx.createGain(), comp = ctx.createDynamicsCompressor();
   master.gain.value = muted ? 0 : 0.6;
   master.connect(comp); comp.connect(ctx.destination);
+  const sfx = ctx.createGain(), voice = ctx.createGain();     // game sounds and recorded announcer lines
+  sfx.gain.value = vol.sfx / 100; voice.gain.value = vol.voice / 100;
+  sfx.connect(master); voice.connect(master);
   const noise = ctx.createBuffer(1, ctx.sampleRate * 1.5, ctx.sampleRate), data = noise.getChannelData(0);
   for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-  audio = {ctx, master, noise};
+  audio = {ctx, master, sfx, voice, noise};
 }
 function setMuted(m) {
   muted = m;
@@ -333,7 +356,7 @@ function engine(r, hunter) {
   wob.connect(wobGain); wobGain.connect(a.frequency); wobGain.connect(b.frequency);
   filter.type = 'lowpass'; filter.Q.value = hunter ? 9 : 6;
   gain.gain.value = 0;
-  a.connect(filter); b.connect(filter); filter.connect(gain); gain.connect(pan); pan.connect(master);
+  a.connect(filter); b.connect(filter); filter.connect(gain); gain.connect(pan); pan.connect(audio.sfx);
   for (const o of [a, b, wob]) o.start(t);
   r.sound = {a, b, wob, filter, gain, pan};
 }
@@ -350,7 +373,7 @@ function tone(type, f0, f1, t, len, vol, pan = 0) {
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
   g.gain.exponentialRampToValueAtTime(0.0001, t + len);
   p.pan.value = pan;
-  o.connect(g); g.connect(p); p.connect(master);
+  o.connect(g); g.connect(p); p.connect(audio.sfx);
   o.start(t); o.stop(t + len + 0.05);
 }
 function boom(t, vol, p) {
@@ -360,7 +383,7 @@ function boom(t, vol, p) {
   f.frequency.setValueAtTime(5000, t); f.frequency.exponentialRampToValueAtTime(150, t + 1.2);
   g.gain.setValueAtTime(0.9 * vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.3);
   pn.pan.value = p;
-  src.connect(f); f.connect(g); g.connect(pn); pn.connect(master);
+  src.connect(f); f.connect(g); g.connect(pn); pn.connect(audio.sfx);
   src.start(t); src.stop(t + 1.4);
   tone('sine', 140, 32, t, 0.9, 0.9 * vol, p);
   tone('triangle', 1800, 90, t + 0.05, 0.9, 0.22 * vol, p);
@@ -402,7 +425,7 @@ function say(kind, now = false) {
   lastSaid = t;
   const u = new SpeechSynthesisUtterance(typeof kind === 'string' && LINES[kind] ? pick(LINES[kind]) : String(kind));
   if (voice) u.voice = voice;
-  u.rate = 1.05;
+  u.rate = 1.05; u.volume = vol.voice / 100;
   try { if (now) speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { /* the game goes on without it */ }
 }
 
@@ -486,6 +509,8 @@ function setPose(b, s) { b.x = s[1]; b.y = s[2]; b.z = s[3]; b.h = s[4]; b.speed
 
 function startRace(m, now) {
   clearRace();
+  for (const p of pieces) dropPiece(p);          // the road the camera drifted along before a race
+  pieces = [];
   ended = null;
   race = {riders: new Map(), hunters: new Map(), ramps: [], snaps: [], events: [], offset: m.c - now, late: 0,
           delay: DELAY, counted: Math.ceil(-m.c) + 1, started: m.c >= 0, clock: m.c};
@@ -500,6 +525,9 @@ function startRace(m, now) {
   }
   for (const h of m.hunters) addHunter(h, h.s);
   race.snaps.push(snap(m.c, m.riders.filter(r => r.alive).map(r => r.s), m.hunters.map(h => h.s)));
+  // Back on the page partway through your own race (after a reload or the menu): ask before carrying on.
+  const own = lobby && race.riders.get(lobby.me);
+  race.ask = !!(own && own.alive && m.c > 1);
   view.pos = null;
   stayAwake(true);
   if (document.activeElement) document.activeElement.blur();
@@ -536,11 +564,11 @@ function tidy(z) {
 }
 
 // ---- background music: the server's own file, looping while a race runs ----
-const music = {el: null, volume: 0.35};
+const music = {el: null};
 function playMusic(on) {
   const el = music.el;
   if (!el) return;
-  el.volume = muted ? 0 : music.volume;
+  el.volume = muted ? 0 : vol.music / 100;
   if (on && el.paused) el.play().catch(() => { /* the browser wants a click first: Ready gives it one */ });
   else if (!on && !el.paused) el.pause();
 }
@@ -611,11 +639,11 @@ function apply(m) {
     if (m.id === me) {
       sounds.push({kind: m.cause === 'crash' ? 'ko' : 'caught', x: b.x, z: b.z});
       buzz([60, 40, 200]);
-      say(pick(LINES[m.cause === 'crash' ? 'crash' : 'caught']) + ` ${m.dist} meters.`, true);
-      flash(m.cause === 'crash' ? 'Derezzed on a blue wall' : 'Captured');
+      if (m.cause !== 'left') say(pick(LINES[m.cause === 'crash' ? 'crash' : 'caught']) + ` ${m.dist} meters.`, true);
+      flash(m.cause === 'crash' ? 'Derezzed on a blue wall' : m.cause === 'left' ? 'You left the race' : 'Captured');
     } else {
       sounds.push({kind: 'ko', x: m.at[0], z: m.at[2]});
-      flash(`${b.name} is ${m.cause === 'crash' ? 'derezzed' : 'captured'}`);
+      flash(`${b.name} ${m.cause === 'crash' ? 'is derezzed' : m.cause === 'left' ? 'left the race' : 'is captured'}`);
     }
   } else if (m.t === 'end') {
     ended = m; stayAwake(false);
@@ -738,7 +766,14 @@ function updateAudio() {
 const text = (el, s) => { if (el.textContent !== s) el.textContent = s; };
 function show() {
   const riding = !!(lobby && lobby.riding && race && !race.done);
-  $('card').hidden = riding;
+  $('card').hidden = riding && !race.ask;
+  $('resume').hidden = !(riding && race.ask);
+  if (riding && race.ask) {
+    text($('title'), 'You\'re still racing');
+    text($('msg'), `Your bike rode on while you were away: it's at ${mine() ? mine().dist : 0} m. Carry on from there, or leave this race and start a new one once it ends.`);
+    $('go').hidden = true; $('peoplebox').hidden = true;
+    return;
+  }
   if (!lobby) {
     text($('title'), 'Race mode');
     text($('msg'), fails > 4 ? 'Can\'t reach the bot. Reload the page to log in again.' : fails ? 'Reconnecting…' : 'Connecting…');
@@ -788,8 +823,11 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { keys[e.code] = false; sendControls(); });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; sendControls(); });
 $('go').onclick = () => { initAudio(); send({t: 'ready', on: !lobby.ready}); };
+$('carry').onclick = () => { initAudio(); if (race) race.ask = false; view.pos = null; show(); };
+$('quit').onclick = () => { initAudio(); send({t: 'forfeit'}); if (race) race.ask = false; show(); };
 $('mute').onclick = () => { initAudio(); setMuted(!muted); $('mute').blur(); };
 setMuted(muted);
+volumePanel();
 $('wallbtn').addEventListener('pointerdown', e => { e.preventDefault(); toggleWall(); });
 for (const b of document.querySelectorAll('#pads button')) b.addEventListener('contextmenu', e => e.preventDefault());
 function useTouch() {

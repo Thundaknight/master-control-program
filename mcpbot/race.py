@@ -241,6 +241,7 @@ class Race:
         self.spawn_in = 4.0
         self.next_id = 1
         self.buckets: dict[int, list] = {}
+        self.pending: list[dict] = []   # riders who left between steps, told with the next update
         order = list(range(len(riders)))
         self.rng.shuffle(order)
         for rider, u in zip(riders, (lanes(len(riders))[i] for i in order)):
@@ -259,6 +260,11 @@ class Race:
 
     def remove(self, rider: Racer, cause: str) -> None:
         rider.alive, rider.cause, rider.wall_on, rider.last = False, cause, False, None
+
+    def leave(self, rider: Racer) -> None:
+        """A rider who chose to stop: out at once, so they can start again once the race ends."""
+        if rider.alive:
+            self.pending.append(self._out(rider, "left"))
 
     def toggle_wall(self, rider: Racer) -> None:
         if not rider.alive or self.clock < 0:
@@ -545,10 +551,8 @@ class Race:
         return out
 
     def snapshot(self) -> dict:
-        """The whole race, for its start and for someone who opens the page during it."""
-        for r in self.riders:
-            r.sent = len(r.pieces)
-        self.course.sent = len(self.course.pieces)
+        """The whole race, for its start and for someone who opens the page during it. It changes nothing, so the
+        others' updates carry on from where they were."""
         return {"t": "round", "race": True, "c": round(self.clock, 3), "course": [p.public() for p in self.course.pieces],
                 "riders": [{**r.public(), "s": r.state(), "w": [[round(v, 2) for v in p] for p in r.pieces]}
                            for r in self.riders],
@@ -576,12 +580,17 @@ class RaceArena(Arena):
             r = self.round.rider(seat_id)
             r.steer, r.gas = float(max(-1, min(1, steer))), gas
 
+    def forfeit(self, seat_id: str) -> None:
+        if self.rides(seat_id):
+            self.round.leave(self.round.rider(seat_id))
+
     def toggle_wall(self, seat_id: str) -> None:
         if self.rides(seat_id):
             self.round.toggle_wall(self.round.rider(seat_id))
 
     def _start_round(self, ready: list[Seat], bots: int) -> None:
         self.round = Race([Racer(id=s.id, name=s.name, color=s.color) for s in ready], rng=self.rng)
+        self.round.course.sent = len(self.round.course.pieces)      # the first snapshot carries them
 
     def snapshot(self) -> dict:
         return self.round.snapshot()
@@ -590,8 +599,8 @@ class RaceArena(Arena):
         return self.round.state()
 
     def _ride(self, now: float) -> list[dict]:
-        events = []
         rnd = self.round
+        events, rnd.pending = rnd.pending, []
         if now - self.next_tick > 0.25:
             self.next_tick = now
         while not rnd.over and now >= self.next_tick:
