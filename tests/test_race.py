@@ -187,7 +187,9 @@ def test_the_race_page_logs_in_and_returns_to_the_race(monkeypatch):
         resp = await client.get("/lightcycle/race", allow_redirects=False)
         assert resp.headers["Location"] == "/login?next=lightcycle-race"
         assert wl.LOGIN_TARGETS["lightcycle-race"] == "/lightcycle/race"
-        js = await client.get("/lightcycle/race.js")
+        assert wl.stamped(wl.FILES / "lightcycle-race.html").count("/lightcycle/race.js?v=") == 1
+        assert "/lightcycle/app.js?v=" in wl.stamped(wl.FILES / "lightcycle.html")
+        js = await client.get("/lightcycle/race.js?v=1")
         assert js.status == 200 and "race" in await js.text()
         await client.close()
         await bot.db.close()
