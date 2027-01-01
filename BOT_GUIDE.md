@@ -8,6 +8,10 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2027-01-01, Disc Check hint order:** hint 1 is now the film's studio, hint 2 a supporting actor, hint 3 the main
+  actor, and hint 4 is still the title with letters blanked. The supporting actor is the third-billed name, or the
+  second when only two are on file. Runtime, age rating and the film's series are no longer given as hints; the series
+  name often gave the title away. Hint times and guess multipliers are unchanged. No schema change.
 - **2026-12-29, what each player guessed:** on Stats > Games, click a player under **Guesses per member** to see their
   guesses. Each round shows the answer, then everything they guessed in the order they made it, with the right one
   marked. The game chips and date range still apply, and a member's profile has a **Guesses** button. It covers
@@ -883,8 +887,8 @@ the game channel otherwise. Every number below is a setting on its page under **
   member who gets it is locked in with their guess count. A guess counts when it's close to the title, the
   original title or an alternate title (no typos under 5 letters, then one per 6 letters; "Ten" is "10" and "II" is "2";
   numbers must match, so "Toy Story 3" or "Toy Story" never wins a "Toy Story 2" round) and no other film in the library is
-  closer. The post shows the film's year and genre. Four hints follow: runtime and rating, a main actor,
-  studio or series, and the title with letters blanked. **Hint timing** spreads them over the round (2, 4, 6
+  closer. The post shows the film's year and genre. Four hints follow: the studio, a supporting
+  actor, the main actor, and the title with letters blanked. **Hint timing** spreads them over the round (2, 4, 6
   and 10 hours of a 12-hour round, scaled for other lengths) or uses your own **Hint times**. Each guess adds 1
   to the member's score, or the **Guess multipliers** once hints are out (2, 3, 4 and 8 by default), and the
   lowest score wins. **Hints in each round**, under the preview, lists what each hint shows and when. At the close MCP pays everyone who identified it by place (Cipher Shards times the rank

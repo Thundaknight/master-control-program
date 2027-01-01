@@ -113,16 +113,21 @@ def test_closer_film_in_library_wins():
 
 def test_hints():
     f = film(1, "10 Things I Hate About You", 1999, genres=["Comedy", "Romance", "Drama", "Teen"], runtime=97,
-             certification="PG-13", studio="Touchstone", cast=["Heath Ledger", "Julia Stiles"])
-    assert dc.hint_text(f, 1) == "97 min · PG-13"
-    assert dc.hint_text(f, 2) == "Starring Heath Ledger"
-    assert dc.hint_text(f, 3) == "Studio: Touchstone"
+             certification="PG-13", studio="Touchstone",
+             cast=["Heath Ledger", "Julia Stiles", "Joseph Gordon-Levitt", "Larisa Oleynik"])
+    assert dc.hint_text(f, 1) == "Studio: Touchstone"
+    assert dc.hint_text(f, 2) == "Supporting actor: Joseph Gordon-Levitt"
+    assert dc.hint_text(f, 3) == "Starring Heath Ledger"
     assert dc.hint_text(f, 4) == "`1_ T_____ I H___ A____ Y__`"
     assert dc.year_text(f) == "1999" and dc.genres_text(f) == "Comedy, Romance, Drama"
     f.collection = "Teen Classics Collection"
-    assert dc.hint_text(f, 3) == "Part of Teen Classics Collection"
+    assert dc.hint_text(f, 1) == "Studio: Touchstone"          # the series would give the title away
+    f.cast = ["Heath Ledger", "Julia Stiles"]
+    assert dc.hint_text(f, 2) == "Supporting actor: Julia Stiles"
+    f.cast = ["Heath Ledger"]
+    assert dc.hint_text(f, 2) == "No supporting actor on file" and dc.hint_text(f, 3) == "Starring Heath Ledger"
     bare = film(2, "Mystery", None)
-    assert "No runtime" in dc.hint_text(bare, 1) and dc.hint_text(bare, 2) == "No cast on file"
+    assert dc.hint_text(bare, 1) == "No studio on file" and dc.hint_text(bare, 3) == "No cast on file"
     assert dc.year_text(bare) == "Unknown" and dc.genres_text(None) == "Unknown"
     assert dc.title_pattern("Spider-Man: No Way Home") == "S_____-___: N_ W__ H___"
 
@@ -302,7 +307,7 @@ def test_round_runs_in_its_own_channel_and_pays_by_fewest_guesses(tmp_path):
 
         await game_cog.tick(guild, now=start + timedelta(hours=2, minutes=1))
         assert (await db.get_disk_round(row["id"]))["hints_revealed"] == 1
-        assert any(isinstance(s, str) and s.startswith("💡 **Hint 1**") and "103 min · PG-13" in s
+        assert any(isinstance(s, str) and s.startswith("💡 **Hint 1**") and "Studio: " in s
                    for s in made[0].sent)
         await game_cog.tick(guild, now=start + timedelta(hours=10, minutes=1))
         assert (await db.get_disk_round(row["id"]))["hints_revealed"] == 4

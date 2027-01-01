@@ -31,7 +31,7 @@ DAY_FULL = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", 
 DEFAULT_SLOTS = "4@19:00"               # Fridays at 7 PM Pacific
 DEFAULT_HOURS = 12
 HINT_SHARES = (2, 4, 6, 10)            # hours into a 12-hour round, like Decrypt; scaled to the round's length
-HINT_NAMES = ("runtime and rating", "a main actor", "studio or series", "the title with letters blanked")
+HINT_NAMES = ("the studio", "a supporting actor", "the main actor", "the title with letters blanked")
 HINT_MODES = ("spread", "fixed")       # spread over the round, or the admin's own times
 DEFAULT_HINT_TIMES = "120,240,360,600"  # minutes after the start, for the "fixed" mode
 DEFAULT_WEIGHTS = "2,3,4,8"            # what one guess counts as once hint 1, 2, 3, 4 is out
@@ -323,23 +323,20 @@ def title_pattern(title: str) -> str:
 def hint_text(film: Film, n: int) -> str:
     """Hint n (1 to 4). The year and genres are on the round post itself."""
     if n == 1:
-        parts = [f"{film.runtime} min" if film.runtime else None, film.certification]
-        return " · ".join(p for p in parts if p) or "No runtime or rating on file"
+        # Never the series: its name usually gives the title away, and this is the first hint.
+        return f"Studio: {film.studio}" if film.studio else "No studio on file"
     if n == 2:
-        return f"Starring {film.cast[0]}" if film.cast else "No cast on file"
+        # Third-billed when there is one: the second name is often a co-lead.
+        return f"Supporting actor: {film.cast[1:3][-1]}" if len(film.cast) > 1 else "No supporting actor on file"
     if n == 3:
-        if film.collection:
-            return f"Part of {film.collection}"
-        if film.studio:
-            return f"Studio: {film.studio}"
-        return "No studio on file"
+        return f"Starring {film.cast[0]}" if film.cast else "No cast on file"
     return f"`{title_pattern(film.title)}`"
 
 
 def hint_rows(hours: int, mode: str, times: Optional[str], weights: Sequence[int]) -> list[tuple[str, str, str, int]]:
     """The admin page's hint list: (hint, when, what it shows, what a guess counts as from then on)."""
-    details = ("Runtime and age rating", "A main actor (the top-billed one)",
-               "The film's series if it's in one, otherwise its studio", "The title with all but first letters blanked")
+    details = ("The film's studio", "A supporting actor (third-billed, or second if that's all there is)",
+               "The main actor (top-billed)", "The title with all but first letters blanked")
     rows = [("On the post", "At the start", "Release year and genre", 1)]
     planned = parse_hint_times(times) if mode == "fixed" else hint_minutes(hours)
     posts = len(hint_plan(hours, mode, times))
