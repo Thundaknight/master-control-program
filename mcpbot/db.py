@@ -20,7 +20,7 @@ from . import auditlog, forget
 from .events import join_tags, parse_tags
 from .grid import ZONE
 
-SCHEMA_VERSION = 51
+SCHEMA_VERSION = 52
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1390,6 +1390,11 @@ CREATE TABLE guess_log (
 CREATE INDEX idx_guess_log_member ON guess_log (server_id, user_id);
 """
 
+# v52: a story of the heist under the Data Heist result (heiststory.py). The story itself isn't stored.
+_SCHEMA_V52 = """
+ALTER TABLE settings ADD COLUMN heist_story INTEGER NOT NULL DEFAULT 0;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
@@ -1400,7 +1405,8 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               34: _SCHEMA_V34, 35: _SCHEMA_V35, 36: _SCHEMA_V36, 37: _SCHEMA_V37,
               38: _SCHEMA_V38, 39: _SCHEMA_V39, 40: _SCHEMA_V40, 41: _SCHEMA_V41, 42: _SCHEMA_V42,
               43: _SCHEMA_V43, 44: _SCHEMA_V44, 45: _SCHEMA_V45, 46: _SCHEMA_V46,
-              47: _SCHEMA_V47, 48: _SCHEMA_V48, 49: _SCHEMA_V49, 50: _SCHEMA_V50, 51: _SCHEMA_V51}
+              47: _SCHEMA_V47, 48: _SCHEMA_V48, 49: _SCHEMA_V49, 50: _SCHEMA_V50, 51: _SCHEMA_V51,
+              52: _SCHEMA_V52}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1492,6 +1498,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "heist_multiplier": 150,
     "heist_on_fail": "lose",
     "heist_crack_hour": 18,
+    "heist_story": 0,
     "recognizer_enabled": 0,
     "recognizer_channel_id": None,
     "recognizer_category_id": None,

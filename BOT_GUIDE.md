@@ -8,6 +8,13 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2027-01-02, Data Heist story:** new switch **Heist story** on the Data Heist page, off by default. With it on, the
+  result post tells the story of the heist above the numbers: every crew member does something, and it ends the way
+  the roll went. Gemini writes it. It gets only the crew's size and the outcome, with players as {p1}, {p2} and so on,
+  and MCP puts the mentions in afterwards (they don't ping). MCP rolls first, so the story can't change the result.
+  If Gemini leaves someone out they get a built-in line, and if it can't be used at all the whole story is built-in.
+  In a crew over 20, the rest are named together at the end. The result can post up to about 45 seconds later while
+  Gemini writes. Its calls show as "Data Heist story" under Audit, AI Usage. Schema v52 adds `heist_story`.
 - **2027-01-01, Disc Check hint order:** hint 1 is now the film's studio, hint 2 a supporting actor, hint 3 the main
   actor, and hint 4 is still the title with letters blanked. The supporting actor is the third-billed name, or the
   second when only two are on file. Runtime, age rating and the film's series are no longer given as hints; the series
@@ -859,7 +866,8 @@ the game channel otherwise. Every number below is a setting on its page under **
   (taken straight away). On the crack day and hour (Friday at 6 PM by default; a vault keeps the crack time
   it opened with) MCP rolls: the chance is 40% plus 5% per crew member, at most 80%. A crack pays 150% of the whole vault,
   split by stake. A failed crack loses the stakes and the vault (the default; the page can carry half
-  or all of it over instead). A week with no crew closes quietly.
+  or all of it over instead). A week with no crew closes quietly. With **Heist story** on (off by default), the
+  result post also tells how it went, with something each crew member did, written by Gemini or from built-in lines.
 - **Recognizer Patrol:** on the days ticked on its page (every day by default), at 6 PM Pacific, MCP quotes a random message at least 30 days old and
   offers four possible authors in a menu. Each member gets one guess. The author may guess too, but earns no Cipher Shards and can't take the first-right bonus. A right
   guess pays 3 Cipher Shards straight away, plus 2 for the first right answer. After 6 hours the author is
@@ -1169,7 +1177,7 @@ doesn't pick up changes).
 | `BARCODE_DIR` | `barcodes` beside the database | Disc Check's film barcode library (`Title (Year) [tmdb-ID].png` plus `.json` per film). |
 | `BARCODE_SCAN_URL` | (empty) | Optional. A webhook that scans for new films and queues them (see Disc Check). Set it to show **Scan for new movies** on Audit, Barcodes. Treat it as a secret if the webhook has no other check. |
 | `LOG_LEVEL` | `INFO` | Logging detail. |
-| `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, the daily Decrypt word and clue, the real word check on Decrypt guesses, clues for list words without one, the rename check, Grid Trivia questions, Firewall Breach questions, ciphers and phrases, the daily status thought. |
+| `GEMINI_API_KEY` | (empty) | Optional. Telemetry quips, the daily Decrypt word and clue, the real word check on Decrypt guesses, clues for list words without one, the rename check, Grid Trivia questions, Firewall Breach questions, ciphers and phrases, the Data Heist story, the daily status thought. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model. Token use per call shows under Audit, AI Usage. |
 | `HOME_SERVER_IDS` | (empty) | Server IDs, separated by commas, that can use Gemini, set the bot status and see Audit, AI Usage and Barcodes. Empty means none can. To copy an ID, turn on Developer Mode in Discord (Settings, Advanced) and right-click the server. |
 | `WEB_BASE_URL` | (empty) | The admin page's public address, such as `https://bot.example.com`. The page starts only when all four web variables are set. |
@@ -1206,6 +1214,7 @@ doesn't pick up changes).
 | Old Decrypt hints didn't disappear | MCP deletes only the hints it saved. If a hint was posted but couldn't be saved (rare), delete it by hand. |
 | No glitch, surge, vault or quiz appears | Is it turned on under **Games**, and is its channel (or the game channel) set? Each page has a button to start it now. Glitch times are drawn at the start of the day, so turning it on mid-day only uses times still left. |
 | Recognizer Patrol says no message was found | It needs channels the member role can see with messages at least 30 days old, and MCP needs Read Message History there. Lower the age on its page if the server is new. |
+| The Data Heist result has no story, or the stories sound alike | Is **Heist story** on (Data Heist page)? Built-in lines are used when Gemini can't be reached or its story wasn't usable: check `GEMINI_API_KEY`, `HOME_SERVER_IDS` and the log for `Data Heist:` lines. |
 | A Data Heist vault didn't open | A vault opens only on its opening day, from the opening hour to the end of that day (Monday from 9 AM by default). If you turn it on later in the week, the first vault opens on the next opening day, or press **Open this week's vault now** on the Data Heist page to open one now. Only one vault is open at a time. |
 | A temporary game channel isn't made, and the round posts in the usual channel | MCP needs View Channel and Manage Channels on the category. Check the log for `couldn't make a channel`. |
 | A temporary game channel is left behind | MCP deletes it when the round closes. If it was offline at that moment, it closes the round and deletes the channel when it's back. A channel MCP couldn't delete (missing Manage Channels) has to be deleted by hand. |

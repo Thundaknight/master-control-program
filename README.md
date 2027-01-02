@@ -68,7 +68,7 @@ Edit `.env`. Only `DISCORD_TOKEN` is required.
 | `DISCORD_TOKEN` | (required) | The bot token. |
 | `DB_PATH` | `/data/mcp.db` | Where the SQLite database is kept. |
 | `LOG_LEVEL` | `INFO` | Logging detail. |
-| `GEMINI_API_KEY` | (empty) | Optional. Report quips, puzzle clues, a real word check on puzzle guesses, trivia and raid questions, a second check on renames and the bot's daily status. Built-in text is used without it. |
+| `GEMINI_API_KEY` | (empty) | Optional. Report quips, puzzle clues, a real word check on puzzle guesses, trivia and raid questions, the Data Heist story, a second check on renames and the bot's daily status. Built-in text is used without it. |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model. |
 | `HOME_SERVER_IDS` | (empty) | Your own server's ID, or several separated by commas. Only these can use Gemini, set the bot status and see the AI Usage and Barcodes pages; empty means none can. |
 | `WEB_BASE_URL` | (empty) | Public address of the admin page, such as `https://bot.example.com`. |

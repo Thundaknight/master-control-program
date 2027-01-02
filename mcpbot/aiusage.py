@@ -23,6 +23,7 @@ FEATURES = {
     "Decrypt guess": "Decrypt guess check",
     "Grid Trivia": "Grid Trivia",
     "Firewall Breach": "Firewall Breach",
+    "Data Heist": "Data Heist story",
     "Telemetry": "Telemetry quips",
     "Status": "Bot status",
     "Rename check": "Rename check",
