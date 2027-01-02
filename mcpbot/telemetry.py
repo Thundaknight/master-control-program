@@ -608,7 +608,8 @@ GEMINI_RETRY_DELAYS = (3.0, 10.0)           # seconds to wait before the 2nd and
 
 async def gemini_text(prompt: str, *, server_id: int, temperature: float = 1.0, json_reply: bool = True,
                       session: Optional[aiohttp.ClientSession] = None, label: str = "Gemini",
-                      retry_delays: tuple[float, ...] = GEMINI_RETRY_DELAYS, timeout: float = 30) -> Optional[str]:
+                      retry_delays: tuple[float, ...] = GEMINI_RETRY_DELAYS, timeout: float = 30,
+                      max_tokens: int = 1024) -> Optional[str]:
     """One Gemini call over plain REST, tried again after `retry_delays` when Gemini is busy or down (HTTP 429/5xx,
     a dropped connection or a timeout). None on no key, any other error, or every try failing. Each try has `timeout`
     seconds (a `session` passed in keeps its own). None too for a server that isn't in HOME_SERVER_IDS (home.py).
@@ -617,7 +618,7 @@ async def gemini_text(prompt: str, *, server_id: int, temperature: float = 1.0, 
     if not key or not home.is_home(server_id):
         return None
     model = os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
-    config: dict[str, Any] = {"temperature": temperature, "maxOutputTokens": 1024}
+    config: dict[str, Any] = {"temperature": temperature, "maxOutputTokens": max_tokens}
     if json_reply:
         config["responseMimeType"] = "application/json"
     body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": config}

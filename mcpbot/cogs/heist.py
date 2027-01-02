@@ -4,7 +4,7 @@ On the opening day and hour (Monday at 9 AM Pacific by default) the vault posts 
 channel (only on that day: turning the game on mid-week waits for the next opening day), with an "Add Ciphers" button. The
 button opens a pop-up for the amount; MCP takes the shards straight away and the post updates. On the crack day and
 hour (Friday at 6 PM by default) MCP rolls: a crack pays every crew member their share, a failure loses the stakes. The result is its own post,
-and the vault's button is greyed out. With a temporary channel category set, the vault gets its
+with the story of the heist when that is on (../heiststory.py), and the vault's button is greyed out. With a temporary channel category set, the vault gets its
 own #data-heist channel for the week: the result posts in the announcement channel and the channel is deleted. The button's custom_id is fixed, so it keeps working after a restart. Rules
 live in ../heist.py.
 """
@@ -18,10 +18,12 @@ from typing import Optional
 import discord
 from discord.ext import commands, tasks
 
-from .. import grid
+from .. import grid, heiststory
 from .. import heist as rules
 from ..common import NO_PINGS, post_embed
 from .. import surge as surge_rules
+from ..namefilter import TermLists
+from ..telemetry import gemini_text
 from . import gamechannel
 
 log = logging.getLogger("mcp")
@@ -70,8 +72,10 @@ def crew_lines(stakes: dict[int, int], payouts: Optional[dict[int, int]] = None)
     return "\n".join(lines)
 
 
-def vault_embed(row, stakes: dict[int, int], settings, payouts: Optional[dict[int, int]] = None) -> discord.Embed:
-    """The vault post, open or resolved. An open vault uses the admin's text (settings' post_heist, posttext)."""
+def vault_embed(row, stakes: dict[int, int], settings, payouts: Optional[dict[int, int]] = None,
+                story: Optional[str] = None) -> discord.Embed:
+    """The vault post, open or resolved. An open vault uses the admin's text (settings' post_heist, posttext). A
+    `story` goes above a resolved vault's numbers."""
     vault = rules.vault_total(row["seed"], row["carry_in"], stakes)
     crack = crack_time(row, settings)
     status = row["status"]
@@ -105,6 +109,8 @@ def vault_embed(row, stakes: dict[int, int], settings, payouts: Optional[dict[in
     else:
         embed = discord.Embed(title="🔒 Data Heist: vault closed", description="Nobody joined the crew this week.",
                               colour=CLOSED_COLOUR)
+    if story:
+        embed.description = f"{story}\n\n{embed.description}"
     embed.add_field(name="Crew", value=crew_lines(stakes, payouts if status == "cracked" else None), inline=False)
     return embed
 
@@ -224,6 +230,7 @@ class DataHeist(commands.Cog):
         stakes = await db.heist_stakes(row["id"])
         vault = rules.vault_total(row["seed"], row["carry_in"], stakes)
         payouts: dict[int, int] = {}
+        story = None
         if not stakes:
             if not await db.resolve_heist(row["id"], "empty"):
                 return None
@@ -234,6 +241,10 @@ class DataHeist(commands.Cog):
                                settings["heist_max_chance"])
             value = rules.roll(rng)
             status = "cracked" if rules.cracked(value, pct) else "failed"
+            if settings["heist_story"]:
+                # Before anything is saved: if MCP restarts while Gemini is writing, the vault is still open and the
+                # next tick cracks it, instead of the crew never getting a result post.
+                story = await self.write_story(guild, list(stakes), status == "cracked")
             if not await db.resolve_heist(row["id"], status):
                 return None
             if status == "cracked":
@@ -253,7 +264,8 @@ class DataHeist(commands.Cog):
             channel = gamechannel.announce_channel(guild, settings, "heist")
             if channel is not None:
                 try:
-                    await channel.send(embed=vault_embed(row, stakes, settings, payouts), allowed_mentions=NO_PINGS)
+                    await channel.send(embed=vault_embed(row, stakes, settings, payouts, story),
+                                       allowed_mentions=NO_PINGS)
                 except discord.HTTPException as exc:
                     log.warning("Data Heist: couldn't post the result: %s", exc)
             await gamechannel.remove(guild, row["channel_id"], "Data Heist")
@@ -268,10 +280,30 @@ class DataHeist(commands.Cog):
                 log.warning("Data Heist: couldn't edit vault %s: %s", row["id"], exc)
             if status != "empty":
                 try:
-                    await channel.send(embed=vault_embed(row, stakes, settings, payouts), allowed_mentions=NO_PINGS)
+                    await channel.send(embed=vault_embed(row, stakes, settings, payouts, story),
+                                       allowed_mentions=NO_PINGS)
                 except discord.HTTPException as exc:
                     log.warning("Data Heist: couldn't post the result: %s", exc)
         return status
+
+    async def write_story(self, guild: discord.Guild, crew: list[int], success: bool) -> Optional[str]:
+        """The story for the result post: Gemini's, or the built-in one. Never raises, so it can't stop a payout."""
+        try:
+            cast, extras = heiststory.casting(crew)
+            text = await gemini_text(heiststory.prompt_for(len(cast), success, random.choice(heiststory.SCENES)),
+                                     server_id=guild.id, temperature=1.1, label=heiststory.LABEL, timeout=20,
+                                     retry_delays=(3.0,), max_tokens=heiststory.MAX_TOKENS)
+            terms = await self.bot.db.filter_terms(guild.id) if text else []
+            lists = TermLists({t["term"] for t in terms if t["list"] == "block"},
+                              {t["term"] for t in terms if t["list"] == "allow"})
+            template = heiststory.parse_reply(text, len(cast), success, lists)
+            if text and template is None:
+                log.warning("Data Heist: Gemini's story wasn't usable, using the built-in one")
+            story = heiststory.render(template, cast, extras) if template else None
+            return story or heiststory.render(heiststory.builtin(len(cast), success), cast, extras)
+        except Exception:
+            log.exception("Data Heist: couldn't write the story in %s", guild.id)
+            return None
 
     async def refresh(self, guild: discord.Guild, heist_id: int) -> None:
         db = self.bot.db

@@ -1271,6 +1271,8 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
          "next week.", "choice:" + "|".join(heist_rules.FAIL_MODES)),
         ("heist_crack_hour", "Crack hour", "Pacific, 0 to 23. 18 means 6 PM. Changes apply from the next vault.",
          "int:0:23"),
+        ("heist_story", "Heist story", "The result post tells the story of the heist, with something each crew member "
+         "did and the ending the roll gave. Gemini writes it, or MCP uses built-in lines when Gemini can't.", "bool"),
     ],
     "recognizer": [
         ("recognizer_enabled", "Recognizer Patrol", "Post a who-said-it quiz on the days below.", "bool"),
