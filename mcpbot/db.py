@@ -20,7 +20,7 @@ from . import auditlog, forget
 from .events import join_tags, parse_tags
 from .grid import ZONE
 
-SCHEMA_VERSION = 52
+SCHEMA_VERSION = 53
 
 _SCHEMA_V1 = """
 CREATE TABLE settings (
@@ -1395,6 +1395,31 @@ _SCHEMA_V52 = """
 ALTER TABLE settings ADD COLUMN heist_story INTEGER NOT NULL DEFAULT 0;
 """
 
+# v53: Firewall Breach breakouts with many short alerts. Alert time is in seconds, and the heal settings are the ends of
+# a range. Settings still on their old default move to the new one; changed ones stay. SQLite can't change a column's
+# default, so those columns are rebuilt, or a server added later would get the old numbers.
+_SCHEMA_V53 = """
+ALTER TABLE settings ADD COLUMN raid_alert_low INTEGER NOT NULL DEFAULT 20;
+ALTER TABLE settings ADD COLUMN raid_alert_high INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE settings DROP COLUMN raid_alert_minutes;
+ALTER TABLE settings ADD COLUMN raid_breakout_minutes_new INTEGER NOT NULL DEFAULT 15;
+ALTER TABLE settings ADD COLUMN raid_alerts_new INTEGER NOT NULL DEFAULT 20;
+ALTER TABLE settings ADD COLUMN raid_heal_low_new INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE settings ADD COLUMN raid_heal_high_new INTEGER NOT NULL DEFAULT 5;
+UPDATE settings SET raid_breakout_minutes_new = raid_breakout_minutes WHERE raid_breakout_minutes != 30;
+UPDATE settings SET raid_alerts_new = raid_alerts WHERE raid_alerts != 8;
+UPDATE settings SET raid_heal_low_new = raid_heal_low, raid_heal_high_new = raid_heal_high
+    WHERE raid_heal_low != 5 OR raid_heal_high != 10;
+ALTER TABLE settings DROP COLUMN raid_breakout_minutes;
+ALTER TABLE settings DROP COLUMN raid_alerts;
+ALTER TABLE settings DROP COLUMN raid_heal_low;
+ALTER TABLE settings DROP COLUMN raid_heal_high;
+ALTER TABLE settings RENAME COLUMN raid_breakout_minutes_new TO raid_breakout_minutes;
+ALTER TABLE settings RENAME COLUMN raid_alerts_new TO raid_alerts;
+ALTER TABLE settings RENAME COLUMN raid_heal_low_new TO raid_heal_low;
+ALTER TABLE settings RENAME COLUMN raid_heal_high_new TO raid_heal_high;
+"""
+
 MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SCHEMA_V5, 6: _SCHEMA_V6, 7: _SCHEMA_V7, 8: _SCHEMA_V8,
               9: _SCHEMA_V9, 10: _SCHEMA_V10, 11: _SCHEMA_V11, 12: _SCHEMA_V12,
               13: _SCHEMA_V13, 14: _SCHEMA_V14, 15: _SCHEMA_V15, 16: _SCHEMA_V16, 17: _SCHEMA_V17,
@@ -1406,7 +1431,7 @@ MIGRATIONS = {1: _SCHEMA_V1, 2: _SCHEMA_V2, 3: _SCHEMA_V3, 4: _SCHEMA_V4, 5: _SC
               38: _SCHEMA_V38, 39: _SCHEMA_V39, 40: _SCHEMA_V40, 41: _SCHEMA_V41, 42: _SCHEMA_V42,
               43: _SCHEMA_V43, 44: _SCHEMA_V44, 45: _SCHEMA_V45, 46: _SCHEMA_V46,
               47: _SCHEMA_V47, 48: _SCHEMA_V48, 49: _SCHEMA_V49, 50: _SCHEMA_V50, 51: _SCHEMA_V51,
-              52: _SCHEMA_V52}
+              52: _SCHEMA_V52, 53: _SCHEMA_V53}
 
 SETTINGS_DEFAULTS: dict[str, Any] = {
     "admin_role_id": None,
@@ -1636,11 +1661,12 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "raid_charge_minutes": 15,
     "raid_charge_wait": 30,
     "raid_breakout_pct": 5,
-    "raid_breakout_minutes": 30,
-    "raid_alert_minutes": 2,
-    "raid_alerts": 8,
-    "raid_heal_low": 5,
-    "raid_heal_high": 10,
+    "raid_breakout_minutes": 15,
+    "raid_alert_low": 20,
+    "raid_alert_high": 30,
+    "raid_alerts": 20,
+    "raid_heal_low": 1,
+    "raid_heal_high": 5,
     "raid_heal_cap": 25,
     "raid_block_wait": 30,
     "raid_extra_minutes": 60,

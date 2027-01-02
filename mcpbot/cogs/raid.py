@@ -1,8 +1,8 @@
 """Firewall Breach: a scheduled raid on one shared boss, in three roles.
 
 Button presses only change the database (under a lock per server); `tick` then makes Discord match: it opens and
-closes questions, posts breakout alerts, and pays and reports a raid that has ended. It runs every 10 seconds and
-after each press, and everything it needs is stored, so a restart carries on where the raid was.
+closes questions, posts breakout alerts, and pays and reports a raid that has ended. It runs every 10 seconds,
+after each press and at the second a breakout alert is due or runs out, and everything it needs is stored, so a restart carries on where the raid was.
 
 Every button's custom_id is "mcp:raid:<action>:<id>[:<value>]", handled in on_interaction, so posts keep working after
 a restart. Gemini writes questions, cipher words and charge phrases ahead of time in the background, and the built-in
@@ -190,9 +190,6 @@ def alert_embed(row, settings) -> discord.Embed:
     if row["status"] == "blocked":
         return discord.Embed(title="🛡️ Breakout blocked", description=f"<@{row['blocked_by']}> held the line.",
                              colour=DONE_COLOUR)
-    if row["status"] == "missed":
-        return discord.Embed(title="💨 It got through", description=f"{boss} used this channel to recover some HP.",
-                             colour=OFF_COLOUR)
     return discord.Embed(
         title="🚨 Firewall breakout", colour=ALERT_COLOUR,
         description=f"{boss} is escaping through this channel! Anyone can press **Block Breakout**. It gets through "
@@ -265,24 +262,40 @@ class FirewallBreach(commands.Cog):
         self.filling: dict[int, asyncio.Task] = {}
         self.gemini_rest: dict[int, datetime] = {}
         self.chores_at: dict[int, float] = {}
+        self.alert_next: dict[int, datetime] = {}     # server -> when its breakout next needs a tick
         self.rng = random.Random()
 
     async def cog_load(self) -> None:
         self.loop.start()
+        self.alert_clock.start()
 
     async def cog_unload(self) -> None:
         self.loop.cancel()
+        self.alert_clock.cancel()
         for task in self.filling.values():
             task.cancel()
 
     @tasks.loop(seconds=10)
     async def loop(self) -> None:
         for guild in list(self.bot.guilds):
-            try:
-                await self.tick(guild)
-            except Exception:
-                log.exception("%s: tick failed in %s", GAME, guild.id)
+            await self.safe_tick(guild)
 
+    # An alert is only up for seconds, so the 10-second loop alone would post and delete them noticeably late.
+    @tasks.loop(seconds=1)
+    async def alert_clock(self) -> None:
+        now = utcnow()
+        due = [g for g in list(self.bot.guilds) if g.id in self.alert_next and now >= self.alert_next[g.id]]
+        for guild in due:
+            del self.alert_next[guild.id]
+        await asyncio.gather(*(self.safe_tick(g) for g in due))
+
+    async def safe_tick(self, guild: discord.Guild) -> None:
+        try:
+            await self.tick(guild)
+        except Exception:
+            log.exception("%s: tick failed in %s", GAME, guild.id)
+
+    @alert_clock.before_loop
     @loop.before_loop
     async def _wait_ready(self) -> None:
         await self.bot.wait_until_ready()
@@ -766,12 +779,11 @@ class FirewallBreach(commands.Cog):
             await db.move_raid(raid["id"], "fight", "won", finisher_id=user_id, ended_at=iso(now), **fields)
             return f"💥 Right! You dealt the finishing blow for **{dealt}** damage."
         if outcome == "breakout":
-            length = settings["raid_breakout_minutes"]
+            length = settings["raid_breakout_minutes"] * 60
             await db.move_raid(raid["id"], "fight", "breakout",
-                               breakout_ends=iso(now + timedelta(minutes=length)), **fields)
-            for at in rules.alert_times(now, length, settings["raid_alert_minutes"], settings["raid_alerts"], self.rng):
-                await db.add_raid_alert(raid["id"], iso(at),
-                                        self.rng.choice((settings["raid_heal_low"], settings["raid_heal_high"])))
+                               breakout_ends=iso(now + timedelta(seconds=length)), **fields)
+            for at in rules.alert_times(now, length, rules.alert_seconds(settings)[1], settings["raid_alerts"], self.rng):
+                await db.add_raid_alert(raid["id"], iso(at), rules.heal_roll(settings, self.rng))
         else:
             await db.update_raid(raid["id"], **fields)
         return f"✅ Right! You dealt **{dealt}** damage."
@@ -935,13 +947,20 @@ class FirewallBreach(commands.Cog):
             if a["status"] == "up" and now >= when(a["expires_at"]):
                 await self.miss_alert(guild, settings, raid["id"], a, channel)
         alerts = await db.raid_alerts(raid["id"])
+        # A blocked alert says who blocked it until its time is up; then, like a missed one, it leaves the channel.
+        await self.clear_alerts(guild, [a for a in alerts if a["status"] in ("blocked", "missed")
+                                        and now >= when(a["expires_at"])])
         for a in alerts:
-            if a["status"] in ("blocked", "missed") and not a["shown"]:
+            if a["status"] == "blocked" and not a["shown"] and now < when(a["expires_at"]):
                 await self.show(("alert", a["id"]), guild.get_channel(a["channel_id"]), a["message_id"],
                                 alert_embed(a, settings), None)
                 await db.update_raid_alert(a["id"], shown=1)
         if now < when(raid["breakout_ends"]) or any(a["status"] in ("waiting", "up") for a in alerts):
+            marks = [when(raid["breakout_ends"])] + [when(a["due_at"]) for a in alerts if a["status"] == "waiting"] + \
+                [when(a["expires_at"]) for a in alerts if a["status"] in ("up", "blocked")]
+            self.alert_next[guild.id] = min((at for at in marks if at > now), default=now + timedelta(seconds=10))
             return
+        self.alert_next.pop(guild.id, None)
         async with self.state_locks[guild.id]:
             ends = max(when(raid["ends_at"]), now + timedelta(minutes=settings["raid_extra_minutes"]))
             await db.move_raid(raid["id"], "breakout", "fight", breakout_done=1, queued=max(1, settings["raid_queue"]),
@@ -965,8 +984,8 @@ class FirewallBreach(commands.Cog):
             title="🚨 Breakout!", colour=ALERT_COLOUR,
             description=f"**{settings['raid_boss_name']}** is trying to escape! For the next "
                         f"{rules.minutes_text(settings['raid_breakout_minutes'])}, alerts will appear in other channels. "
-                        f"Press **Block Breakout** within {rules.minutes_text(settings['raid_alert_minutes'])}, or it "
-                        "recovers HP. Anyone on the server can help."),
+                        f"Press **Block Breakout** within {rules.seconds_text(*rules.alert_seconds(settings))}, "
+                        "or it recovers HP. Anyone on the server can help."),
             allowed_mentions=discord.AllowedMentions(everyone=False, roles=roles or False,
                                                      users=False if roles else players))
 
@@ -994,16 +1013,17 @@ class FirewallBreach(commands.Cog):
 
     async def post_alert(self, guild, settings, raid, alert, alerts, now: datetime) -> None:
         db = self.bot.db
-        length = timedelta(minutes=settings["raid_alert_minutes"])
+        low, high = rules.alert_seconds(settings)
         channels = await self.breakout_channels(guild, settings, raid)
         busy = {a["channel_id"] for a in alerts if a["status"] == "up"}
         channels = [c for c in channels if c.id not in busy] or channels
-        if not channels or now >= when(alert["due_at"]) + length:
+        if not channels or now >= when(alert["due_at"]) + timedelta(seconds=high):
             # Nowhere to post it, or MCP was offline: nobody could have blocked it, so it doesn't heal the boss.
             await db.move_raid_alert(alert["id"], "waiting", "skipped")
             return
         channel = self.rng.choice(channels)
-        await db.move_raid_alert(alert["id"], "waiting", "up", channel_id=channel.id, expires_at=iso(now + length))
+        await db.move_raid_alert(alert["id"], "waiting", "up", channel_id=channel.id,
+                                 expires_at=iso(now + timedelta(seconds=self.rng.randint(low, high))))
         row = await db.get_raid_alert(alert["id"])
         message = await self.send(channel, embed=alert_embed(row, settings), view=alert_view(row))
         if message is None:
@@ -1051,15 +1071,18 @@ class FirewallBreach(commands.Cog):
             await self.tick(guild, now)
 
     async def clear_alerts(self, guild, alerts) -> None:
-        """Take the alert posts out of the other channels."""
+        """Take alert posts out of the other channels. One Discord wouldn't delete is tried again later."""
         for a in alerts:
             channel = guild.get_channel(a["channel_id"]) if a["channel_id"] and a["message_id"] else None
             if channel is None:
                 continue
             try:
                 await channel.get_partial_message(a["message_id"]).delete()
+            except discord.NotFound:
+                pass
             except discord.HTTPException as exc:
                 log.info("%s: couldn't delete an alert: %s", GAME, exc)
+                continue
             await self.bot.db.update_raid_alert(a["id"], message_id=None)
             self.shown.pop(("alert", a["id"]), None)
 

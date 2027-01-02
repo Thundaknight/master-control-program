@@ -8,6 +8,13 @@ For a short overview and quick install, see [README.md](README.md); every comman
 
 ## Changelog
 
+- **2027-01-02, faster Firewall Breach breakouts:** a breakout now lasts 15 minutes and sends up to 20 alerts. Each one
+  is up for 20 to 30 seconds, then MCP deletes it from the channel. A blocked alert shows who blocked it until then. A
+  missed alert heals the Firewall by a random 1 to 5%, and all of them together still never heal more than 25%. The
+  **Breakout** page has new **Shortest alert** and **Longest alert** settings in seconds (replacing minutes), and the
+  two heal settings are now the ends of a range instead of one or the other. For fewer, bigger heals, set 1 to 10%.
+  Schema v53 moves settings that were still on their old default to the new numbers and leaves changed ones alone,
+  except the alert time, which starts at 20 to 30 seconds for everyone.
 - **2027-01-02, Data Heist story:** new switch **Heist story** on the Data Heist page, off by default. With it on, the
   result post tells the story of the heist above the numbers: every crew member does something, and it ends the way
   the roll went. Gemini writes it. It gets only the crew's size and the outcome, with players as {p1}, {p2} and so on,
@@ -950,9 +957,10 @@ but they can't overlap.
    - **Patchers** press **Charge** to get a secret phrase, then get people to type it in the raid channel. Everyone
      who types it, with or without a team, charges the **Team Capacitor**. The fuller it is, the faster questions
      come: every 5 minutes when full, every 30 when empty.
-3. **The breakout (30 minutes).** At 5% HP, whatever the time of day, questions stop and alerts pop up in other
-   channels. Anyone can press the button on one within 2 minutes to block it. Each one missed heals the Firewall, up
-   to a limit. MCP deletes the alerts afterwards, and the fight carries on to the end.
+3. **The breakout (15 minutes).** At 5% HP, whatever the time of day, questions stop and up to 20 alerts pop up in
+   other channels, never more than two at once. Each is up for 20 to 30 seconds, then MCP deletes it. Anyone can press
+   its button in that time to block it. Each one missed heals the Firewall by 1 to 5% of its full HP, up to 25% in
+   all. After the breakout the fight carries on to the end.
 4. **The end.** At 0 HP the raid is won; when time runs out it's lost. An After-Action Report goes to the announcement
    channel, raid roles are taken back and a temporary channel is deleted.
 
