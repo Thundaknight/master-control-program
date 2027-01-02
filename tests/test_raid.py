@@ -4,13 +4,14 @@ import random
 from datetime import timedelta, timezone
 from types import SimpleNamespace
 
+import aiosqlite
 import discord
 import pytest
 
 from mcpbot import grid, raid, trivia
 from mcpbot import web as w
 from mcpbot.cogs import raid as cog_mod
-from mcpbot.db import SETTINGS_DEFAULTS
+from mcpbot.db import MIGRATIONS, SETTINGS_DEFAULTS, Database
 from tests.fakes import FakeChannel, run
 from tests.test_decrypt import GameChannel, Message
 from tests.test_games import local, setup
@@ -58,12 +59,22 @@ def test_picture_changes_as_hp_drops():
 
 def test_alerts_fit_the_breakout_two_at_a_time():
     for seed in range(200):
-        times = raid.alert_times(FRIDAY, 30, 2, 8, random.Random(seed))
+        times = raid.alert_times(FRIDAY, 1800, 120, 8, random.Random(seed))
         assert len(times) == 8 and times == sorted(times)
         assert times[0] >= FRIDAY and times[-1] <= FRIDAY + timedelta(minutes=28)
         assert all(c - a >= timedelta(minutes=2) for a, c in zip(times, times[2:]))
-    assert len(raid.alert_times(FRIDAY, 4, 2, 50, random.Random(1))) == 4                # only as many as fit
-    assert raid.alert_times(FRIDAY, 1, 2, 8) == []
+    assert len(raid.alert_times(FRIDAY, 240, 120, 50, random.Random(1))) == 4                # only as many as fit
+    assert raid.alert_times(FRIDAY, 60, 120, 8) == []
+    assert len(raid.alert_times(FRIDAY, 900, 30, 20, random.Random(1))) == 20            # the default breakout
+
+
+def test_alert_time_and_heal_ranges():
+    assert raid.alert_seconds(SETTINGS_DEFAULTS) == (20, 30)
+    assert raid.alert_seconds({"raid_alert_low": 40, "raid_alert_high": 15}) == (15, 40)
+    rng = random.Random(1)
+    assert {raid.heal_roll(SETTINGS_DEFAULTS, rng) for _ in range(300)} == {1, 2, 3, 4, 5}
+    assert raid.seconds_text(20, 30) == "20 to 30 seconds" and raid.seconds_text(25, 25) == "25 seconds"
+    assert raid.seconds_text(120, 120) == "2 minutes"
 
 
 def test_healing_is_capped():
@@ -450,22 +461,27 @@ def test_breakout_blocks_heals_and_finishes_with_a_win():
         call = next(m for m in t.channel.sent if m.embed.title == "🚨 Breakout!")
         assert "<@1>" in call.content and "<@3>" in call.content        # no raid roles set: the players are pinged
         assert "closed" in (await t.press(8, "join", r["id"], "breaker")).text
-        blocked = 0
-        for _ in range(190):
-            r = await t.tick(seconds=10)
+        assert "within 20 to 30 seconds" in call.embed.description
+        blocked, posts = 0, lambda: {**t.general.messages, **t.lounge.messages}
+        for _ in range(1000):
+            r = await t.tick(seconds=1)
             for a in await t.db.raid_alerts(r["id"]):
                 if a["status"] == "up" and blocked < 4:
                     assert a["channel_id"] in (70, 71)                 # never the raid's own channel
                     if "Blocked!" in (await t.press(20 + blocked, "block", a["id"])).text:
                         blocked += 1
                         assert "first" in (await t.press(30, "block", a["id"])).text
-            up = [a for a in await t.db.raid_alerts(r["id"]) if a["status"] == "up"]
-            assert len(up) <= 2
+            alerts = await t.db.raid_alerts(r["id"])
+            assert sum(a["status"] == "up" for a in alerts) <= 2
+            # Blocked or missed, a post is there until its time runs out and no longer.
+            assert set(posts()) == {a["message_id"] for a in alerts if a["expires_at"] and r["status"] == "breakout"
+                                    and t.now < cog_mod.when(a["expires_at"])}
             if r["status"] == "fight":
                 break
         alerts = await t.db.raid_alerts(r["id"])
-        assert sorted(a["status"] for a in alerts) == ["blocked"] * 4 + ["missed"] * 4
-        assert r["status"] == "fight" and r["breakout_done"] and 0 < r["healed_pct"] <= 25
+        assert sorted(a["status"] for a in alerts) == ["blocked"] * 4 + ["missed"] * 16
+        assert all(1 <= a["heal_pct"] <= 5 for a in alerts) and sum(a["heal_pct"] for a in alerts) > 25
+        assert r["status"] == "fight" and r["breakout_done"] and r["healed_pct"] == 25
         assert r["hp"] == 130 + sum(2600 * p // 100 for p in heals(alerts, 25))
         assert not t.general.messages and not t.lounge.messages         # the alert posts are cleaned up
         assert r["queued"] == 3 and await t.question() is not None
@@ -474,13 +490,49 @@ def test_breakout_blocks_heals_and_finishes_with_a_win():
         r = await t.raid()
         assert r["status"] == "won" and r["settled"] and r["finisher_id"] == 2 and r["hp"] == 0
         report = next(m.embed for m in t.channel.sent if m.embed.title == "🏆 Firewall breached")
-        assert any(f.name == "🚨 Breakout" and f.value == "4 of 8 blocked" for f in report.fields)
+        assert any(f.name == "🚨 Breakout" and f.value == "4 of 20 blocked" for f in report.fields)
         # Base needs 3 useful things; the pool and the finishing blow don't. Rank 9 multiplies it all by 5.
         assert (await t.db.raid_player(r["id"], 2))["answers_right"] == 2
         assert (await t.db.get_member(t.guild.id, 2))["cipher_shards"] == (10 + 10) * 5
         await t.tick(hours=1)
         assert (await t.db.get_member(t.guild.id, 2))["cipher_shards"] == 100      # paid once
         await t.db.close()
+    run(go())
+
+
+def test_alert_clock_ticks_when_an_alert_is_due(monkeypatch):
+    async def go():
+        t = await Raid.make()
+        r = await to_breakout(t)
+        first = cog_mod.when((await t.db.raid_alerts(r["id"]))[0]["due_at"])
+        assert t.cog.alert_next[t.guild.id] == first
+        for late, status in ((-1, "waiting"), (0, "up")):
+            monkeypatch.setattr(cog_mod, "utcnow", lambda: first + timedelta(seconds=late))
+            await t.cog.alert_clock.coro(t.cog)
+            assert (await t.db.raid_alerts(r["id"]))[0]["status"] == status
+        assert t.cog.alert_next[t.guild.id] > first
+        await t.db.close()
+    run(go())
+
+
+def test_old_breakout_defaults_move_and_changed_ones_stay(tmp_path):
+    async def go():
+        path = str(tmp_path / "old.db")
+        old = await aiosqlite.connect(path)
+        for v in range(1, 53):
+            await old.executescript(MIGRATIONS[v])
+        await old.execute("PRAGMA user_version = 52")
+        await old.execute("INSERT INTO settings (server_id) VALUES (1)")
+        await old.execute("INSERT INTO settings (server_id, raid_alerts, raid_heal_high) VALUES (2, 6, 8)")
+        await old.commit()
+        await old.close()
+        db = await Database.open(path)
+        await db.set_setting(3, "raid_enabled", 1)                     # a server added after the update
+        keys = ("raid_breakout_minutes", "raid_alert_low", "raid_alert_high", "raid_alerts", "raid_heal_low",
+                "raid_heal_high")
+        got = {sid: [(await db.get_settings(sid))[k] for k in keys] for sid in (1, 2, 3)}
+        assert got == {1: [15, 20, 30, 20, 1, 5], 2: [15, 20, 30, 6, 5, 8], 3: [15, 20, 30, 20, 1, 5]}
+        await db.close()
     run(go())
 
 

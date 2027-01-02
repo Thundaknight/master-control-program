@@ -1121,11 +1121,13 @@ SECTIONS: dict[str, list[tuple[str, str, str, str]]] = {
         ("raid_breakout_pct", "Starts at (% HP)", "The breakout happens once per raid, the moment the Firewall drops to "
          "this. 0 turns it off.", "int:0:90"),
         ("raid_breakout_minutes", "Length (minutes)", "", "int:1:720"),
-        ("raid_alert_minutes", "Time to block an alert (minutes)", "", "int:1:60"),
+        ("raid_alert_low", "Shortest alert (seconds)", "Each alert is up for a random time between these two. Then MCP "
+         "deletes it from the channel, blocked or not.", "int:10:3600"),
+        ("raid_alert_high", "Longest alert (seconds)", "", "int:10:3600"),
         ("raid_alerts", "Alerts", "Spread at random over the breakout, never more than two at once.", "int:1:50"),
-        ("raid_heal_low", "Smaller heal (%)", "Each missed alert heals the smaller or the bigger share of full HP, at "
-         "random.", "int:0:100"),
-        ("raid_heal_high", "Bigger heal (%)", "", "int:0:100"),
+        ("raid_heal_low", "Smallest heal (%)", "Each missed alert heals a random share of full HP between these two. "
+         "With fewer alerts, try 1 to 10.", "int:0:100"),
+        ("raid_heal_high", "Biggest heal (%)", "", "int:0:100"),
         ("raid_heal_cap", "Most healing (%)", "All missed alerts together never heal more than this.", "int:0:100"),
         ("raid_block_wait", "Wait between blocks (seconds)", "For the member who just blocked one.", "int:0:3600"),
         ("raid_extra_minutes", "Time to finish (minutes)", "The raid is extended if less than this is left when the "
@@ -3467,8 +3469,14 @@ class WebApp:
                             "nowhere to go.")
         if section == "raid_questions" and after["raid_fast_minutes"] > after["raid_slow_minutes"]:
             problems.append("The fastest time is longer than the slowest, so they're used the other way round.")
-        if section == "raid_breakout" and after["raid_alert_minutes"] > after["raid_breakout_minutes"]:
-            problems.append("An alert takes longer than the breakout, so no alerts will post.")
+        if section == "raid_breakout":
+            longest = max(after["raid_alert_low"], after["raid_alert_high"])
+            if longest > after["raid_breakout_minutes"] * 60:
+                problems.append("An alert takes longer than the breakout, so no alerts will post.")
+            if after["raid_alert_low"] > after["raid_alert_high"]:
+                problems.append("The shortest alert is longer than the longest, so they're used the other way round.")
+            if after["raid_heal_low"] > after["raid_heal_high"]:
+                problems.append("The smallest heal is bigger than the biggest, so they're used the other way round.")
         if changed:
             await self.log(server, member, f"Settings changed: {section}", details=", ".join(changed))
         msg = ("Saved: " + ", ".join(changed) + ".") if changed else "Nothing changed."

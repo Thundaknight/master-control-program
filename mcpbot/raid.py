@@ -128,20 +128,31 @@ def advance_queue(timer_from: Optional[datetime], queued: int, limit: int, minut
 
 
 # ---- the breakout -------------------------------------------------------------------------------------------
-def alert_times(start: datetime, length: int, alert: int, count: int,
+def alert_times(start: datetime, length_s: int, alert_s: int, count: int,
                 rng: Optional[random.Random] = None) -> list[datetime]:
-    """When each breakout alert appears: random minutes that leave every alert its full time, with never more than
+    """When each breakout alert appears: random moments that leave every alert its full time, with never more than
     two up at once. Fewer than `count` if they can't fit."""
     rng = rng or random.Random()
-    span, alert_s = max(0, (length - alert)) * 60, alert * 60
+    span = max(0, length_s - alert_s)
     count = min(count, 2 * (span // max(1, alert_s) + 1))
-    if count <= 0 or not 0 < alert <= length:
+    if count <= 0 or not 0 < alert_s <= length_s:
         return []
     # Alert i has to start `alert` after alert i-2. Drawing from the time left over once those gaps are set aside,
     # then putting the gaps back, always gives a valid layout.
     slack = span - ((count - 1) // 2) * alert_s
     offsets = sorted(rng.randint(0, slack) for _ in range(count))
     return [start + timedelta(seconds=o + (i // 2) * alert_s) for i, o in enumerate(offsets)]
+
+
+def alert_seconds(settings: Mapping) -> tuple[int, int]:
+    """The shortest and longest time an alert stays up."""
+    low, high = sorted((settings["raid_alert_low"], settings["raid_alert_high"]))
+    return low, high
+
+
+def heal_roll(settings: Mapping, rng: random.Random) -> int:
+    """The percent of full HP one missed alert heals, before the cap."""
+    return rng.randint(*sorted((settings["raid_heal_low"], settings["raid_heal_high"])))
 
 
 def heal_amount(max_hp: int, hp: int, pct: int, healed_pct: int, cap_pct: int) -> tuple[int, int]:
@@ -353,6 +364,12 @@ def length_text(minutes: int) -> str:
 def minutes_text(minutes: float) -> str:
     whole = max(1, round(minutes))
     return f"{whole} minute{'s' if whole != 1 else ''}"
+
+
+def seconds_text(low: int, high: int) -> str:
+    if high % 60 == 0 and low == high:
+        return minutes_text(high / 60)
+    return f"{high} seconds" if low == high else f"{low} to {high} seconds"
 
 
 def teams_text(counts: Mapping[str, int]) -> str:
